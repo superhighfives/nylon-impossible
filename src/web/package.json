@@ -50,7 +50,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@clerk/testing": "^2.2.36",
+    "@clerk/testing": "^2.3.8",
     "@cloudflare/vite-plugin": "^1.69.1",
     "@cloudflare/workers-types": "^5.20261028.1",
     "@effect/tsgo": "^0.69.0",
