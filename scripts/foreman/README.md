@@ -658,6 +658,36 @@ The repo is public, so:
 - The gate is code, not a model, so the machine account can't approve its
   own work: it needs green checks and `control-room-review`'s 🟢.
 
+## The watcher
+
+When the Mac is asleep, off or offline, the foreman can't say so: its alerts
+come from the Mac. So something else watches it.
+
+- **The heartbeat.** Every tick, paused or not, and one that finds the last
+  tick still running, sets the repo variable **`FOREMAN_HEARTBEAT`** to when
+  it ran, in epoch seconds. `nylon-foreman`'s token can write repo variables
+  with Write access and its current scopes. A failure to set it only logs.
+- **The watcher** is `.github/workflows/foreman-watch.yml`, every 15 minutes
+  on GitHub Actions, running `watch.sh`. With no tick for 30 minutes it posts
+  one alert to the repo secret **`FOREMAN_ALERT_WEBHOOK`** (the operator's
+  Discord webhook, so the same channel as the foreman's own alerts): "The
+  foreman hasn't ticked since <time>. The Mac mini may be asleep, off or
+  offline." It remembers that heartbeat in the Actions cache, so it doesn't
+  alert again for the same outage, and on the first fresh heartbeat after it
+  sends "The foreman is back. Last tick before this: <time>." Times are UTC.
+  Scheduled runs can start late, so expect the alert 30 to 45 minutes after
+  the last tick, sometimes more.
+- Without the secret, the watcher warns in its run and sends nothing. If
+  Discord refuses an alert, the run fails and the next one tries again.
+- Deleting the variable stops the watcher (it warns, and waits for a tick);
+  `FOREMAN_PAUSED` doesn't, because a paused tick still beats.
+
+**Power settings.** `foreman status` and `foreman install` read `pmset -g`
+and print a ⚠️ line, with the `sudo pmset` command that fixes it, when
+`sleep` isn't 0 (the Mac can sleep) or `autorestart` isn't 1 (it stays off
+after a power cut). They never change the settings: that needs `sudo`, which
+the owner runs.
+
 ## Running it
 
 ```sh
@@ -720,7 +750,8 @@ digest fails and alerts.
   (`~/.config/operator/exec.sh`), so run `operator setup` and
   `operator token` first, and put the machine account's token in place
   (above).
-- Alerts use the operator's Discord webhook, if one is set.
+- Alerts use the operator's Discord webhook, if one is set. The watcher's
+  alerts use the same webhook, as a repo secret ("The watcher").
 - Everything else lives in `~/.foreman`: a clone tracking `main`, the
   worktrees, logs, `rounds/`, `specs/`, `verify/`, `waits/`, `feedback/`, `shots/`,
   `routines/`, `dispatch/`, and `events.jsonl`, one line per merge, PR,

@@ -1,0 +1,53 @@
+name: Foreman watch
+
+# Alerts the owner on Discord when the foreman on the Mac mini stops ticking,
+# and again when it's back (scripts/foreman/watch.sh). It runs here, not on the
+# mini, so a mini that's asleep, off or offline can't stop the alert. Needs the
+# FOREMAN_ALERT_WEBHOOK secret; without it, it warns and sends nothing.
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: foreman-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/foreman/watch.sh
+          sparse-checkout-cone-mode: false
+
+      # The heartbeat the last outage alert named, if it hasn't been answered
+      # by a "back" alert yet. The newest saved copy wins.
+      - name: Restore the watcher's state
+        uses: actions/cache/restore@v6
+        with:
+          path: .foreman-watch
+          key: foreman-watch-${{ github.run_id }}
+          restore-keys: foreman-watch-
+
+      - name: Check the heartbeat
+        id: watch
+        env:
+          HEARTBEAT: ${{ vars.FOREMAN_HEARTBEAT }}
+          WEBHOOK: ${{ secrets.FOREMAN_ALERT_WEBHOOK }}
+        run: |
+          mkdir -p .foreman-watch
+          scripts/foreman/watch.sh .foreman-watch/state
+
+      - name: Save the watcher's state
+        if: steps.watch.outputs.changed == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .foreman-watch
+          key: foreman-watch-${{ github.run_id }}-${{ github.run_attempt }}

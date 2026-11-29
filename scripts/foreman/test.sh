@@ -2476,6 +2476,110 @@ expect "the digest lists the lane's problems" \
   "- The iOS UI tests passed on main at abc1234: 1 on retry: testDoneUnderLoad|- The iOS UI tests failed on main at abc1234: 2 failed: testDoneUnderLoad, testX|- The iOS marketing captures failed (abc1234: not every shot was captured (exit 1)); marketing.yml used the last good set" \
   "$(digest_problems "$(( FOREMAN_NOW - 86400 ))" | paste -sd'|' -)"
 
+echo "the heartbeat"
+
+tick_beats() { # paused-variable lock-held -> the gh calls that set the heartbeat
+  (
+    PAUSEDV=$1
+    use_token() { :; }; ensure_clone() { :; }; self_update() { :; }; board_json() { echo '{}'; }
+    merge_pass() { :; }; cleanup_worktrees() { :; }; spec_pass() { :; }; agent_pr_count() { echo 3; }
+    spec_column() { :; }; convert_drafts() { :; }; label_unspecced() { :; }; routines_pass() { :; }
+    ios_status_pass() { :; }; ios_pass() { :; }; settle_pass() { :; }; shots_pass() { :; }; waiting_pass() { :; }
+    start_pass() { :; }; routines_off_var() { :; }
+    gh() { echo "$*" >> "$tmp/beat-calls"; case "$*" in "variable get FOREMAN_PAUSED"*) echo "$PAUSEDV" ;; esac; }
+    [ "$2" = held ] && take_lock() { return 1; }
+    : > "$tmp/beat-calls"
+    cmd_tick >/dev/null 2>&1
+    grep '^variable set FOREMAN_HEARTBEAT' "$tmp/beat-calls"
+  )
+}
+BEAT="variable set FOREMAN_HEARTBEAT -R superhighfives/nylon-impossible --body $FOREMAN_NOW"
+expect "a tick sets the heartbeat"                       "$BEAT" "$(tick_beats "" free)"
+expect "so does a paused one"                            "$BEAT" "$(tick_beats 1 free)"
+expect "and one that finds the last tick still running"  "$BEAT" "$(tick_beats "" held)"
+expect "a dry run doesn't"                               ""      "$( (gh() { echo "$*"; }; DRY=1; heartbeat >/dev/null; DRY=0) )"
+
+echo "the watcher"
+
+# shellcheck source=SCRIPTDIR/watch.sh
+source "$here/watch.sh"
+set +e
+T0=1795939200 # 2026-11-29T08:00:00Z
+expect "fresh: nothing"                          ""     "$(watch_decide $((T0 + 600)) "$T0" "")"
+expect "29 minutes: still nothing"               ""     "$(watch_decide $((T0 + 1799)) "$T0" "")"
+expect "30 minutes without a tick: down"         "down" "$(watch_decide $((T0 + 1800)) "$T0" "")"
+expect "stale and already alerted: nothing"      ""     "$(watch_decide $((T0 + 7200)) "$T0" "$T0")"
+expect "even after a stray tick"                 ""     "$(watch_decide $((T0 + 9000)) $((T0 + 3600)) "$T0")"
+expect "alerted, then fresh: back"               "back" "$(watch_decide $((T0 + 9000)) $((T0 + 8400)) "$T0")"
+
+watch_run() { # now heartbeat -> what it posted, then the state file; the webhook is faked
+  (
+    post() { echo "posted to $1: $2"; }
+    FOREMAN_NOW=$1 HEARTBEAT=$2 WEBHOOK=https://hook.test GITHUB_OUTPUT="$tmp/watch-output" watch "$tmp/watch-state" | grep '^posted'
+    echo "state: $(cat "$tmp/watch-state" 2>/dev/null)"
+  )
+}
+rm -f "$tmp/watch-state"
+expect "fresh: no alert"          "state: "  "$(watch_run $((T0 + 600)) "$T0")"
+: > "$tmp/watch-output"
+expect "stale: one alert, and the state remembers it" \
+  "posted to https://hook.test: The foreman hasn't ticked since 2026-11-29 08:00 UTC. The Mac mini may be asleep, off or offline.|state: $T0" \
+  "$(watch_run $((T0 + 1800)) "$T0" | paste -sd'|' -)"
+expect "and the workflow saves it"         "changed=true"  "$(cat "$tmp/watch-output")"
+: > "$tmp/watch-output"
+expect "15 minutes on: no second alert"    "state: $T0"    "$(watch_run $((T0 + 2700)) "$T0")"
+expect "nor anything to save"              ""              "$(cat "$tmp/watch-output")"
+expect "the first fresh heartbeat: back, naming the last tick before the outage" \
+  "posted to https://hook.test: The foreman is back. Last tick before this: 2026-11-29 08:00 UTC.|state: " \
+  "$(watch_run $((T0 + 9000)) $((T0 + 8700)) | paste -sd'|' -)"
+expect "only once"                         "state: "       "$(watch_run $((T0 + 9900)) $((T0 + 9600)))"
+expect "no webhook: a warning, and the outage isn't marked as alerted" \
+  "::warning::No FOREMAN_ALERT_WEBHOOK secret|state: " \
+  "$( (FOREMAN_NOW=$((T0 + 1800)) HEARTBEAT=$T0 WEBHOOK="" watch "$tmp/watch-state" | grep -o '^::warning::No FOREMAN_ALERT_WEBHOOK secret'; echo "state: $(cat "$tmp/watch-state")") | paste -sd'|' -)"
+expect "Discord refusing it fails the run, and leaves the state for a retry" \
+  "1 state: " \
+  "$( (post() { return 22; }; FOREMAN_NOW=$((T0 + 1800)) HEARTBEAT=$T0 WEBHOOK=https://hook.test watch "$tmp/watch-state" >/dev/null; echo "$? state: $(cat "$tmp/watch-state")") )"
+expect "no heartbeat yet: a warning, no alert" \
+  "::warning::FOREMAN_HEARTBEAT isn't set" \
+  "$( (post() { echo posted; }; HEARTBEAT="" WEBHOOK=https://hook.test watch "$tmp/watch-state") | grep -o "^posted\|^::warning::FOREMAN_HEARTBEAT isn't set")"
+
+echo "power settings"
+
+pmset_says() { # sleep autorestart -> the fake pmset's `pmset -g`
+  cat > "$tmp/bin/pmset" <<FAKE
+#!/bin/sh
+cat <<'OUT'
+System-wide power settings:
+Currently in use:
+ standby              0
+ autorestartatconnect 0
+ autorestart          $2
+ powernap             1
+ sleep                $1 (sleep prevented by bluetoothd)
+ displaysleep         10
+OUT
+FAKE
+  chmod +x "$tmp/bin/pmset"
+}
+status_power() { # -> the power lines of `foreman status`
+  (
+    launchctl() { return 0; }; check_token() { TOKEN_STATE=ok; return 0; }; paused() { return 1; }
+    agent_pr_count() { echo 0; }; stalled_prs() { :; }; lane_busy() { return 1; }; routines_status() { :; }
+    cmd_status | grep '^power:'
+  )
+}
+pmset_says 0 1
+expect "sleep off and autorestart on: no power line"  ""  "$(status_power)"
+pmset_says 10 1
+expect "sleep on: a warning with the fix" \
+  "power: ⚠️  sleep is 10, so the Mac can sleep and stop ticking. Fix: sudo pmset -a sleep 0" "$(status_power)"
+pmset_says 0 0
+expect "autorestart off: a warning with the fix" \
+  "power: ⚠️  autorestart is 0, so the Mac stays off after a power cut. Fix: sudo pmset -a autorestart 1" "$(status_power)"
+pmset_says 1 0
+expect "both: two lines"  2  "$(status_power | grep -c .)"
+rm -f "$tmp/bin/pmset"
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
