@@ -91,6 +91,10 @@ enum MacScreenRouteWindow {
             showFeedback()
             return
         }
+        if ScreenRoute.drawsRealWindow {
+            showInRealWindow(route)
+            return
+        }
         let root = ScreenRouteRoot(route: route)
             .frame(minWidth: 480, minHeight: 360)
             .background(Theme.Colors.fill)
@@ -102,6 +106,32 @@ enum MacScreenRouteWindow {
         self.window = window
         // A screenshot run is launched from a script; come to the front so
         // the capture is clean.
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    /// `-NylonRealWindow YES`: the route as the app shows it, for the Mac
+    /// App Store shots. Settings in a titled window sized to its view, and
+    /// anything else in the popover's own panel, keyed so the field has focus.
+    private static func showInRealWindow(_ route: ScreenRoute) {
+        // The window's own chrome follows the route's appearance too.
+        NSApp.appearance = NSAppearance(named: ScreenRoute.forcesDark ? .darkAqua : .aqua)
+        let window: NSWindow
+        if route == .settings {
+            // Sized once, to fit: following the form's preferred size as it
+            // lays out runs AppKit out of constraint passes.
+            let hosting = NSHostingController(rootView: ScreenRouteRoot(route: route))
+            hosting.sizingOptions = []
+            window = NSWindow(contentViewController: hosting)
+            window.styleMask = [.titled, .closable]
+            window.title = "General"
+            window.setContentSize(hosting.view.fittingSize)
+        } else {
+            window = QuickAddPanel.make(content: NSHostingView(rootView: ScreenRouteRoot(route: route)))
+        }
+        window.isReleasedWhenClosed = false
+        window.center()
+        self.window = window
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }

@@ -26,7 +26,10 @@
 //  `signin` the sign-in window's, `share` the share extension at its Mac
 //  sheet size, and `widgets` the desktop sizes. Any other route draws the
 //  popover there too, since the Mac has no other view of a list; `composer`
-//  draws it with "Dentist friday" typed in the field.
+//  draws it with "Call the dentist friday" typed in the field. With
+//  `-NylonRealWindow YES` the route is drawn in the window the app itself
+//  uses instead: the popover's own panel, or Settings in a window fitted to
+//  it (the Mac App Store shots, src/marketing `--capture-mac`).
 //
 //  toast and toasterror draw the toast's two looks over Today, an Undo toast
 //  ("Done · Undo") and a "Couldn’t …" one: on the iPhone, and in the Mac's
@@ -73,6 +76,16 @@ enum ScreenRoute: String, CaseIterable {
             .flatMap(DeepLink.init(url:))
         #else
         nil
+        #endif
+    }
+
+    /// `-NylonRealWindow YES` (macOS): draw the route in the app's own
+    /// window for it, not a plain one (`MacScreenRouteWindow`).
+    static var drawsRealWindow: Bool {
+        #if DEBUG
+        UserDefaults.standard.bool(forKey: "NylonRealWindow")
+        #else
+        false
         #endif
     }
 
@@ -157,7 +170,7 @@ struct ScreenRouteRoot: View {
                 .preferredColorScheme(ScreenRoute.forcesDark ? .dark : .light)
         #if os(macOS)
         case .settings:
-            MacSettingsView()
+            let settings = MacSettingsView()
                 .environment(preferences)
                 .environment(syncService)
                 .environment(authService)
@@ -165,20 +178,33 @@ struct ScreenRouteRoot: View {
                 .environment(MacServices.shared.loginItem)
                 .environment(\.screenRoute, route)
                 .modelContainer(container)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .background(Color(nsColor: .windowBackgroundColor))
                 .preferredColorScheme(ScreenRoute.forcesDark ? .dark : .light)
+            if ScreenRoute.drawsRealWindow {
+                // Sized by its window, as the Settings scene is.
+                settings
+            } else {
+                settings
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .background(Color(nsColor: .windowBackgroundColor))
+            }
         default:
             // As an admin on its own route, so the shot shows every footer item.
-            QuickAddView(onFeedback: route == .menubar || route == .feedback ? {} : nil)
+            let popover = QuickAddView(onFeedback: route == .menubar || route == .feedback ? {} : nil)
                 .environment(authService)
                 .environment(syncService)
                 .environment(\.screenRoute, route)
                 .modelContainer(container)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(Theme.Colors.fill)
                 .preferredColorScheme(ScreenRoute.forcesDark ? .dark : .light)
+            if ScreenRoute.drawsRealWindow {
+                // Sized by the panel, as `MacMenuBarRoot` is: a frame that
+                // fills the window would size the panel in a loop.
+                popover
+            } else {
+                popover
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .background(Theme.Colors.fill)
+            }
         #else
         default: app
         #endif

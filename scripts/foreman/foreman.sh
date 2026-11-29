@@ -2309,23 +2309,38 @@ run_capture() { # dir log -> generate.ts's iOS captures in the lane's checkout; 
     ./node_modules/.bin/tsx generate.ts --capture-ios --capture-parity-ios) >>"$2" 2>&1
 }
 
+run_mac_capture() { # dir log -> generate.ts's Mac App Store windows in the lane's checkout; its exit status
+  (cd "$1/src/marketing" && MARKETING_MAC_DERIVED_DATA="$(derived_for marketing-mac)" \
+    env -u GH_TOKEN -u GITHUB_TOKEN perl -e 'alarm shift; exec @ARGV' "$IOS_TIMEOUT" \
+    ./node_modules/.bin/tsx generate.ts --capture-mac) >>"$2" 2>&1
+}
+
+mac_fresh() { # mac/capture-status.json -> 0 if every Mac shot was captured this run
+  jq -e 'length > 0 and all(.[]; . == "fresh")' "$1" >/dev/null 2>&1
+}
+
 all_fresh() { # capture-status.json -> 0 if every shot, iOS and parity, was captured this run
   jq -e 'to_entries | any(.key | startswith("ios-")) and any(.key | startswith("parity/ios-"))
          and all(.value == "fresh")' "$1" >/dev/null 2>&1
 }
 
-png_entries() { # dir -> mktree lines for its ios-*.png, each written into the clone
+png_entries() { # dir [prefix] -> mktree lines for its <prefix>*.png (ios- by default), each written into the clone
   local f
-  for f in "$1"/ios-*.png; do
+  for f in "$1"/"${2-ios-}"*.png; do
     [ -e "$f" ] || continue
     printf '100644 blob %s\t%s\n' "$(git -C "$CLONE" hash-object -w "$f")" "$(basename "$f")"
   done
 }
 
 push_ios_shots() { # source-dir sha revision-json -> one parentless commit on marketing-ios, force-pushed; non-zero if it couldn't
-  local src="$1" parity source status revision root commit
+  local src="$1" parity mac="" source status revision root commit
   parity=$(png_entries "$src/parity" | git -C "$CLONE" mktree) || return 1
-  source=$({ png_entries "$src"; printf '040000 tree %s\tparity\n' "$parity"; } | git -C "$CLONE" mktree) || return 1
+  # The Mac set, when there is one: captures_job leaves source/mac only when all of it is fresh.
+  if [ -n "$(png_entries "$src/mac" "")" ]; then
+    mac=$(png_entries "$src/mac" "" | git -C "$CLONE" mktree) || return 1
+  fi
+  source=$({ png_entries "$src"; printf '040000 tree %s\tparity\n' "$parity"
+             [ -z "$mac" ] || printf '040000 tree %s\tmac\n' "$mac"; } | git -C "$CLONE" mktree) || return 1
   status=$(git -C "$CLONE" hash-object -w "$src/capture-status.json") || return 1
   revision=$(jq -n --arg sha "$2" --argjson trees "$3" --arg at "$(date -u +%FT%TZ)" '{sha: $sha, trees: $trees, captured_at: $at}' \
     | git -C "$CLONE" hash-object -w --stdin) || return 1
@@ -2335,8 +2350,8 @@ push_ios_shots() { # source-dir sha revision-json -> one parentless commit on ma
   git -C "$CLONE" push -q -f origin "$commit:refs/heads/marketing-ios"
 }
 
-captures_job() { # sha -> captures the commit's iOS shots, pushes an all-fresh set, and dispatches marketing.yml either way
-  local sha="$1" dir="$WORKTREES/ios-lane" log rev status=0 out why="" n
+captures_job() { # sha -> captures the commit's iOS shots (and Mac windows), pushes an all-fresh set, and dispatches marketing.yml either way
+  local sha="$1" dir="$WORKTREES/ios-lane" log rev status=0 mac_status=0 out why="" mac="" n
   log="$LOGS/captures-$(date +%Y%m%d-%H%M%S).log"
   rev=$(ios_revision "$sha" capture)
   # Recorded before it runs: a failed capture isn't retried every tick, only
@@ -2347,19 +2362,30 @@ captures_job() { # sha -> captures the commit's iOS shots, pushes an all-fresh s
   if lane_checkout "$sha" >>"$log" 2>&1; then
     out="$dir/src/marketing/source"
     mkdir -p "$out/parity"
-    rm -f "$out"/ios-*.png "$out"/parity/ios-*.png "$out/capture-status.json"
+    rm -f "$out"/ios-*.png "$out"/parity/ios-*.png "$out/capture-status.json"; rm -rf "$out/mac"
     run_capture "$dir" "$log" || status=$?
     if [ "$status" = 142 ]; then why="timed out after $(( IOS_TIMEOUT / 60 )) minutes"
     elif ! all_fresh "$out/capture-status.json"; then why="not every shot was captured (exit $status)"
-    elif ! push_ios_shots "$out" "$sha" "$rev" >>"$log" 2>&1; then why="couldn't push marketing-ios"
+    else
+      # The Mac set is a step of its own, after the iPhone's: it rides along
+      # only when all of it is fresh, and a failure or a hang never holds the
+      # iPhone set back (#864).
+      run_mac_capture "$dir" "$log" || mac_status=$?
+      # A capture the alarm stopped can leave the app up.
+      pkill -f "$DERIVED/marketing-mac/Build/Products/" 2>/dev/null
+      if ! mac_fresh "$out/mac/capture-status.json"; then
+        rm -rf "$out/mac"; mac="without the Mac shots (exit $mac_status)"
+        log "Mac captures of ${sha:0:7} failed; pushing the iOS set $mac"
+      fi
+      push_ios_shots "$out" "$sha" "$rev" >>"$log" 2>&1 || why="couldn't push marketing-ios"
     fi
   else
     why="couldn't check out ${sha:0:7}"
   fi
-  printf '==== %s: %s\n' "$(date '+%F %T')" "${why:-pushed marketing-ios}" >>"$log"
+  printf '==== %s: %s\n' "$(date '+%F %T')" "${why:-pushed marketing-ios${mac:+ $mac}}" >>"$log"
   if [ -z "$why" ]; then
     rm -f "$IOS/capture-failures"
-    log "iOS captures of ${sha:0:7} pushed to marketing-ios"; routine_event captures ok "${sha:0:7}"
+    log "iOS captures of ${sha:0:7} pushed to marketing-ios${mac:+ $mac}"; routine_event captures ok "${sha:0:7}${mac:+ $mac}"
   else
     n=$(( $(cat "$IOS/capture-failures" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$IOS/capture-failures"
     log "iOS captures of ${sha:0:7} failed: $why"; routine_event captures failed "${sha:0:7}: $why"

@@ -87,9 +87,9 @@ Connect by hand unless we add `deliver` metadata later.
 - [x] Release: manual on both versions, so approval doesn't publish them.
 - [ ] Screenshots for each required iPhone and Mac size. The app is
       iPhone only (`TARGETED_DEVICE_FAMILY = 1`), so no iPad shots. The
-      `marketing-screenshots` pipeline can produce them once #611 (iOS
-      captures on the Mac mini, run by the foreman) lands. It's Ready, and
-      the owner merges it.
+      `marketing-screenshots` pipeline produces both: `marketing.yml`'s
+      `app-store-screenshots` artifact has `iphone-6.9/` and, since #864,
+      `mac/` (six 2880×1800 PNGs).
 - [x] Support URL: the GitHub issues page. Marketing URL:
       https://nylonimpossible.com.
 - [x] Privacy policy URL: https://nylonimpossible.com/privacy.
