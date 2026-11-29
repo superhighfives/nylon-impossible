@@ -124,8 +124,13 @@ struct QuickAddView: View {
             actions.configure(context: modelContext) { syncService.syncAfterAction() }
             #if DEBUG
             if let screenRoute { actions.toasts.showForScreenshot(screenRoute) }
-            // A draft that names a day, to show the field has no chips under it.
-            if screenRoute == .composer { text = "Dentist friday" }
+            // A draft that names a day, to show the field has no chips under
+            // it. Typed once the field has focus, which selects whatever is
+            // already in it, so the caret sits after the draft as if typed.
+            if screenRoute == .composer {
+                try? await Task.sleep(for: .seconds(1))
+                text = "Call the dentist friday"
+            }
             #endif
         }
         .onExitCommand(perform: onDismiss)

@@ -20,6 +20,15 @@
       { "device": "iphone", "screen": "lists" }
     ]
   },
+  "mac": {
+    "appStore": "mac",
+    "size": { "width": 2880, "height": 1800 },
+    "shots": [
+      { "name": "today", "screen": "today", "place": "menubar" },
+      { "name": "quickadd", "screen": "composer", "place": "menubar" },
+      { "name": "settings", "screen": "settings", "place": "centre" }
+    ]
+  },
   "web": {
     "port": 3000,
     "shots": [

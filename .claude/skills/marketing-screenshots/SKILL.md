@@ -42,6 +42,12 @@ foreman takes them on the owner's Mac mini, where all of that stays warm
   `revision.json` (the commit and the git ids of those paths). A partial set
   is never pushed: it would pin stale shots to a revision they don't belong
   to. Don't commit to that branch by hand.
+- After an all-fresh iOS set, it takes the Mac App Store windows as a step
+  of its own (`generate.ts --capture-mac`, into `source/mac/`): the DEBUG
+  macOS app on the `today`, `composer` and `settings` routes with
+  `-NylonRealWindow YES`, each window taken at 2× with `screencapture`.
+  They're pushed beside the iOS shots only when all six are fresh; a Mac
+  failure pushes the iOS set without them.
 - Then it dispatches `marketing.yml` (`strict=false`), worked or not.
 
 `marketing.yml` has no Xcode steps. It fetches `marketing-ios` into
@@ -82,7 +88,10 @@ same weekday and date.
   `~/.foreman/derived/marketing` (`MARKETING_DERIVED_DATA`).
 - `--web` writes the composite (browser + iPhone), a raw
   App Store set in `output/app-store/` (uploaded as a workflow artifact;
-  App Store Connect upload is manual), and WebP shots for the web landing page
+  App Store Connect upload is manual), with the Mac set in `mac/`: each
+  captured window on a flat token-coloured desktop under a drawn menu bar
+  with Nylon's icon, 2880×1800 (`mac-shots.ts`, `manifest.mac`; missing
+  windows are a warning, not a failure), and WebP shots for the web landing page
   in `output/landing/` (copy into `src/web/public/images/landing/`).
 - `--parity` (never part of `--all`) captures `manifest.parity`'s screens on
   iOS and web at the same logical size and writes

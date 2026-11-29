@@ -20,6 +20,11 @@
  *                  The iOS half of --parity alone, into source/parity/, with
  *                  no sheet and no Clerk. The Mac mini runs this beside
  *                  --capture-ios (scripts/foreman/README.md, "The iOS lane").
+ *   --capture-mac  The Mac App Store windows, into source/mac/ with their own
+ *                  capture-status.json: builds the macOS app and takes each
+ *                  route's window at 2×. The Mac mini runs this after the
+ *                  iOS captures, as a step of its own, so a Mac failure never
+ *                  holds the iPhone set back. --web puts them on the desktop.
  *   --skip-ios     Use the iOS screenshots already in source/ and never start
  *                  a simulator; a missing one reads "missing".
  *   --strict       Fail if any asset had to fall back to a previous capture.
@@ -33,6 +38,7 @@
  *   SUPERHIGHFIVES_DIR          Path to superhighfives.com repo root.
  *                               Default: ../../pika-workspace/superhighfives.com
  *                               (relative to nylon-impossible workspace root)
+ *   MARKETING_MAC_DERIVED_DATA  DerivedData for the --capture-mac build.
  *   MARKETING_SKIP_IOS=1        Same as --skip-ios.
  *   MARKETING_STRICT=1          Same as --strict.
  *
@@ -44,8 +50,9 @@
  * Output:
  *   source/             captured raw PNGs and capture-status.json (gitignored)
  *   output/             composited @2x and @1x JPGs (and PNGs)
- *   output/app-store/   raw device screenshots per App Store size, for a
- *                       manual upload to App Store Connect
+ *   output/app-store/   raw device screenshots per App Store size, and the
+ *                       Mac set in mac/, for a manual upload to App Store
+ *                       Connect
  *   output/landing/     WebP product shots for the web landing page
  */
 
@@ -69,6 +76,16 @@ import {
 } from "@nylon-impossible/shared/seed-account";
 import dotenv from "dotenv";
 import sharp from "sharp";
+import {
+  appPid,
+  captureMacWindow,
+  findMacWindow,
+  launchMacApp,
+  quitMacApp,
+  writeWindowScript,
+} from "./mac";
+import { checkCaptureScale, composeMacShot, type MacPlace } from "./mac-shots";
+import { withDropShadow } from "./shadow";
 import {
   describeError,
   ensureBooted,
@@ -160,6 +177,13 @@ interface Manifest {
     >;
     shots: { device: DeviceKey; screen: string }[];
   };
+  /** The Mac App Store set: route windows on a drawn desktop (mac-shots.ts). */
+  mac: {
+    /** Folder name in output/app-store/. */
+    appStore: string;
+    size: Size;
+    shots: { name: string; screen: string; place: MacPlace }[];
+  };
   web: {
     port: number;
     shots: {
@@ -209,6 +233,7 @@ const runPublish = flag("--publish") || flag("--all");
 // Never part of --all: the parity sheet is for review, not for publishing.
 const runParity = flag("--parity");
 const runCaptureParityIOS = flag("--capture-parity-ios");
+const runCaptureMac = flag("--capture-mac");
 
 // Capture is best-effort by default (see capturePhase): a flake degrades to the
 // screenshots already in source/ instead of failing the run. --strict turns
@@ -224,12 +249,13 @@ if (
   !runCaptureWeb &&
   !runCaptureIOS &&
   !runCaptureParityIOS &&
+  !runCaptureMac &&
   !runWeb &&
   !runPublish &&
   !runParity
 ) {
   console.error(
-    "Error: specify at least one of --capture, --capture-web, --capture-ios, --capture-parity-ios, --web, --publish, --parity, or --all",
+    "Error: specify at least one of --capture, --capture-web, --capture-ios, --capture-parity-ios, --capture-mac, --web, --publish, --parity, or --all",
   );
   process.exit(1);
 }
@@ -284,65 +310,6 @@ const FRAME = {
   light: { bar: "#f9f9f9", hairline: "#d9d9d9", fill: "#f0f0f0" },
   dark: { bar: "#191919", hairline: "#3a3a3a", fill: "#222222" },
 } as const;
-
-const SHADOW_OFFSET_Y = 18;
-const SHADOW_BLUR = 24;
-const SHADOW_OPACITY = 0.14;
-
-async function withDropShadow(
-  buf: Buffer,
-): Promise<{ image: Buffer; padLeft: number; padTop: number }> {
-  const meta = await sharp(buf).metadata();
-  const w = meta.width ?? 960;
-  const h = meta.height ?? 600;
-
-  const padLeft = SHADOW_BLUR * 2;
-  const padTop = SHADOW_BLUR * 2;
-  const padRight = SHADOW_BLUR * 2;
-  const padBottom = SHADOW_BLUR * 2 + SHADOW_OFFSET_Y;
-  const totalW = w + padLeft + padRight;
-  const totalH = h + padTop + padBottom;
-
-  // Grayscale blur of the alpha channel avoids premultiplied-alpha fringes.
-  const windowAlpha = await sharp(buf).extractChannel(3).toBuffer();
-
-  const alphaPadded = await sharp(windowAlpha)
-    .extend({
-      top: padTop + SHADOW_OFFSET_Y,
-      bottom: SHADOW_BLUR * 2,
-      left: padLeft,
-      right: padRight,
-      background: { r: 0, g: 0, b: 0 },
-    })
-    .png()
-    .toBuffer();
-
-  const { data: blurredGrey, info: blurInfo } = await sharp(alphaPadded)
-    .blur(SHADOW_BLUR)
-    .raw()
-    .toBuffer({ resolveWithObject: true });
-
-  const ch = blurInfo.channels;
-  const shadowData = Buffer.alloc(totalW * totalH * 4, 0);
-  for (let i = 0; i < totalW * totalH; i++) {
-    shadowData[i * 4 + 3] = Math.round(
-      (blurredGrey[i * ch] as number) * SHADOW_OPACITY,
-    );
-  }
-
-  const shadow = await sharp(shadowData, {
-    raw: { width: totalW, height: totalH, channels: 4 },
-  })
-    .png()
-    .toBuffer();
-
-  const result = await sharp(shadow)
-    .composite([{ input: buf, left: padLeft, top: padTop }])
-    .png()
-    .toBuffer();
-
-  return { image: result, padLeft, padTop };
-}
 
 /** Round the corners and draw a hairline just inside the edge. */
 async function frame(buf: Buffer, radius: number, mode: Mode): Promise<Buffer> {
@@ -964,6 +931,115 @@ async function captureIOSDevice(
 }
 
 // ---------------------------------------------------------------------------
+// Capture — Mac
+// ---------------------------------------------------------------------------
+
+const MAC_SOURCE = join(SOURCE_DIR, "mac");
+
+function macSource(name: string, mode: Mode): string {
+  return join(MAC_SOURCE, `${name}-${mode}.png`);
+}
+
+/**
+ * The Mac App Store set's windows, as fix-shots.ts takes the Mac's: the
+ * DEBUG app launched on each route, its window taken with screencapture.
+ * `-NylonRealWindow YES` draws the route in the window the app itself uses
+ * (the popover's panel, or Settings fitted to its view) instead of a plain
+ * one. Best-effort per shot; source/mac/capture-status.json records each as
+ * `mac/<name>-<mode>`, fresh or missing, and a shot that's there afterwards
+ * was taken by this run.
+ */
+async function captureMacSet(): Promise<void> {
+  console.log("\n── Mac App Store set ────────────────────────────");
+  rmSync(MAC_SOURCE, { recursive: true, force: true });
+  mkdirSync(MAC_SOURCE, { recursive: true });
+  const status: Record<string, "fresh" | "missing"> = {};
+  const all = manifest.mac.shots.flatMap((shot) =>
+    MODES.map((mode) => ({ shot, mode })),
+  );
+  for (const { shot, mode } of all)
+    status[`mac/${shot.name}-${mode}`] = "missing";
+  const writeStatus = () =>
+    writeFileSync(
+      join(MAC_SOURCE, "capture-status.json"),
+      `${JSON.stringify(status, null, 2)}\n`,
+    );
+  writeStatus();
+
+  let app: string | undefined;
+  try {
+    const { project, scheme } = manifest.ios;
+    const derivedData =
+      process.env.MARKETING_MAC_DERIVED_DATA ??
+      join("/tmp", "nylon-impossible-marketing-mac");
+    console.log(`  Building the Mac app (${scheme})…`);
+    // Unsigned, as in fix-shots.ts and ios-test.yml.
+    execFileSync(
+      "xcodebuild",
+      [
+        "build",
+        "-project",
+        join(WORKSPACE_ROOT, project),
+        "-scheme",
+        scheme,
+        "-configuration",
+        "Debug",
+        "-destination",
+        "platform=macOS",
+        "-derivedDataPath",
+        derivedData,
+        "-quiet",
+        "CODE_SIGNING_ALLOWED=NO",
+      ],
+      { stdio: "inherit" },
+    );
+    app = join(derivedData, "Build/Products/Debug", `${scheme}.app`);
+    if (!existsSync(app)) throw new Error(`App not found after build: ${app}`);
+    const script = writeWindowScript(derivedData);
+
+    for (const { shot, mode } of all) {
+      const dest = macSource(shot.name, mode);
+      try {
+        quitMacApp(app);
+        await sleep(1000);
+        launchMacApp(app, manifest.timeZone, [
+          "-NylonScreen",
+          shot.screen,
+          "-NylonDark",
+          mode === "dark" ? "YES" : "NO",
+          "-NylonRealWindow",
+          "YES",
+        ]);
+        await sleep(8_000);
+        const pid = appPid(app);
+        if (!pid) throw new Error("The app didn't stay running");
+        // Any layer: the popover's panel floats.
+        const window = findMacWindow(script, pid, true);
+        captureMacWindow(window.id, dest);
+        const meta = await sharp(dest).metadata();
+        checkCaptureScale(meta.width ?? 0, window.width);
+        status[`mac/${shot.name}-${mode}`] = "fresh";
+        console.log(`  → mac/${shot.name}-${mode}.png`);
+      } catch (err) {
+        rmSync(dest, { force: true });
+        console.log(`  ✘ mac ${shot.name} (${mode}): ${describeError(err)}`);
+      }
+      writeStatus();
+    }
+  } catch (err) {
+    console.error(`  ✘ Mac capture failed: ${describeError(err)}`);
+  } finally {
+    if (app) quitMacApp(app);
+  }
+  const missing = Object.entries(status).filter(([, v]) => v !== "fresh");
+  if (missing.length > 0) {
+    throw new Error(
+      `Mac shots not captured: ${missing.map(([k]) => k).join(", ")}`,
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Capture orchestration
 // ---------------------------------------------------------------------------
 
@@ -1286,6 +1362,52 @@ async function writeAppStoreSet(): Promise<void> {
       await sharp(src).flatten({ background: "#ffffff" }).png().toFile(dest);
       console.log(`  → ${dest}`);
     }
+  }
+  await writeMacAppStoreSet();
+}
+
+/**
+ * The Mac set: each window the Mac mini captured (source/mac/, from
+ * marketing-ios) on the drawn desktop, numbered in manifest order. Without
+ * them (the Mac capture failed, or the mini hasn't run since), it warns and
+ * writes nothing, so the iPhone set still goes out.
+ */
+async function writeMacAppStoreSet(): Promise<void> {
+  const { appStore, size, shots } = manifest.mac;
+  const missing = shots.flatMap((shot) =>
+    MODES.filter((mode) => !existsSync(macSource(shot.name, mode))).map(
+      (mode) => `${shot.name}-${mode}`,
+    ),
+  );
+  if (missing.length > 0) {
+    console.log(
+      `::warning title=No Mac App Store screenshots::source/mac/ has no ${missing.join(", ")}; the Mac mini's capture didn't publish them`,
+    );
+    return;
+  }
+  const dir = join(APP_STORE_DIR, appStore);
+  mkdirSync(dir, { recursive: true });
+  try {
+    for (const [i, shot] of shots.entries()) {
+      for (const mode of MODES) {
+        const dest = join(
+          dir,
+          `${String(i + 1).padStart(2, "0")}-${shot.name}-${mode}.png`,
+        );
+        const { image } = await composeMacShot(
+          readFileSync(macSource(shot.name, mode)),
+          { mode, place: shot.place, size },
+        );
+        writeFileSync(dest, image);
+        console.log(`  → ${dest}`);
+      }
+    }
+  } catch (err) {
+    // All six or none: half a set isn't one to upload.
+    rmSync(dir, { recursive: true, force: true });
+    console.log(
+      `::warning title=No Mac App Store screenshots::${describeError(err)}`,
+    );
   }
 }
 
@@ -1703,12 +1825,23 @@ async function waitForUrl(url: string, timeoutMs: number): Promise<void> {
       parityIOS: runCaptureParityIOS,
     });
   }
+  // On its own exit path: a failed Mac set is reported in source/mac, and
+  // must not stop --web from writing the rest.
+  let macFailed = false;
+  if (runCaptureMac) {
+    try {
+      await captureMacSet();
+    } catch (err) {
+      console.error(`  ✘ ${describeError(err)}`);
+      macFailed = true;
+    }
+  }
   if (runWeb) await runWebStep();
   if (runPublish) runPublishStep();
   if (runParity) await runParityStep();
 
   console.log("\nDone.");
-  process.exit(0);
+  process.exit(macFailed ? 1 : 0);
 })().catch((err) => {
   console.error(err);
   process.exit(1);

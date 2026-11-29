@@ -2315,7 +2315,7 @@ expect "and its head is queued again" $'12\tsha12\trun\tpending' \
 eval "$(declare -f real_lane_checkout | sed '1s/^real_//')"
 
 # Xcode and the capture scripts are the commit's code: they never see the token.
-expect "the UI tests, captures and fix-shots run without the token" 3 "$(grep -c 'env -u GH_TOKEN -u GITHUB_TOKEN' "$here/foreman.sh")"
+expect "the UI tests, captures (iOS and Mac) and fix-shots run without the token" 4 "$(grep -c 'env -u GH_TOKEN -u GITHUB_TOKEN' "$here/foreman.sh")"
 
 # The status's words, from xcresulttool's summary.json.
 verdict() { ui_test_verdict "$1" <<<"$2" | tr '\t' '|'; }
@@ -2344,13 +2344,22 @@ run_capture() { # writes what generate.ts would, per $CAPTURE
   jq -n --arg c "$CAPTURE" '{"ios-iphone-today-light": "fresh", "parity/ios-composer-dark": $c}' > "$out/capture-status.json"
   return "$CAPTURE_EXIT"
 }
+MAC_CAPTURE=fresh MAC_EXIT=0
+run_mac_capture() { # writes what generate.ts --capture-mac would, per $MAC_CAPTURE
+  local out="$1/src/marketing/source/mac"
+  echo "run_mac_capture" >> "$CALLS"
+  mkdir -p "$out"; echo "png $RANDOM" > "$out/today-light.png"
+  [ "$MAC_CAPTURE" != fresh ] || echo "png $RANDOM" > "$out/settings-dark.png"
+  jq -n --arg c "$MAC_CAPTURE" '{"mac/today-light": "fresh", "mac/settings-dark": $c}' > "$out/capture-status.json"
+  return "$MAC_EXIT"
+}
 gh() { echo "gh $*" >> "$CALLS"; return 0; }
 : > "$CALLS"; rm -f "$IOS/capture-failures" "$IOS/captured"
 captures_job "$MAIN1"
 first=$(PUSHED)
 expect "a good capture is pushed to marketing-ios" yes "$([ "$first" != none ] && echo yes)"
 expect "as one commit, with no parent, holding the shots, their status and revision" \
-  "capture-status.json revision.json source/ios-iphone-today-light.png source/parity/ios-composer-dark.png|1" \
+  "capture-status.json revision.json source/ios-iphone-today-light.png source/mac/settings-dark.png source/mac/today-light.png source/parity/ios-composer-dark.png|1" \
   "$(git -C "$tmp/origin.git" ls-tree -r --name-only marketing-ios | paste -sd' ' -)|$(git -C "$tmp/origin.git" rev-list --count marketing-ios)"
 expect "revision.json names the commit and its tree ids" "$MAIN1 yes" \
   "$(git -C "$tmp/origin.git" show marketing-ios:revision.json | jq -r .sha) $([ "$(git -C "$tmp/origin.git" show marketing-ios:revision.json | jq -S -c .trees)" = "$(ios_revision "$MAIN1" capture)" ] && echo yes)"
@@ -2361,9 +2370,21 @@ captures_job "$MAIN1"
 expect "the next push replaces it: still one commit" "yes 1" \
   "$([ "$(PUSHED)" != "$first" ] && echo yes) $(git -C "$tmp/origin.git" rev-list --count marketing-ios)"
 
+# The Mac set is best-effort on its own (#864): a failed one never holds the iPhone set back.
+: > "$CALLS"; before=$(PUSHED); MAC_CAPTURE=missing MAC_EXIT=1
+captures_job "$MAIN1"
+expect "a failed Mac capture still pushes the iPhone set, without any Mac shot" \
+  "yes|capture-status.json revision.json source/ios-iphone-today-light.png source/parity/ios-composer-dark.png" \
+  "$([ "$(PUSHED)" != "$before" ] && echo yes)|$(git -C "$tmp/origin.git" ls-tree -r --name-only marketing-ios | paste -sd' ' -)"
+expect "it's still a good capture, which says so" "yes no" \
+  "$(called 'routine_event captures ok') $(called 'routine_event captures failed')"
+expect "and marketing.yml is dispatched" yes "$(called 'gh workflow run marketing.yml')"
+MAC_CAPTURE=fresh MAC_EXIT=0
+
 : > "$CALLS"; before=$(PUSHED); CAPTURE=cached
 captures_job "$MAIN1"
 expect "a capture that reused a shot pushes nothing" "$before" "$(PUSHED)"
+expect "and doesn't take the Mac's windows" no "$(called run_mac_capture)"
 expect "but marketing.yml is still dispatched, to publish the last good set" yes "$(called 'gh workflow run marketing.yml')"
 expect "it's a failed captures event, and one isn't an alert" "yes no" "$(called 'routine_event captures failed') $(called 'alert ')"
 : > "$CALLS"; CAPTURE_EXIT=142

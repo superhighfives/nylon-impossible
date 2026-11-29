@@ -334,9 +334,18 @@ build is incremental. Nothing goes to `/tmp`.
 - In the lane's checkout of that commit: `generate.ts --capture-ios
   --capture-parity-ios` (the parity sheet's iOS half; its web half needs
   Clerk), within 45 minutes.
+- Then, if that set is all fresh, the Mac App Store windows, as a step of
+  their own: `generate.ts --capture-mac`, with DerivedData in
+  `~/.foreman/derived/marketing-mac` and its own 45 minutes. It builds the
+  macOS app, launches each route with `-NylonRealWindow YES` and takes its
+  window at 2× into `source/mac/`. They ride along only when all six are
+  fresh (`source/mac/capture-status.json`); otherwise the iPhone set is
+  pushed without them, and the log says so. A Mac failure never holds the
+  iPhone set back (#864).
 - An all-fresh set (every entry in `capture-status.json` is `fresh`) goes to
   the orphan `marketing-ios` branch, force-pushed as one parentless commit:
-  `source/ios-*.png`, `source/parity/ios-*.png`, `capture-status.json` and
+  `source/ios-*.png`, `source/parity/ios-*.png`, `source/mac/*.png` (when
+  there's a fresh Mac set), `capture-status.json` and
   `revision.json` (the source commit and the tree ids). It's the only branch
   the foreman force-pushes. A partial set is never pushed.
 - Then, whether it worked or not, the foreman dispatches `marketing.yml`

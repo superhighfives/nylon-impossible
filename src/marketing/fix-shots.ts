@@ -41,6 +41,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, unlinkSync, writ
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
+import { appPid, captureMacWindow, findMacWindow, launchMacApp, quitMacApp, writeWindowScript } from "./mac";
 import {
   describeError,
   ensureBooted,
@@ -485,63 +486,22 @@ async function captureVideo(video: Video, dest: string, as: string, run: { testE
 // Capture — Mac
 // ---------------------------------------------------------------------------
 
-// The app's largest on-screen window, by pid. Window numbers come from
-// CGWindowList; owner and bounds need no Screen Recording permission.
-const WINDOW_ID_SWIFT = `
-import CoreGraphics
-import Foundation
-let pid = Int32(CommandLine.arguments[1])!
-let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-let windows = info.compactMap { w -> (Int, Double)? in
-  guard (w[kCGWindowOwnerPID as String] as? Int32) == pid, (w[kCGWindowLayer as String] as? Int) == 0,
-        let n = w[kCGWindowNumber as String] as? Int, let b = w[kCGWindowBounds as String] as? [String: Double]
-  else { return nil }
-  return (n, (b["Width"] ?? 0) * (b["Height"] ?? 0))
-}
-guard let best = windows.max(by: { $0.1 < $1.1 }) else { exit(1) }
-print(best.0)
-`;
-
-function appPid(app: string): string | undefined {
-  const result = spawnSync("pgrep", ["-nf", `${app}/Contents/MacOS/`], { encoding: "utf8" });
-  return result.status === 0 ? result.stdout.trim() : undefined;
-}
-
-function quitMacApp(app: string): void {
-  spawnSync("pkill", ["-f", `${app}/Contents/MacOS/`], { stdio: "pipe" });
-}
-
 async function captureMac(shots: { shot: Shot; dest: string }[], status: Status): Promise<void> {
   console.log("  Building for the Mac…");
   // Unsigned, as in ios-test.yml: CI has no Mac development profile.
   await xcodebuild("platform=macOS", DERIVED_DATA.mac, ["CODE_SIGNING_ALLOWED=NO"]);
   const app = builtApp(DERIVED_DATA.mac, "Debug");
-  const windowIdScript = join(DERIVED_DATA.mac, "window-id.swift");
-  writeFileSync(windowIdScript, WINDOW_ID_SWIFT);
+  const windowIdScript = writeWindowScript(DERIVED_DATA.mac);
 
   for (const { shot, dest } of shots) {
     try {
       quitMacApp(app);
       await sleep(1000);
-      // Through `open`, not the binary: launched directly, the app never
-      // activates and puts up no window.
-      execFileSync(
-        "open",
-        [
-          "-n", "-F", "-a", app,
-          "--env", `TZ=${manifest.timeZone}`,
-          "--args",
-          "-NylonScreen", shot.screen,
-          "-NylonDark", shot.dark ? "YES" : "NO",
-        ],
-        { stdio: "pipe", timeout: 60_000 },
-      );
+      launchMacApp(app, manifest.timeZone, ["-NylonScreen", shot.screen, "-NylonDark", shot.dark ? "YES" : "NO"]);
       await sleep(8_000);
       const pid = appPid(app);
       if (!pid) throw new Error("The app didn't stay running");
-      const windowId = execFileSync("swift", [windowIdScript, pid], { encoding: "utf8", timeout: 120_000 }).trim();
-      // -o drops the window shadow, so the image is the window and nothing else.
-      execFileSync("screencapture", ["-x", "-o", "-l", windowId, dest], { stdio: "pipe", timeout: 60_000 });
+      captureMacWindow(findMacWindow(windowIdScript, pid).id, dest);
       status[basename(dest)] = { ok: true };
       console.log(`  → ${dest}`);
     } catch (err) {

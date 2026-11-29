@@ -322,7 +322,7 @@ struct QuickAddViewTests {
 
     @Test("Typing shows no chips: no list chips and no \"Due Fri ×\", even for a draft that names a date")
     func noChips() {
-        // The menu bar's composer, with "Dentist friday" typed.
+        // The menu bar's composer, with "Call the dentist friday" typed.
         #expect(!Composer.showsChips(offersChips: QuickAddView.offersChips, menuBarKeys: true, isFocused: true, hasDraft: true))
         // The iPhone's still shows them, on focus or with a draft.
         #expect(Composer.showsChips(offersChips: true, menuBarKeys: false, isFocused: true, hasDraft: false))

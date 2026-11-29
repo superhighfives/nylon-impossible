@@ -274,6 +274,9 @@ the few UIKit/AppKit touch points shared code needs go through
 - **Screenshots.** The DEBUG routes run on the Mac binary, each drawn in a
   window of its own: `open -a "…/Nylon Impossible.app" --args -NylonScreen
   menubar -NylonDark YES`, and `settings`, `signin`, `share` and `widgets`.
+  Add `-NylonRealWindow YES` to draw the route in the app's own window (the
+  popover's panel, or Settings fitted to its view), as the Mac App Store
+  shots do (`generate.ts --capture-mac`).
 
 ### Releasing the Mac app
 
