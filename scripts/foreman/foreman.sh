@@ -61,6 +61,7 @@ CF_ACCOUNT_ID="${FOREMAN_CF_ACCOUNT_ID:-1f12960834ae2c36ac08812df07167c2}" # Clo
 SPEC_COL="Specced" SPEC_OLD="Specced"
 KINDS="feature fix refactor a11y test chore" # the kind:* labels
 WAITING_LABEL="waiting-on-owner" # derived each tick by waiting_pass; the owner never sets it
+HEARTBEAT_VAR=FOREMAN_HEARTBEAT # repo variable: when the last tick ran, as epoch seconds; watch.sh reads it
 
 HOME_DIR="${FOREMAN_HOME:-$HOME/.foreman}"
 CLONE="$HOME_DIR/repo"
@@ -3319,14 +3320,45 @@ cleanup_worktrees() { # remove worktrees whose issue no longer has an open PR or
   done
 }
 
+# ---- staying up -----------------------------------------------------------------
+# When the Mac is asleep, off or offline, nothing here runs to send an alert,
+# so the watcher (.github/workflows/foreman-watch.yml, watch.sh) runs on GitHub
+# and reads the heartbeat every tick leaves.
+
+heartbeat() { # -> $HEARTBEAT_VAR set to now, for the watcher; a failure only logs
+  if dry; then log "would set $HEARTBEAT_VAR"; return 0; fi
+  gh variable set "$HEARTBEAT_VAR" -R "$OWNER/$REPO" --body "$(now)" >/dev/null 2>&1 || log "couldn't set $HEARTBEAT_VAR"
+}
+
+power_warnings() { # `pmset -g` output (stdin) -> a ⚠️ line, with the fix, per setting that would stop the ticks
+  awk '
+    $1 == "sleep" { sleep = $2 }
+    $1 == "autorestart" { restart = $2 }
+    END {
+      if (sleep != "0")
+        printf "power: ⚠️  sleep is %s, so the Mac can sleep and stop ticking. Fix: sudo pmset -a sleep 0\n", (sleep == "" ? "unset" : sleep)
+      if (restart != "1")
+        printf "power: ⚠️  autorestart is %s, so the Mac stays off after a power cut. Fix: sudo pmset -a autorestart 1\n", (restart == "" ? "unset" : restart)
+    }'
+}
+
+power_check() { # -> power_warnings for this Mac; nothing without pmset
+  command -v pmset >/dev/null || return 0
+  pmset -g 2>/dev/null | power_warnings
+}
+
 # ---- commands ----------------------------------------------------------------
 
 cmd_tick() {
   [ "${1:-}" = --dry-run ] && DRY=1
   mkdir -p "$HOME_DIR"
+  use_token
+  # Before the lock and the pause: a tick that finds the last one still
+  # running (a model-driven routine holds it for up to an hour), or finds the
+  # foreman paused, still ran.
+  heartbeat
   take_lock || { log "another tick is running"; return 0; }
   trap 'rm -rf "$LOCK"' EXIT
-  use_token
   if paused; then log "paused"; return 0; fi
   ensure_clone
   dry || self_update
@@ -3545,6 +3577,7 @@ PLIST
   launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
   launchctl bootstrap "gui/$(id -u)" "$PLIST"
   echo "installed $LABEL (every ${interval}s); logs: $LOGS/foreman.log"
+  power_check
 }
 
 cmd_uninstall() {
@@ -3562,6 +3595,7 @@ cmd_status() {
     *) echo "token: ⛔ $TOKEN_STATE"; return 0 ;;
   esac
   paused && echo "paused: yes" || echo "paused: no"
+  power_check
   [ -d "$LOCK" ] && echo "tick running: pid $(cat "$LOCK/pid" 2>/dev/null)"
   echo "agent PRs open: $(agent_pr_count)/$MAX_AGENT_PRS"
   stalled_prs
