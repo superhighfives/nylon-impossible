@@ -276,13 +276,31 @@ async function canvas(
 }
 
 /** An iPhone screen, rounded and shadowed, `width` wide. */
+/**
+ * The Dynamic Island, in the 1320×2868 capture's pixels: 125×37pt at 3×,
+ * centred, as the composer capture shows it. The simulator draws it on some
+ * captures and not others, so it's drawn on every screen to keep the set alike.
+ */
+const ISLAND = { left: 472, top: 42, width: 376, height: 110 };
+
+async function withIsland(raw: string): Promise<Buffer> {
+  const { width, height } = await size(readFileSync(raw));
+  const island = Buffer.from(
+    `<svg width="${width}" height="${height}"><rect x="${ISLAND.left}" y="${ISLAND.top}" width="${ISLAND.width}" height="${ISLAND.height}" rx="${ISLAND.height / 2}" fill="#000"/></svg>`,
+  );
+  return sharp(raw)
+    .composite([{ input: island }])
+    .png()
+    .toBuffer();
+}
+
 async function phone(
   raw: string,
   width: number,
   mode: Mode,
 ): Promise<{ image: Buffer; padLeft: number; padTop: number }> {
   const radius = Math.round(width * 0.125);
-  const screen = await rounded(readFileSync(raw), width, radius);
+  const screen = await rounded(await withIsland(raw), width, radius);
   const { height } = await size(screen);
   // The hairline keeps a dark screen's edge visible on the dark canvas.
   const edge = Buffer.from(
