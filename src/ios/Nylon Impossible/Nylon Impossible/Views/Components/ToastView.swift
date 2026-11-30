@@ -140,6 +140,10 @@ struct ToastView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            // The action takes its own width. A `minWidth` frame shrinks
+            // below its content when the HStack offers less, and the
+            // outline spilled past the pill's end (#881).
+            .fixedSize()
             .padding(.leading, stacked ? 0 : Theme.Space.s1)
             .accessibilityHint("Or double-tap with two fingers anywhere")
         }
