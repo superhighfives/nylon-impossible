@@ -94,17 +94,19 @@ export const IPHONE_COPY: Record<string, Copy> = {
   },
 };
 
+// The Mac headlines sit in a column beside the window, two lines each,
+// broken by hand so no line is left with a single word.
 const MAC_COPY: Record<string, Copy> = {
   today: {
-    title: "Today, in the menu bar",
+    title: "Today, in\nthe menu bar",
     body: "Your todos, one click away.",
   },
   quickadd: {
-    title: "Add in one motion",
+    title: "Add in\none motion",
     body: "Type it, press return, and it's in Today.",
   },
   settings: {
-    title: "Synced as you type",
+    title: "Synced as\nyou type",
     body: "Fine offline, and the same on the web, iPhone and Mac.",
   },
 };
@@ -199,6 +201,7 @@ async function headline(
   width: number,
   titleSize: number,
   align: "left" | "centre" = "centre",
+  gapScale = 0.3,
 ): Promise<Buffer> {
   const p = palette(mode);
   const title = await text(copy.title, {
@@ -228,7 +231,7 @@ async function headline(
   const t = await size(title);
   const titleHeight = Math.max(t.height, (await size(reference)).height);
   const b = await size(body);
-  const gap = Math.round(titleSize * 0.3);
+  const gap = Math.round(titleSize * gapScale);
   const w = Math.max(t.width, b.width);
   const x = (inner: number): number =>
     align === "left" ? 0 : Math.round((w - inner) / 2);
@@ -400,23 +403,34 @@ async function macShots(rawDir: string, outDir: string): Promise<void> {
       // Settings is a plain window; the menu bar panel loses its strips.
       const window = place === "centre" ? readFileSync(raw) : await panel(raw);
       const ws = await size(window);
-      // As large as the right half allows, without passing 1.5× the 2× capture.
-      const scale = Math.min(1.5, (H - 320) / ws.height, (W * 0.5) / ws.width);
+      // As large as 45% of the width allows, without passing 1.5× the 2×
+      // capture, so the text column keeps its room.
+      const scale = Math.min(1.5, (H - 320) / ws.height, (W * 0.45) / ws.width);
       const scaled = await sharp(window)
         .resize({ width: Math.round(ws.width * scale) })
         .png()
         .toBuffer();
       const s = await size(scaled);
       const shadowed = await withDropShadow(scaled);
-      const head = await headline(copy, mode, 1080, 132, "left");
-      const hs = await size(head);
       const right = W - 200 - s.width;
+      // The text column stops a gutter short of the window.
+      const textLeft = 220;
+      const gutter = 160;
+      const head = await headline(
+        copy,
+        mode,
+        Math.min(1200, right - textLeft - gutter),
+        150,
+        "left",
+        0.55,
+      );
+      const hs = await size(head);
       await canvas(
         W,
         H,
         mode,
         [
-          { input: head, left: 220, top: Math.round((H - hs.height) / 2) },
+          { input: head, left: textLeft, top: Math.round((H - hs.height) / 2) },
           {
             input: shadowed.image,
             left: right - shadowed.padLeft,
