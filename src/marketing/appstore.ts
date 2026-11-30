@@ -33,7 +33,7 @@ const ARCHIVO = join(
   "src/ios/Nylon Impossible/Nylon Impossible/Resources/Fonts/Archivo-Variable.ttf",
 );
 
-type Mode = "light" | "dark";
+export type Mode = "light" | "dark";
 const MODES: Mode[] = ["light", "dark"];
 
 const tokens: { color: Record<string, { light: string; dark: string }> } =
@@ -57,7 +57,7 @@ function palette(mode: Mode): { bg: string; title: string; body: string } {
       };
 }
 
-interface Copy {
+export interface Copy {
   title: string;
   body: string;
 }
@@ -71,40 +71,42 @@ const manifest: {
   mac: { shots: { name: string; place: "menubar" | "centre" }[] };
 } = JSON.parse(readFileSync(join(HERE, "manifest.json"), "utf8"));
 
-const IPHONE_COPY: Record<string, Copy> = {
+export const IPHONE_COPY: Record<string, Copy> = {
   today: {
     title: "Today",
-    body: "What you're doing now. Anything still here tomorrow moves on by itself.",
+    body: "What you're doing now.",
   },
   week: {
     title: "This week",
-    body: "After seven days it settles into someday, without you sorting it.",
+    body: "What's coming up.",
   },
   detail: {
-    title: "Notes, subtasks and links",
-    body: "Everything about a todo, one tap away.",
+    title: "All the details",
+    body: "Notes, subtasks and links.",
   },
   composer: {
     title: "Add in one motion",
-    body: "Type “Call the dentist friday” and it's due Friday.",
+    body: "Type it, and it's due when you say.",
   },
   lists: {
     title: "Lists that stay put",
-    body: "Groceries, a project, a trip. Your own lists never age.",
+    body: "Your own lists never age.",
   },
 };
 
+// The Mac headlines sit in a column beside the window, two lines each,
+// broken by hand so no line is left with a single word.
 const MAC_COPY: Record<string, Copy> = {
   today: {
-    title: "Today, in the menu bar",
+    title: "Today, in\nthe menu bar",
     body: "Your todos, one click away.",
   },
   quickadd: {
-    title: "Add in one motion",
+    title: "Add in\none motion",
     body: "Type it, press return, and it's in Today.",
   },
   settings: {
-    title: "Synced as you type",
+    title: "Synced as\nyou type",
     body: "Fine offline, and the same on the web, iPhone and Mac.",
   },
 };
@@ -128,8 +130,10 @@ function copyFor(table: Record<string, Copy>, name: string): Copy {
   return copy;
 }
 
+// One horizon per line, as the landing page sets its headline. The search
+// results asset, centred above its screens, keeps it on one line.
 const BANNER: Copy = {
-  title: "Today, this week, someday.",
+  title: "Today,\nthis week,\nsomeday.",
   body: "A todo list shaped by time.",
 };
 
@@ -197,6 +201,7 @@ async function headline(
   width: number,
   titleSize: number,
   align: "left" | "centre" = "centre",
+  gapScale = 0.3,
 ): Promise<Buffer> {
   const p = palette(mode);
   const title = await text(copy.title, {
@@ -213,23 +218,34 @@ async function headline(
     display: false,
     align,
   });
+  // The rendered title is only as tall as its letters, so a title with a
+  // descender ("Today") would push its body lower than one without
+  // ("Add in one motion"). Measure the lines with "Ag" instead.
+  const reference = await text(
+    copy.title
+      .split("\n")
+      .map(() => "Ag")
+      .join("\n"),
+    { width, size: titleSize, colour: p.title, display: true, align },
+  );
   const t = await size(title);
+  const titleHeight = Math.max(t.height, (await size(reference)).height);
   const b = await size(body);
-  const gap = Math.round(titleSize * 0.3);
+  const gap = Math.round(titleSize * gapScale);
   const w = Math.max(t.width, b.width);
   const x = (inner: number): number =>
     align === "left" ? 0 : Math.round((w - inner) / 2);
   return sharp({
     create: {
       width: w,
-      height: t.height + gap + b.height,
+      height: titleHeight + gap + b.height,
       channels: 4,
       background: { r: 0, g: 0, b: 0, alpha: 0 },
     },
   })
     .composite([
       { input: title, left: x(t.width), top: 0 },
-      { input: body, left: x(b.width), top: t.height + gap },
+      { input: body, left: x(b.width), top: titleHeight + gap },
     ])
     .png()
     .toBuffer();
@@ -262,6 +278,24 @@ async function canvas(
     .toFile(out);
 }
 
+/**
+ * The Dynamic Island, in the 1320×2868 capture's pixels: 125×37pt at 3×,
+ * centred, as the composer capture shows it. The simulator draws it on some
+ * captures and not others, so it's drawn on every screen to keep the set alike.
+ */
+const ISLAND = { left: 472, top: 42, width: 376, height: 110 };
+
+async function withIsland(raw: string): Promise<Buffer> {
+  const { width, height } = await size(readFileSync(raw));
+  const island = Buffer.from(
+    `<svg width="${width}" height="${height}"><rect x="${ISLAND.left}" y="${ISLAND.top}" width="${ISLAND.width}" height="${ISLAND.height}" rx="${ISLAND.height / 2}" fill="#000"/></svg>`,
+  );
+  return sharp(raw)
+    .composite([{ input: island }])
+    .png()
+    .toBuffer();
+}
+
 /** An iPhone screen, rounded and shadowed, `width` wide. */
 async function phone(
   raw: string,
@@ -269,7 +303,7 @@ async function phone(
   mode: Mode,
 ): Promise<{ image: Buffer; padLeft: number; padTop: number }> {
   const radius = Math.round(width * 0.125);
-  const screen = await rounded(readFileSync(raw), width, radius);
+  const screen = await rounded(await withIsland(raw), width, radius);
   const { height } = await size(screen);
   // The hairline keeps a dark screen's edge visible on the dark canvas.
   const edge = Buffer.from(
@@ -282,20 +316,51 @@ async function phone(
   return withDropShadow(framed);
 }
 
+/** The iPhone headline: one line of title and one of body, 1100px wide at most. */
+export async function iphoneHeadline(copy: Copy, mode: Mode): Promise<Buffer> {
+  return headline(copy, mode, 1100, 116);
+}
+
+/**
+ * The height of a headline whose title and body each take one line. Every
+ * iPhone shot keeps to it, so the screens sit at the same height across the set.
+ */
+export async function oneLineHeight(): Promise<number> {
+  const { height } = await size(
+    await iphoneHeadline({ title: "Ag", body: "Ag" }, "light"),
+  );
+  return height;
+}
+
+/**
+ * Whether a headline of this height has wrapped. Ascenders and apostrophes
+ * rise a few pixels past "Ag", and by different amounts in different fonts,
+ * so allow half a body line: a wrap adds at least a whole one.
+ */
+export function wraps(height: number, lineHeight: number): boolean {
+  return height > lineHeight + Math.round((116 * 0.42) / 2);
+}
+
 async function iphoneShots(rawDir: string, outDir: string): Promise<void> {
   const W = 1320;
   const H = 2868;
+  const lineHeight = await oneLineHeight();
   for (const mode of MODES) {
     for (const [i, { screen }] of manifest.ios.shots.entries()) {
       const copy = copyFor(IPHONE_COPY, screen);
-      const head = await headline(copy, mode, W - 220, 116);
+      const head = await iphoneHeadline(copy, mode);
       const hs = await size(head);
+      if (wraps(hs.height, lineHeight)) {
+        throw new Error(
+          `the iPhone headline for "${screen}" runs past one line`,
+        );
+      }
       const device = await phone(
         join(rawDir, `ios-iphone-${screen}-${mode}.png`),
         1040,
         mode,
       );
-      const top = 200 + hs.height + 110;
+      const top = 200 + lineHeight + 110;
       await canvas(
         W,
         H,
@@ -347,23 +412,34 @@ async function macShots(rawDir: string, outDir: string): Promise<void> {
       // Settings is a plain window; the menu bar panel loses its strips.
       const window = place === "centre" ? readFileSync(raw) : await panel(raw);
       const ws = await size(window);
-      // As large as the right half allows, without passing 1.5× the 2× capture.
-      const scale = Math.min(1.5, (H - 320) / ws.height, (W * 0.5) / ws.width);
+      // As large as 45% of the width allows, without passing 1.5× the 2×
+      // capture, so the text column keeps its room.
+      const scale = Math.min(1.5, (H - 320) / ws.height, (W * 0.45) / ws.width);
       const scaled = await sharp(window)
         .resize({ width: Math.round(ws.width * scale) })
         .png()
         .toBuffer();
       const s = await size(scaled);
       const shadowed = await withDropShadow(scaled);
-      const head = await headline(copy, mode, 1080, 132, "left");
-      const hs = await size(head);
       const right = W - 200 - s.width;
+      // The text column stops a gutter short of the window.
+      const textLeft = 220;
+      const gutter = 160;
+      const head = await headline(
+        copy,
+        mode,
+        Math.min(1200, right - textLeft - gutter),
+        150,
+        "left",
+        0.55,
+      );
+      const hs = await size(head);
       await canvas(
         W,
         H,
         mode,
         [
-          { input: head, left: 220, top: Math.round((H - hs.height) / 2) },
+          { input: head, left: textLeft, top: Math.round((H - hs.height) / 2) },
           {
             input: shadowed.image,
             left: right - shadowed.padLeft,
@@ -400,7 +476,9 @@ async function banner(
   const gap = Math.round(phoneWidth * 0.12);
   const rowWidth = phoneWidth * 3 + gap * 2;
   const head = await headline(
-    BANNER,
+    layout === "beside"
+      ? BANNER
+      : { ...BANNER, title: BANNER.title.replaceAll("\n", " ") },
     mode,
     layout === "beside" ? Math.round(W * 0.38) : W - 200,
     titleSize,
