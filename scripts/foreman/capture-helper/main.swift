@@ -13,6 +13,7 @@
 //
 // Nothing else: no network, no other windows, no UI (LSBackgroundOnly).
 
+import AppKit
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -22,6 +23,10 @@ func report(_ path: String, _ line: String) -> Never {
   try? (line + "\n").write(toFile: path, atomically: true, encoding: .utf8)
   exit(line == "ok" ? 0 : 1)
 }
+
+// ScreenCaptureKit needs a window server connection, and AppKit opens it.
+// Without one, SCContentFilter aborts in SkyLight (SLSGetDisplaysWithRect).
+_ = NSApplication.shared
 
 let args = CommandLine.arguments
 guard args.count == 3 else {
