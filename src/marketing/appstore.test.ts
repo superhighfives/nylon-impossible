@@ -15,6 +15,7 @@ import {
   iphoneHeadline,
   missingCopy,
   oneLineHeight,
+  wraps,
 } from "./appstore";
 
 test("every iPhone and Mac shot in manifest.json has a headline", () => {
@@ -34,11 +35,22 @@ test("a missing capture fails and leaves no partial set", async () => {
 });
 
 test("every iPhone headline keeps its title and its line to one line each", async () => {
-  const limit = await oneLineHeight();
+  const lineHeight = await oneLineHeight();
   for (const [screen, copy] of Object.entries(IPHONE_COPY)) {
     const { height } = await sharp(
       await iphoneHeadline(copy, "light"),
     ).metadata();
-    assert.ok((height ?? 0) <= limit, `"${screen}" wraps`);
+    assert.equal(wraps(height ?? 0, lineHeight), false, `"${screen}" wraps`);
   }
+  // The check still catches a real wrap.
+  const long = await sharp(
+    await iphoneHeadline(
+      {
+        title: "Today",
+        body: "A line long enough that it can't fit on one line at this size.",
+      },
+      "light",
+    ),
+  ).metadata();
+  assert.equal(wraps(long.height ?? 0, lineHeight), true);
 });

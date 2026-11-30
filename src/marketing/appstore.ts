@@ -278,7 +278,6 @@ async function canvas(
     .toFile(out);
 }
 
-/** An iPhone screen, rounded and shadowed, `width` wide. */
 /**
  * The Dynamic Island, in the 1320×2868 capture's pixels: 125×37pt at 3×,
  * centred, as the composer capture shows it. The simulator draws it on some
@@ -297,6 +296,7 @@ async function withIsland(raw: string): Promise<Buffer> {
     .toBuffer();
 }
 
+/** An iPhone screen, rounded and shadowed, `width` wide. */
 async function phone(
   raw: string,
   width: number,
@@ -332,6 +332,15 @@ export async function oneLineHeight(): Promise<number> {
   return height;
 }
 
+/**
+ * Whether a headline of this height has wrapped. Ascenders and apostrophes
+ * rise a few pixels past "Ag", and by different amounts in different fonts,
+ * so allow half a body line: a wrap adds at least a whole one.
+ */
+export function wraps(height: number, lineHeight: number): boolean {
+  return height > lineHeight + Math.round((116 * 0.42) / 2);
+}
+
 async function iphoneShots(rawDir: string, outDir: string): Promise<void> {
   const W = 1320;
   const H = 2868;
@@ -341,7 +350,7 @@ async function iphoneShots(rawDir: string, outDir: string): Promise<void> {
       const copy = copyFor(IPHONE_COPY, screen);
       const head = await iphoneHeadline(copy, mode);
       const hs = await size(head);
-      if (hs.height > lineHeight) {
+      if (wraps(hs.height, lineHeight)) {
         throw new Error(
           `the iPhone headline for "${screen}" runs past one line`,
         );
