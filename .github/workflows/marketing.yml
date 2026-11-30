@@ -266,6 +266,15 @@ jobs:
           path: src/marketing/source/web-*.png
           key: marketing-web-v2-${{ runner.os }}-${{ github.run_id }}
 
+      # The App Store's marketing images: headlines over the raw iPhone and
+      # Mac shots, plus the product page header and search results asset.
+      # Best-effort, like the captures: a failure leaves the raw set.
+      - name: Compose App Store marketing images
+        if: success()
+        continue-on-error: true
+        run: npx tsx appstore.ts source output/app-store/composed
+        working-directory: src/marketing
+
       # Uploading to App Store Connect is manual; this is where the files are.
       - name: Upload App Store screenshots
         if: success()
