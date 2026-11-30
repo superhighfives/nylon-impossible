@@ -3413,7 +3413,9 @@ helper_build() { # source-dir -> builds, signs and installs the helper at $HELPE
   if xcrun swiftc -O -o "$app/Contents/MacOS/NylonCapture" "$src/main.swift" \
      && perl -e 'alarm shift; exec @ARGV' 120 codesign --force --timestamp=none --sign "$id" "$app" \
      && codesign --verify --strict "$app"; then
-    rm -rf "$HELPER" && mv "$app" "$HELPER" && echo "$want" > "$HELPER_STAMP"
+    # Moved aside, not deleted first: a capture starting mid-swap finds no
+    # helper only between two renames, not for a whole `rm -rf`.
+    { [ ! -e "$HELPER" ] || mv "$HELPER" "$work/old.app"; } && mv "$app" "$HELPER" && echo "$want" > "$HELPER_STAMP"
     rm -rf "$work"
     echo "capture helper: built $HELPER"
   else

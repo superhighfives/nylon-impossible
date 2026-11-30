@@ -36,6 +36,9 @@ if args[1] == "--check" {
 let output = args[2]
 let errorFile = output + ".error"
 guard let windowID = CGWindowID(args[1]) else { report(errorFile, "not a window number: \(args[1])") }
+// `open -W` gives up after 60s (captureMacWindow) but leaves the helper
+// running, so it gives up first itself, rather than linger beside the next.
+DispatchQueue.global().asyncAfter(deadline: .now() + 45) { report(errorFile, "timed out") }
 // Without the permission, ScreenCaptureKit would put up a prompt nobody's
 // there to answer.
 guard CGPreflightScreenCaptureAccess() else { report(errorFile, "no-permission") }

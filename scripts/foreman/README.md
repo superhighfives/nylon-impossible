@@ -317,6 +317,10 @@ session. So one small app holds it alone (#875).
   named "Nylon Capture", or `FOREMAN_CAPTURE_IDENTITY`). macOS ties the grant
   to the signature's designated requirement, which names the certificate,
   not the binary, so a rebuild keeps the grant; an ad-hoc signature wouldn't.
+  An Apple Development certificate expires after about a year, and its
+  replacement is a new certificate, so the grant has to be given again then
+  (`foreman status` shows the ⚠️ line until it is). A capture that hangs
+  gives up after 45s, writing "timed out", before `open`'s 60s does.
   It's rebuilt only when its source changes: `~/.foreman/capture-helper.sha`
   holds the hash it was built from, and a tick after a merge that changed
   it rebuilds it (only once `install` has put one there).
