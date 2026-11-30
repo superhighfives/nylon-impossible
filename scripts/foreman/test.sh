@@ -2580,6 +2580,43 @@ pmset_says 1 0
 expect "both: two lines"  2  "$(status_power | grep -c .)"
 rm -f "$tmp/bin/pmset"
 
+echo "capture helper (#875)"
+status_helper() { # -> the capture helper's line of `foreman status`
+  (
+    launchctl() { return 0; }; check_token() { TOKEN_STATE=ok; return 0; }; paused() { return 1; }
+    agent_pr_count() { echo 0; }; stalled_prs() { :; }; lane_busy() { return 1; }; routines_status() { :; }; power_check() { :; }
+    cmd_status | grep '^capture helper:'
+  )
+}
+# The helper, as `open` would start it: --check writes its answer to the report file.
+cat > "$tmp/bin/open" <<'FAKE'
+#!/bin/sh
+echo "open $*" >> "$OPEN_CALLS"
+eval "report=\${$#}"
+[ -z "$FAKE_CHECK" ] || echo "$FAKE_CHECK" > "$report"
+FAKE
+chmod +x "$tmp/bin/open"
+export OPEN_CALLS="$tmp/open-calls" FAKE_CHECK=""
+HELPER="$tmp/NylonCapture.app"
+expect "no helper: a warning with the fix" \
+  "capture helper: ⚠️  not installed at $HELPER, so Mac shots fail. Fix: foreman.sh install" "$(status_helper)"
+mkdir -p "$HELPER/Contents/MacOS" && printf '#!/bin/sh\n' > "$HELPER/Contents/MacOS/NylonCapture" && chmod +x "$HELPER/Contents/MacOS/NylonCapture"
+expect "not allowed: the one line, and which app to allow" \
+  "capture helper: ⚠️  the capture helper has no Screen Recording permission: System Settings → Privacy & Security → Screen & System Audio Recording, allow $HELPER" \
+  "$(FAKE_CHECK=no-permission status_helper)"
+expect "allowed: no warning" "capture helper: allowed ($HELPER)" "$(FAKE_CHECK=ok status_helper)"
+expect "no answer: a warning" "capture helper: ⚠️  couldn't ask $HELPER about its permission" "$(FAKE_CHECK="" status_helper)"
+expect_prefix "it asks through open, as its own process" "open -W -n -g $HELPER --args --check " "$(head -n 1 "$OPEN_CALLS")"
+
+src="$tmp/helper-src"; mkdir -p "$src"; echo 'print(1)' > "$src/main.swift"; echo '<plist/>' > "$src/Info.plist"
+helper_hash "$src" > "$HELPER_STAMP"
+expect "the same source: no rebuild" "" "$(helper_identity() { echo "built"; }; helper_build "$src")"
+echo 'print(2)' > "$src/main.swift"
+expect "changed source and no identity: it says how to get one" \
+  "capture helper: no code-signing identity. Sign in to Xcode for an Apple Development certificate, or make a self-signed" \
+  "$(helper_identity() { return 1; }; helper_build "$src" | head -n 1)"
+rm -rf "$HELPER" "$src" "$OPEN_CALLS" "$tmp/bin/open"
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

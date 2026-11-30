@@ -5,8 +5,9 @@
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 
 // The app's largest on-screen window, by pid, as "<number> <width> <height>"
 // (points). Window numbers come from CGWindowList; owner and bounds need no
@@ -89,10 +90,90 @@ export function findMacWindow(
   return { id, width: Number(width), height: Number(height) };
 }
 
-/** -o drops the window shadow, so the image is the window and nothing else. */
-export function captureMacWindow(windowId: string, dest: string): void {
-  execFileSync("screencapture", ["-x", "-o", "-l", windowId, dest], {
-    stdio: "pipe",
-    timeout: 60_000,
-  });
+export const HELPER_NO_PERMISSION =
+  "the capture helper has no Screen Recording permission: System Settings → Privacy & Security → Screen & System Audio Recording";
+
+/**
+ * The foreman's capture helper (scripts/foreman/capture-helper), the one
+ * program on the Mac mini that holds Screen Recording (#875).
+ * `foreman.sh install` builds it; foreman.sh passes its path in.
+ */
+export function captureHelperPath(
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  return (
+    env.NYLON_CAPTURE_HELPER || join(homedir(), ".foreman/bin/NylonCapture.app")
+  );
+}
+
+/** The helper's one-line report (its `<dest>.error`), as the line a log shows. */
+export function helperError(
+  windowId: string,
+  report: string | undefined,
+): string {
+  switch (report) {
+    case "no-permission":
+      return HELPER_NO_PERMISSION;
+    case "no-window":
+      return `the capture helper found no window ${windowId} on screen`;
+    case undefined:
+    case "":
+      return "the capture helper wrote no image";
+    default:
+      return `the capture helper failed: ${report}`;
+  }
+}
+
+/** screencapture's failure, as the line a log shows. */
+export function screencaptureError(helper: string, err: unknown): string {
+  const stderr = String((err as { stderr?: unknown }).stderr ?? "").trim();
+  const message = err instanceof Error ? err.message : String(err);
+  if (/could not create image/i.test(`${stderr} ${message}`)) {
+    return `no capture helper at ${helper}, and screencapture has no Screen Recording permission: \`foreman.sh install\` builds the helper`;
+  }
+  return `screencapture failed: ${stderr || message}`.split("\n")[0];
+}
+
+/**
+ * The window as a PNG at `dest`, without its shadow. Through the capture
+ * helper when it's installed, else `screencapture -o` (a local run on the
+ * owner's Mac, where the terminal holds the permission).
+ *
+ * The helper starts through `open`, so macOS checks Screen Recording against
+ * the helper itself, not against the shell or launchd job that started this
+ * process. `open` passes back neither its output nor its exit status, so the
+ * helper reports a failure in `<dest>.error`. `-g` keeps it from taking
+ * focus, which would close the menu bar panel.
+ */
+export function captureMacWindow(
+  windowId: string,
+  dest: string,
+  helper = captureHelperPath(),
+): void {
+  const out = resolve(dest);
+  if (existsSync(helper)) {
+    const errorFile = `${out}.error`;
+    rmSync(out, { force: true });
+    rmSync(errorFile, { force: true });
+    execFileSync("open", ["-W", "-n", "-g", helper, "--args", windowId, out], {
+      stdio: "pipe",
+      timeout: 60_000,
+    });
+    const report = existsSync(errorFile)
+      ? readFileSync(errorFile, "utf8").trim()
+      : undefined;
+    rmSync(errorFile, { force: true });
+    if (report !== undefined || !existsSync(out))
+      throw new Error(helperError(windowId, report));
+    return;
+  }
+  try {
+    // -o drops the window shadow, so the image is the window and nothing else.
+    execFileSync("screencapture", ["-x", "-o", "-l", windowId, out], {
+      stdio: "pipe",
+      timeout: 60_000,
+    });
+  } catch (err) {
+    throw new Error(screencaptureError(helper, err));
+  }
 }

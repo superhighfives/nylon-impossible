@@ -5,7 +5,7 @@
 # allow, and runs the routines (Sentry, Dependabot, dispatch, scout, digest).
 # See scripts/foreman/README.md.
 #
-#   foreman install [--interval sec]   launchd job, every 10 minutes by default
+#   foreman install [--interval sec]   launchd job, every 10 minutes by default, and the capture helper
 #   foreman uninstall
 #   foreman tick [--dry-run]           what the job runs
 #   foreman build <issue> [--dry-run]  build one issue now, ignoring the board
@@ -61,6 +61,7 @@ CF_ACCOUNT_ID="${FOREMAN_CF_ACCOUNT_ID:-1f12960834ae2c36ac08812df07167c2}" # Clo
 SPEC_COL="Specced" SPEC_OLD="Specced"
 KINDS="feature fix refactor a11y test chore" # the kind:* labels
 WAITING_LABEL="waiting-on-owner" # derived each tick by waiting_pass; the owner never sets it
+HELPER_NO_PERMISSION="the capture helper has no Screen Recording permission: System Settings → Privacy & Security → Screen & System Audio Recording"
 HEARTBEAT_VAR=FOREMAN_HEARTBEAT # repo variable: when the last tick ran, as epoch seconds; watch.sh reads it
 
 HOME_DIR="${FOREMAN_HOME:-$HOME/.foreman}"
@@ -79,6 +80,8 @@ ONCE="$HOME_DIR/once"     # markers for alerts that go out once
 ROUTINES="$HOME_DIR/routines" # per routine: when it last ran, and <name>.off to turn it off here
 DISPATCH="$HOME_DIR/dispatch" # per PR: an operator job dispatch started (was shepherd/)
 JOBS="$HOME_DIR/jobs"     # per issue: the pid of its build or triage, while one runs
+HELPER="${FOREMAN_CAPTURE_HELPER:-$HOME_DIR/bin/NylonCapture.app}" # the one program here with Screen Recording (#875)
+HELPER_STAMP="$HOME_DIR/capture-helper.sha" # the source the installed helper was built from
 LANE="$JOBS/ios-lane"     # the pid holding the iOS lane: a UI test run, a capture or fix-shots
 IOS="$HOME_DIR/ios"       # the lane's state: main's last UI test run, the last capture, failures in a row
 DERIVED="$HOME_DIR/derived" # DerivedData per kind of iOS job, kept warm under $DERIVED_CAP_KB
@@ -1843,7 +1846,7 @@ fix_shots_run() { # pr issue branch plan-file -> fix_shots' work, inside the lan
     sha=$before; [ "$side" = after ] && sha=$after
     (cd "$dir" && rm -rf src/ios && git checkout -q "$sha" -- src/ios \
       && { [ -z "$tests" ] || { rm -rf "$UI_TESTS" && git checkout -q "$tests" -- "$UI_TESTS"; }; } && cd src/marketing \
-      && FIX_SHOTS_DERIVED_DATA_IOS="$(derived_for fix-shots-ios)" FIX_SHOTS_DERIVED_DATA_MAC="$(derived_for fix-shots-mac)" \
+      && FIX_SHOTS_DERIVED_DATA_IOS="$(derived_for fix-shots-ios)" FIX_SHOTS_DERIVED_DATA_MAC="$(derived_for fix-shots-mac)" NYLON_CAPTURE_HELPER="$HELPER" \
          env -u GH_TOKEN -u GITHUB_TOKEN perl -e 'alarm shift; exec @ARGV' "$SHOTS_TIMEOUT" \
            ./node_modules/.bin/tsx fix-shots.ts capture --plan "$plan" --as "$side" --out "$imgs") >>"$out" 2>&1 \
       || echo "capture --as $side failed" >>"$out"
@@ -2311,7 +2314,7 @@ run_capture() { # dir log -> generate.ts's iOS captures in the lane's checkout; 
 }
 
 run_mac_capture() { # dir log -> generate.ts's Mac App Store windows in the lane's checkout; its exit status
-  (cd "$1/src/marketing" && MARKETING_MAC_DERIVED_DATA="$(derived_for marketing-mac)" \
+  (cd "$1/src/marketing" && MARKETING_MAC_DERIVED_DATA="$(derived_for marketing-mac)" NYLON_CAPTURE_HELPER="$HELPER" \
     env -u GH_TOKEN -u GITHUB_TOKEN perl -e 'alarm shift; exec @ARGV' "$IOS_TIMEOUT" \
     ./node_modules/.bin/tsx generate.ts --capture-mac) >>"$2" 2>&1
 }
@@ -3373,6 +3376,77 @@ power_check() { # -> power_warnings for this Mac; nothing without pmset
   pmset -g 2>/dev/null | power_warnings
 }
 
+# ---- the capture helper --------------------------------------------------------
+# Taking another app's window needs Screen Recording, and nothing in the
+# launchd job's chain (the shim, /bin/bash) has it. Rather than grant it to a
+# shell, a small app built from capture-helper/ holds it alone (#875). macOS
+# ties the grant to the app's signature, so it's signed with the same
+# identity on every build, and rebuilt only when its source changes.
+
+helper_hash() { # source-dir -> the hash of what the helper is built from
+  cat "$1/main.swift" "$1/Info.plist" | shasum -a 256 | cut -d' ' -f1
+}
+
+helper_identity() { # -> the identity to sign with: $FOREMAN_CAPTURE_IDENTITY, else Apple Development, else "Nylon Capture"
+  [ -z "${FOREMAN_CAPTURE_IDENTITY:-}" ] || { echo "$FOREMAN_CAPTURE_IDENTITY"; return 0; }
+  # By its SHA-1, which stays put while the certificate does.
+  local found; found=$(security find-identity -v -p codesigning 2>/dev/null) || return 1
+  awk '/"Apple Development: / {print $2; exit}' <<<"$found" | grep . \
+    || awk '/"Nylon Capture"/ {print $2; exit}' <<<"$found" | grep .
+}
+
+helper_build() { # source-dir -> builds, signs and installs the helper at $HELPER if its source changed; non-zero, saying why, if it couldn't
+  local src="$1" want id work app
+  want=$(helper_hash "$src") || { echo "capture helper: no source in $src"; return 1; }
+  [ -x "$HELPER/Contents/MacOS/NylonCapture" ] && [ "$(cat "$HELPER_STAMP" 2>/dev/null)" = "$want" ] && return 0
+  id=$(helper_identity) || {
+    echo "capture helper: no code-signing identity. Sign in to Xcode for an Apple Development certificate, or make a self-signed"
+    echo "  \"Nylon Capture\" one (Keychain Access → Certificate Assistant → Create a Certificate, type Code Signing)"
+    return 1
+  }
+  mkdir -p "$HOME_DIR" "$(dirname "$HELPER")"
+  work=$(mktemp -d "$HOME_DIR/capture-helper.XXXXXX") || return 1
+  app="$work/NylonCapture.app"
+  mkdir -p "$app/Contents/MacOS"
+  cp "$src/Info.plist" "$app/Contents/Info.plist"
+  # A timeout on codesign: a keychain prompt in an unattended tick would wait forever.
+  if xcrun swiftc -O -o "$app/Contents/MacOS/NylonCapture" "$src/main.swift" \
+     && perl -e 'alarm shift; exec @ARGV' 120 codesign --force --timestamp=none --sign "$id" "$app" \
+     && codesign --verify --strict "$app"; then
+    rm -rf "$HELPER" && mv "$app" "$HELPER" && echo "$want" > "$HELPER_STAMP"
+    rm -rf "$work"
+    echo "capture helper: built $HELPER"
+  else
+    rm -rf "$work"; echo "capture helper: couldn't build or sign it"; return 1
+  fi
+}
+
+helper_update() { # -> rebuilds the helper from the clone after a merge changed its source; a failure only logs
+  [ -x "$HELPER/Contents/MacOS/NylonCapture" ] || return 0 # `foreman install` puts it there first
+  [ -f "$CLONE/scripts/foreman/capture-helper/main.swift" ] || return 0
+  [ "$(helper_hash "$CLONE/scripts/foreman/capture-helper")" = "$(cat "$HELPER_STAMP" 2>/dev/null)" ] && return 0
+  local out; out=$(helper_build "$CLONE/scripts/foreman/capture-helper" 2>&1) || true
+  log "$(tail -n 1 <<<"$out")"
+}
+
+helper_check() { # -> what the helper says of its permission: "ok" or "no-permission"; nothing if it couldn't say
+  local report; report=$(mktemp "$HOME_DIR/helper-check.XXXXXX") || return 0
+  # Through `open`, like a capture: started from a shell, macOS would check the shell.
+  perl -e 'alarm shift; exec @ARGV' 60 open -W -n -g "$HELPER" --args --check "$report" >/dev/null 2>&1 || true
+  head -n 1 "$report"; rm -f "$report"
+}
+
+helper_status() { # -> the helper's line for `status`: a ⚠️ with the fix unless it's installed and allowed
+  if [ ! -x "$HELPER/Contents/MacOS/NylonCapture" ]; then
+    echo "capture helper: ⚠️  not installed at $HELPER, so Mac shots fail. Fix: foreman.sh install"; return 0
+  fi
+  case "$(helper_check)" in
+    ok)            echo "capture helper: allowed ($HELPER)" ;;
+    no-permission) echo "capture helper: ⚠️  $HELPER_NO_PERMISSION, allow $HELPER" ;;
+    *)             echo "capture helper: ⚠️  couldn't ask $HELPER about its permission" ;;
+  esac
+}
+
 # ---- commands ----------------------------------------------------------------
 
 cmd_tick() {
@@ -3388,6 +3462,7 @@ cmd_tick() {
   if paused; then log "paused"; return 0; fi
   ensure_clone
   dry || self_update
+  dry || helper_update
 
   local board off; board=$(board_json)
   spec_column "$board"
@@ -3604,6 +3679,9 @@ PLIST
   launchctl bootstrap "gui/$(id -u)" "$PLIST"
   echo "installed $LABEL (every ${interval}s); logs: $LOGS/foreman.log"
   power_check
+  # Not fatal: without it, only the Mac shots fail, and `status` says so.
+  helper_build "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/capture-helper" || true
+  helper_status
 }
 
 cmd_uninstall() {
@@ -3622,6 +3700,7 @@ cmd_status() {
   esac
   paused && echo "paused: yes" || echo "paused: no"
   power_check
+  helper_status
   [ -d "$LOCK" ] && echo "tick running: pid $(cat "$LOCK/pid" 2>/dev/null)"
   echo "agent PRs open: $(agent_pr_count)/$MAX_AGENT_PRS"
   stalled_prs

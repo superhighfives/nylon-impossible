@@ -292,6 +292,46 @@ build is incremental. Nothing goes to `/tmp`.
 - The simulators stay created and are shut down after each job, and
   `xcrun simctl delete unavailable` runs. `.xcresult` bundles go after 7 days.
 
+### The capture helper: Screen Recording for the Mac shots
+
+Taking the Mac app's window (the Mac App Store set, and the Mac side of the
+before/after shots) needs the Screen Recording permission, and nothing in
+the launchd job's chain (the shim, `/bin/bash`, `bun`, `node`) has it, or
+should: a grant to `/bin/bash` would cover every bash script in the
+session. So one small app holds it alone (#875).
+
+- **What it is.** `capture-helper/` here: `main.swift` and an `Info.plist`,
+  built into `~/.foreman/bin/NylonCapture.app` (`FOREMAN_CAPTURE_HELPER`).
+  It takes a window number and a path, writes that window as a PNG with
+  ScreenCaptureKit (no shadow, like `screencapture -o`), and exits. No
+  network, no other windows, no UI (`LSBackgroundOnly`).
+- **How it runs.** `captureMacWindow` (`src/marketing/mac.ts`) starts it with
+  `open -W -n -g`, so LaunchServices makes it its own "responsible" process
+  and macOS checks the grant against the helper, not against the job that
+  started it. `-g` keeps it from taking focus, which would close the menu
+  bar panel. `open` passes back neither output nor exit status, so a failure
+  is one line in `<png>.error`. Without the helper (a local run on the
+  owner's Mac), it falls back to `screencapture`.
+- **Built and signed.** `foreman install` builds it with `swiftc` and signs
+  it with the Apple Development certificate in the login keychain (or one
+  named "Nylon Capture", or `FOREMAN_CAPTURE_IDENTITY`). macOS ties the grant
+  to the signature's designated requirement, which names the certificate,
+  not the binary, so a rebuild keeps the grant; an ad-hoc signature wouldn't.
+  It's rebuilt only when its source changes: `~/.foreman/capture-helper.sha`
+  holds the hash it was built from, and a tick after a merge that changed
+  it rebuilds it (only once `install` has put one there).
+- **Granting it, once.** At the mini or over Screen Sharing (not SSH): System
+  Settings → Privacy & Security → Screen & System Audio Recording, **+**,
+  then `~/.foreman/bin/NylonCapture.app` (⇧⌘G in the file dialog), and turn
+  it on.
+- **Checking it.** `foreman status` asks the helper itself (`--check`,
+  through `open`, so it answers for the helper even over SSH):
+  `capture helper: allowed`, or a ⚠️ line saying it's missing or not
+  allowed. Without the grant, every Mac capture fails with "the capture
+  helper has no Screen Recording permission: System Settings → Privacy &
+  Security → Screen & System Audio Recording". As before, a failed Mac
+  capture never holds the iPhone set back.
+
 ### UI tests: `foreman/ios-ui-test`
 
 - **No iOS change.** A PR whose files (against its merge base) touch none of
