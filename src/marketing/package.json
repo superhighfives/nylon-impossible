@@ -5,10 +5,11 @@
   "scripts": {
     "capture": "tsx generate.ts --capture",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test fix-shots.test.ts mac-shots.test.ts mac.test.ts",
+    "test": "tsx --test appstore.test.ts fix-shots.test.ts mac-shots.test.ts mac.test.ts",
     "web": "tsx generate.ts --web",
     "publish": "tsx generate.ts --publish",
-    "all": "tsx generate.ts --all"
+    "all": "tsx generate.ts --all",
+    "appstore": "tsx appstore.ts"
   },
   "dependencies": {
     "@clerk/testing": "^2.3.8",
