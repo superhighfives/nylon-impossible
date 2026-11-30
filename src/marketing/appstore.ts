@@ -33,7 +33,7 @@ const ARCHIVO = join(
   "src/ios/Nylon Impossible/Nylon Impossible/Resources/Fonts/Archivo-Variable.ttf",
 );
 
-type Mode = "light" | "dark";
+export type Mode = "light" | "dark";
 const MODES: Mode[] = ["light", "dark"];
 
 const tokens: { color: Record<string, { light: string; dark: string }> } =
@@ -57,7 +57,7 @@ function palette(mode: Mode): { bg: string; title: string; body: string } {
       };
 }
 
-interface Copy {
+export interface Copy {
   title: string;
   body: string;
 }
@@ -71,26 +71,26 @@ const manifest: {
   mac: { shots: { name: string; place: "menubar" | "centre" }[] };
 } = JSON.parse(readFileSync(join(HERE, "manifest.json"), "utf8"));
 
-const IPHONE_COPY: Record<string, Copy> = {
+export const IPHONE_COPY: Record<string, Copy> = {
   today: {
     title: "Today",
-    body: "What you're doing now. Anything still here tomorrow moves on by itself.",
+    body: "What you're doing now.",
   },
   week: {
     title: "This week",
-    body: "After seven days it settles into someday, without you sorting it.",
+    body: "What's coming up.",
   },
   detail: {
-    title: "Notes, subtasks and links",
-    body: "Everything about a todo, one tap away.",
+    title: "All the details",
+    body: "Notes, subtasks and links.",
   },
   composer: {
     title: "Add in one motion",
-    body: "Type “Call the dentist friday” and it's due Friday.",
+    body: "Type it, and it's due when you say.",
   },
   lists: {
     title: "Lists that stay put",
-    body: "Groceries, a project, a trip. Your own lists never age.",
+    body: "Your own lists never age.",
   },
 };
 
@@ -128,8 +128,10 @@ function copyFor(table: Record<string, Copy>, name: string): Copy {
   return copy;
 }
 
+// One horizon per line, as the landing page sets its headline. The search
+// results asset, centred above its screens, keeps it on one line.
 const BANNER: Copy = {
-  title: "Today, this week, someday.",
+  title: "Today,\nthis week,\nsomeday.",
   body: "A todo list shaped by time.",
 };
 
@@ -213,7 +215,18 @@ async function headline(
     display: false,
     align,
   });
+  // The rendered title is only as tall as its letters, so a title with a
+  // descender ("Today") would push its body lower than one without
+  // ("Add in one motion"). Measure the lines with "Ag" instead.
+  const reference = await text(
+    copy.title
+      .split("\n")
+      .map(() => "Ag")
+      .join("\n"),
+    { width, size: titleSize, colour: p.title, display: true, align },
+  );
   const t = await size(title);
+  const titleHeight = Math.max(t.height, (await size(reference)).height);
   const b = await size(body);
   const gap = Math.round(titleSize * 0.3);
   const w = Math.max(t.width, b.width);
@@ -222,14 +235,14 @@ async function headline(
   return sharp({
     create: {
       width: w,
-      height: t.height + gap + b.height,
+      height: titleHeight + gap + b.height,
       channels: 4,
       background: { r: 0, g: 0, b: 0, alpha: 0 },
     },
   })
     .composite([
       { input: title, left: x(t.width), top: 0 },
-      { input: body, left: x(b.width), top: t.height + gap },
+      { input: body, left: x(b.width), top: titleHeight + gap },
     ])
     .png()
     .toBuffer();
@@ -282,20 +295,42 @@ async function phone(
   return withDropShadow(framed);
 }
 
+/** The iPhone headline: one line of title and one of body, 1100px wide at most. */
+export async function iphoneHeadline(copy: Copy, mode: Mode): Promise<Buffer> {
+  return headline(copy, mode, 1100, 116);
+}
+
+/**
+ * The height of a headline whose title and body each take one line. Every
+ * iPhone shot keeps to it, so the screens sit at the same height across the set.
+ */
+export async function oneLineHeight(): Promise<number> {
+  const { height } = await size(
+    await iphoneHeadline({ title: "Ag", body: "Ag" }, "light"),
+  );
+  return height;
+}
+
 async function iphoneShots(rawDir: string, outDir: string): Promise<void> {
   const W = 1320;
   const H = 2868;
+  const lineHeight = await oneLineHeight();
   for (const mode of MODES) {
     for (const [i, { screen }] of manifest.ios.shots.entries()) {
       const copy = copyFor(IPHONE_COPY, screen);
-      const head = await headline(copy, mode, W - 220, 116);
+      const head = await iphoneHeadline(copy, mode);
       const hs = await size(head);
+      if (hs.height > lineHeight) {
+        throw new Error(
+          `the iPhone headline for "${screen}" runs past one line`,
+        );
+      }
       const device = await phone(
         join(rawDir, `ios-iphone-${screen}-${mode}.png`),
         1040,
         mode,
       );
-      const top = 200 + hs.height + 110;
+      const top = 200 + lineHeight + 110;
       await canvas(
         W,
         H,
@@ -400,7 +435,9 @@ async function banner(
   const gap = Math.round(phoneWidth * 0.12);
   const rowWidth = phoneWidth * 3 + gap * 2;
   const head = await headline(
-    BANNER,
+    layout === "beside"
+      ? BANNER
+      : { ...BANNER, title: BANNER.title.replaceAll("\n", " ") },
     mode,
     layout === "beside" ? Math.round(W * 0.38) : W - 200,
     titleSize,

@@ -8,7 +8,14 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { compose, missingCopy } from "./appstore";
+import sharp from "sharp";
+import {
+  compose,
+  IPHONE_COPY,
+  iphoneHeadline,
+  missingCopy,
+  oneLineHeight,
+} from "./appstore";
 
 test("every iPhone and Mac shot in manifest.json has a headline", () => {
   assert.deepEqual(missingCopy(), []);
@@ -23,5 +30,15 @@ test("a missing capture fails and leaves no partial set", async () => {
     assert.equal(existsSync(`${out}.partial`), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("every iPhone headline keeps its title and its line to one line each", async () => {
+  const limit = await oneLineHeight();
+  for (const [screen, copy] of Object.entries(IPHONE_COPY)) {
+    const { height } = await sharp(
+      await iphoneHeadline(copy, "light"),
+    ).metadata();
+    assert.ok((height ?? 0) <= limit, `"${screen}" wraps`);
   }
 });
