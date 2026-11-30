@@ -11,14 +11,14 @@
     "all": "tsx generate.ts --all"
   },
   "dependencies": {
-    "@clerk/testing": "^2.2.36",
+    "@clerk/testing": "^2.3.8",
     "@nylon-impossible/shared": "workspace:*",
     "dotenv": "^18.0.10",
     "playwright": "^1.62.1",
     "sharp": "^0.35.5"
   },
   "devDependencies": {
-    "@axe-core/playwright": "^4.14.0",
+    "@axe-core/playwright": "^4.14.1",
     "@types/node": "^26.6.6",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
