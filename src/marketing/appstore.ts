@@ -14,7 +14,13 @@
  *   bun run --cwd src/marketing appstore [source-dir] [out-dir]
  */
 
-import { mkdirSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
@@ -56,67 +62,71 @@ interface Copy {
   body: string;
 }
 
-const IPHONE: { screen: string; copy: Copy }[] = [
-  {
-    screen: "today",
-    copy: {
-      title: "Today",
-      body: "What you're doing now. Anything still here tomorrow moves on by itself.",
-    },
-  },
-  {
-    screen: "week",
-    copy: {
-      title: "This week",
-      body: "After seven days it settles into someday, without you sorting it.",
-    },
-  },
-  {
-    screen: "detail",
-    copy: {
-      title: "Notes, subtasks and links",
-      body: "Everything about a todo, one tap away.",
-    },
-  },
-  {
-    screen: "composer",
-    copy: {
-      title: "Add in one motion",
-      body: "Type “Call the dentist friday” and it's due Friday.",
-    },
-  },
-  {
-    screen: "lists",
-    copy: {
-      title: "Lists that stay put",
-      body: "Groceries, a project, a trip. Your own lists never age.",
-    },
-  },
-];
+/**
+ * Which shots there are, and in what order, is the capture's: manifest.json.
+ * Only the words are here, keyed by the manifest's names.
+ */
+const manifest: {
+  ios: { shots: { screen: string }[] };
+  mac: { shots: { name: string; place: "menubar" | "centre" }[] };
+} = JSON.parse(readFileSync(join(HERE, "manifest.json"), "utf8"));
 
-const MAC: { shot: string; copy: Copy }[] = [
-  {
-    shot: "today",
-    copy: {
-      title: "Today, in the menu bar",
-      body: "Your todos, one click away.",
-    },
+const IPHONE_COPY: Record<string, Copy> = {
+  today: {
+    title: "Today",
+    body: "What you're doing now. Anything still here tomorrow moves on by itself.",
   },
-  {
-    shot: "quickadd",
-    copy: {
-      title: "Add in one motion",
-      body: "Type it, press return, and it's in Today.",
-    },
+  week: {
+    title: "This week",
+    body: "After seven days it settles into someday, without you sorting it.",
   },
-  {
-    shot: "settings",
-    copy: {
-      title: "Synced as you type",
-      body: "Fine offline, and the same on the web, iPhone and Mac.",
-    },
+  detail: {
+    title: "Notes, subtasks and links",
+    body: "Everything about a todo, one tap away.",
   },
-];
+  composer: {
+    title: "Add in one motion",
+    body: "Type “Call the dentist friday” and it's due Friday.",
+  },
+  lists: {
+    title: "Lists that stay put",
+    body: "Groceries, a project, a trip. Your own lists never age.",
+  },
+};
+
+const MAC_COPY: Record<string, Copy> = {
+  today: {
+    title: "Today, in the menu bar",
+    body: "Your todos, one click away.",
+  },
+  quickadd: {
+    title: "Add in one motion",
+    body: "Type it, press return, and it's in Today.",
+  },
+  settings: {
+    title: "Synced as you type",
+    body: "Fine offline, and the same on the web, iPhone and Mac.",
+  },
+};
+
+/** The manifest's shots that have no headline here, as "iphone/<screen>" or "mac/<name>". */
+export function missingCopy(): string[] {
+  return [
+    ...manifest.ios.shots
+      .filter((s) => !IPHONE_COPY[s.screen])
+      .map((s) => `iphone/${s.screen}`),
+    ...manifest.mac.shots
+      .filter((s) => !MAC_COPY[s.name])
+      .map((s) => `mac/${s.name}`),
+  ];
+}
+
+function copyFor(table: Record<string, Copy>, name: string): Copy {
+  const copy = table[name];
+  if (!copy)
+    throw new Error(`no App Store headline for "${name}" (appstore.ts)`);
+  return copy;
+}
 
 const BANNER: Copy = {
   title: "Today, this week, someday.",
@@ -276,7 +286,8 @@ async function iphoneShots(rawDir: string, outDir: string): Promise<void> {
   const W = 1320;
   const H = 2868;
   for (const mode of MODES) {
-    for (const [i, { screen, copy }] of IPHONE.entries()) {
+    for (const [i, { screen }] of manifest.ios.shots.entries()) {
+      const copy = copyFor(IPHONE_COPY, screen);
       const head = await headline(copy, mode, W - 220, 116);
       const hs = await size(head);
       const device = await phone(
@@ -330,11 +341,11 @@ async function macShots(rawDir: string, outDir: string): Promise<void> {
   const W = 2880;
   const H = 1800;
   for (const mode of MODES) {
-    for (const [i, { shot, copy }] of MAC.entries()) {
-      const window =
-        shot === "settings"
-          ? readFileSync(join(rawDir, "mac", `${shot}-${mode}.png`))
-          : await panel(join(rawDir, "mac", `${shot}-${mode}.png`));
+    for (const [i, { name: shot, place }] of manifest.mac.shots.entries()) {
+      const copy = copyFor(MAC_COPY, shot);
+      const raw = join(rawDir, "mac", `${shot}-${mode}.png`);
+      // Settings is a plain window; the menu bar panel loses its strips.
+      const window = place === "centre" ? readFileSync(raw) : await panel(raw);
       const ws = await size(window);
       // As large as the right half allows, without passing 1.5× the 2× capture.
       const scale = Math.min(1.5, (H - 320) / ws.height, (W * 0.5) / ws.width);
@@ -427,36 +438,52 @@ async function banner(
   await canvas(W, H, mode, layers, out);
 }
 
-async function main(): Promise<void> {
-  const rawDir = resolve(process.argv[2] ?? join(HERE, "source"));
-  const outDir = resolve(process.argv[3] ?? join(HERE, "output/appstore"));
+/**
+ * Every image, into `outDir`. They're written beside it first and moved in
+ * only once all of them are done, so a missing capture leaves no partial set
+ * that looks complete.
+ */
+export async function compose(rawDir: string, outDir: string): Promise<void> {
+  const work = `${outDir}.partial`;
+  rmSync(work, { recursive: true, force: true });
   for (const d of ["iphone-6.9", "mac", "header", "search"])
-    mkdirSync(join(outDir, d), { recursive: true });
-  await iphoneShots(rawDir, outDir);
-  await macShots(rawDir, outDir);
-  for (const mode of MODES) {
-    await banner(
-      rawDir,
-      join(outDir, "header", `header-${mode}.png`),
-      3840,
-      1646,
-      mode,
-      150,
-      640,
-      "beside",
-    );
-    await banner(
-      rawDir,
-      join(outDir, "search", `search-${mode}.png`),
-      1920,
-      1280,
-      mode,
-      84,
-      420,
-      "above",
-    );
+    mkdirSync(join(work, d), { recursive: true });
+  try {
+    await iphoneShots(rawDir, work);
+    await macShots(rawDir, work);
+    for (const mode of MODES) {
+      await banner(
+        rawDir,
+        join(work, "header", `header-${mode}.png`),
+        3840,
+        1646,
+        mode,
+        150,
+        640,
+        "beside",
+      );
+      await banner(
+        rawDir,
+        join(work, "search", `search-${mode}.png`),
+        1920,
+        1280,
+        mode,
+        84,
+        420,
+        "above",
+      );
+    }
+  } catch (error) {
+    rmSync(work, { recursive: true, force: true });
+    throw error;
   }
-  console.log(`App Store images in ${outDir}`);
+  if (existsSync(outDir)) rmSync(outDir, { recursive: true });
+  renameSync(work, outDir);
 }
 
-await main();
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const rawDir = resolve(process.argv[2] ?? join(HERE, "source"));
+  const outDir = resolve(process.argv[3] ?? join(HERE, "output/appstore"));
+  await compose(rawDir, outDir);
+  console.log(`App Store images in ${outDir}`);
+}
