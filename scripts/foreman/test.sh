@@ -2381,6 +2381,14 @@ expect "it's still a good capture, which says so" "yes no" \
 expect "and marketing.yml is dispatched" yes "$(called 'gh workflow run marketing.yml')"
 MAC_CAPTURE=fresh MAC_EXIT=0
 
+# The live job runs under set -e, and after a good Mac capture no app is left for pkill to find.
+: > "$CALLS"; before=$(PUSHED)
+pkill() { echo "pkill $*" >> "$CALLS"; return 1; }
+(set -e; captures_job "$MAIN1")
+expect "under set -e, a pkill that finds nothing doesn't stop the push" "yes yes" \
+  "$([ "$(PUSHED)" != "$before" ] && echo yes) $(called 'routine_event captures ok')"
+unset -f pkill
+
 : > "$CALLS"; before=$(PUSHED); CAPTURE=cached
 captures_job "$MAIN1"
 expect "a capture that reused a shot pushes nothing" "$before" "$(PUSHED)"

@@ -2376,7 +2376,8 @@ captures_job() { # sha -> captures the commit's iOS shots (and Mac windows), pus
       # iPhone set back (#864).
       run_mac_capture "$dir" "$log" || mac_status=$?
       # A capture the alarm stopped can leave the app up.
-      pkill -f "$DERIVED/marketing-mac/Build/Products/" 2>/dev/null
+      # pkill exits 1 when nothing matched, the usual case, and set -e would end the job there.
+      pkill -f "$DERIVED/marketing-mac/Build/Products/" 2>/dev/null || true
       if ! mac_fresh "$out/mac/capture-status.json"; then
         rm -rf "$out/mac"; mac="without the Mac shots (exit $mac_status)"
         log "Mac captures of ${sha:0:7} failed; pushing the iOS set $mac"
