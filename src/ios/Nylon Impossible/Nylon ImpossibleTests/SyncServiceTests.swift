@@ -677,6 +677,25 @@ struct SyncServiceTests {
         #expect(items.count == 0)
     }
 
+    @Test("Before sign-out, a sync that sends every change says so, and a failed one doesn't")
+    @MainActor
+    func sendPendingChangesBeforeSignOut() async throws {
+        let auth = MockAuthService()
+        let api = MockAPIService()
+        let service = SyncService(authService: auth, apiService: api)
+        let container = try makeContainer()
+        service.setModelContext(container.mainContext)
+        container.mainContext.insert(TodoItem(title: "Edited offline", userId: "user_test_123", position: "a0"))
+        try container.mainContext.save()
+
+        api.syncError = APIError.serverError(500, "Internal error", url: "https://api.example.com/todos/sync")
+        #expect(await service.sendPendingChanges() == false)
+
+        api.syncError = nil
+        #expect(await service.sendPendingChanges() == true)
+        #expect(api.lastSyncRequest?.changes.map(\.title) == ["Edited offline"])
+    }
+
     @Test("Signing in as another account leaves none of the last account's todos, links or lists")
     @MainActor
     func signInRemovesOtherAccountsData() async throws {

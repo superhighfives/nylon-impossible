@@ -177,6 +177,22 @@ final class SyncService {
     }
     #endif
 
+    /// Before sign-out: send what's waiting, then say whether it all went.
+    /// False means changes are still on this device only, and the next
+    /// account to sign in here would remove them (`removeOtherAccountsData`).
+    func sendPendingChanges() async -> Bool {
+        // `sync()` returns straight away while another sync runs, so let that
+        // one finish first. Five seconds at most: then ask the user.
+        var waits = 0
+        while state == .syncing && waits < 50 {
+            try? await Task.sleep(for: .milliseconds(100))
+            waits += 1
+        }
+        await sync()
+        guard let userId = authService.userId else { return true }
+        return (try? gatherLocalChanges(userId: userId).isEmpty) ?? false
+    }
+
     /// Remove the todos and lists of any account other than the one signed
     /// in. Sign-out leaves the local store as it is (a session can also end by
     /// expiring, with no sign-out step), and the board shows every row in it,
