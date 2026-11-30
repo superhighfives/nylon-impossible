@@ -59,9 +59,21 @@ struct ToastLayoutTests {
     /// black at 18%, so it never counts).
     private func isInk(_ p: Pixel) -> Bool { p.a > 0.9 && p.r < 0.5 && p.g < 0.5 }
 
+    private func hasFill(_ image: CGImage) -> Bool {
+        let pixel = pixels(image)
+        return (0..<image.height).contains { y in (0..<image.width).contains { isFill(pixel($0, y)) } }
+    }
+
     @Test("Undo's outline ends inside the pill, inset as at the top and bottom", arguments: ["Deleted", "Done"])
-    func outlineInsidePill(text: String) throws {
-        let image = try render(text)
+    func outlineInsidePill(text: String) async throws {
+        // ImageRenderer sometimes snapshots before the toast's insertion
+        // has settled and returns an empty image (CI, 2026-11-30), so ask
+        // again until the pill is there.
+        var image = try render(text)
+        for _ in 0..<10 where !hasFill(image) {
+            try await Task.sleep(for: .milliseconds(100))
+            image = try render(text)
+        }
         let pixel = pixels(image)
         let width = image.width, height = image.height
 
