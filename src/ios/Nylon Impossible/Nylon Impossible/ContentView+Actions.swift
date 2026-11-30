@@ -148,7 +148,13 @@ extension ContentView {
     func signOut() {
         showsAccount = false
         actions.flush()
-        Task { await authService.signOut() }
+        Task {
+            if await syncService.sendPendingChanges() {
+                await authService.signOut()
+            } else {
+                confirmsSignOut = true
+            }
+        }
     }
 
     /// Follow a route from outside — `nylon://add?list=…`, the "New todo"

@@ -207,6 +207,8 @@ struct MacAccountSettings: View {
     @Environment(\.screenRoute) private var screenRoute
 
     @State private var confirmsDelete = false
+    /// Sign-out couldn't send every change: ask before losing them.
+    @State private var confirmsSignOut = false
     @State private var isDeleting = false
     @State private var deleteMessage: String?
 
@@ -235,7 +237,13 @@ struct MacAccountSettings: View {
                     Spacer()
                     if isSignedIn {
                         Button("Sign out") {
-                            Task { await authService.signOut() }
+                            Task {
+                                if await syncService.sendPendingChanges() {
+                                    await authService.signOut()
+                                } else {
+                                    confirmsSignOut = true
+                                }
+                            }
                         }
                     }
                 }
@@ -270,6 +278,12 @@ struct MacAccountSettings: View {
             Button("Delete", role: .destructive) { Task { await performDelete() } }
         } message: {
             Text("This permanently deletes your account, todos and lists. This can’t be undone.")
+        }
+        .alert("Some changes haven’t synced", isPresented: $confirmsSignOut) {
+            Button("Cancel", role: .cancel) {}
+            Button("Sign out", role: .destructive) { Task { await authService.signOut() } }
+        } message: {
+            Text("If you sign out now, they’re lost. Stay signed in, and they’ll sync when you’re back online.")
         }
     }
 

@@ -53,6 +53,8 @@ struct ContentView: View {
     @State var detailTodo: TodoItem?
     @State var detailDetent: PresentationDetent = .medium
     @State var showsAccount = false
+    /// Sign-out couldn't send every change: ask before losing them.
+    @State var confirmsSignOut = false
     @State var accountPath: [AccountRoute] = []
     @State var accountDetent: PresentationDetent = .medium
     /// Send feedback was tapped in the account sheet: open the feedback
@@ -86,6 +88,12 @@ struct ContentView: View {
             TextField("List name", text: $renameText)
             Button("Cancel", role: .cancel) {}
             Button("Rename") { commitRename() }
+        }
+        .alert("Some changes haven’t synced", isPresented: $confirmsSignOut) {
+            Button("Cancel", role: .cancel) {}
+            Button("Sign out", role: .destructive) { Task { await authService.signOut() } }
+        } message: {
+            Text("If you sign out now, they’re lost. Stay signed in, and they’ll sync when you’re back online.")
         }
         .task {
             actions.configure(context: modelContext) { syncService.syncAfterAction() }

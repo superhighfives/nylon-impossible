@@ -11,6 +11,7 @@ import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import { createServerFn } from "@tanstack/react-start";
 import { getCookie, getRequest } from "@tanstack/react-start/server";
 import { useEffect } from "react";
+import { AccountCacheReset } from "../components/AccountCacheReset";
 import { ClientHintCheck } from "../components/ClientHintCheck";
 import { ErrorView } from "../components/ErrorView";
 import { NotFound } from "../components/NotFound";
@@ -153,6 +154,7 @@ function RootDocument() {
         <HintsProvider hints={hints}>
           <ClerkProvider>
             <SentryUserSync />
+            <AccountCacheReset />
             <ThemeSync />
             <TimezoneSync />
             <Sentry.ErrorBoundary
