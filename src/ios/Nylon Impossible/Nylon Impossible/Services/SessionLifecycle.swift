@@ -26,9 +26,10 @@ enum SessionLifecycle {
         WidgetRefresh.reload()
     }
 
-    /// The first sync of a session: local todos up, the server's down, then
-    /// the socket and preferences.
+    /// The first sync of a session: another account's data out, local todos
+    /// up, the server's down, then the socket and preferences.
     static func initialSync(sync: SyncService, preferences: UserPreferencesService?) async {
+        sync.removeOtherAccountsData()
         await sync.migrateLocalTodos()
         await sync.sync()
         sync.connectWebSocket()

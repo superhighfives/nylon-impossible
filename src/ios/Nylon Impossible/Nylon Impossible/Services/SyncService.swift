@@ -177,6 +177,34 @@ final class SyncService {
     }
     #endif
 
+    /// Remove the todos and lists of any account other than the one signed
+    /// in. Sign-out leaves the local store as it is (a session can also end by
+    /// expiring, with no sign-out step), and the board shows every row in it,
+    /// so without this the next account on the device sees the last one's.
+    /// Local-only todos (no `userId`) stay for `migrateLocalTodos`.
+    func removeOtherAccountsData() {
+        guard let userId = authService.userId, let modelContext else { return }
+
+        do {
+            let todos = try modelContext.fetch(FetchDescriptor<TodoItem>(
+                predicate: #Predicate { $0.userId != nil && $0.userId != userId }
+            ))
+            let lists = try modelContext.fetch(FetchDescriptor<TodoListModel>(
+                predicate: #Predicate { $0.userId != userId }
+            ))
+            if todos.isEmpty && lists.isEmpty { return }
+
+            // One at a time, so each todo's links go with it (cascade).
+            for todo in todos { modelContext.delete(todo) }
+            for list in lists { modelContext.delete(list) }
+            try modelContext.save()
+        } catch {
+            SentrySDK.capture(error: error) { scope in
+                scope.setTag(value: "account-switch", key: "area")
+            }
+        }
+    }
+
     /// Migrate existing local todos to the user's account on first sign-in
     func migrateLocalTodos() async {
         guard authService.isSignedIn, let userId = authService.userId else { return }

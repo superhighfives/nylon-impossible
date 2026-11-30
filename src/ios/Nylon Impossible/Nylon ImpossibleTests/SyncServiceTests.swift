@@ -677,6 +677,45 @@ struct SyncServiceTests {
         #expect(items.count == 0)
     }
 
+    @Test("Signing in as another account leaves none of the last account's todos, links or lists")
+    @MainActor
+    func signInRemovesOtherAccountsData() async throws {
+        let auth = MockAuthService()
+        auth.userId = "user_new"
+        let service = SyncService(authService: auth, apiService: MockAPIService())
+        let config = ModelConfiguration(isStoredInMemoryOnly: true)
+        let container = try ModelContainer(
+            for: TodoItem.self, TodoUrl.self, TodoListModel.self, configurations: config
+        )
+        let context = container.mainContext
+        service.setModelContext(context)
+
+        // The last account: a synced todo with a link, an unsynced one, a list.
+        let old = TodoItem(title: "Old account's todo", userId: "user_old", position: "a0")
+        old.isSynced = true
+        let link = TodoUrl(
+            id: "url-1", url: "https://example.com", title: nil, itemDescription: nil,
+            siteName: nil, favicon: nil, image: nil, position: "a0",
+            fetchStatus: "fetched", fetchedAt: nil, createdAt: Date(), updatedAt: Date()
+        )
+        context.insert(old)
+        old.urls = [link]
+        context.insert(TodoItem(title: "Old account's edit", userId: "user_old", position: "a1"))
+        context.insert(TodoListModel(id: "list-old", userId: "user_old", name: "Groceries"))
+        // The new account's own rows, and a todo made before any account.
+        context.insert(TodoItem(title: "New account's todo", userId: "user_new", position: "a2"))
+        context.insert(TodoListModel(id: "list-new", userId: "user_new", name: "Trip"))
+        context.insert(TodoItem(title: "Local only", userId: nil, position: "a3"))
+        try context.save()
+
+        service.removeOtherAccountsData()
+
+        let titles = Set(try context.fetch(FetchDescriptor<TodoItem>()).map(\.title))
+        #expect(titles == ["New account's todo", "Local only"])
+        #expect(try context.fetch(FetchDescriptor<TodoListModel>()).map(\.id) == ["list-new"])
+        #expect(try context.fetch(FetchDescriptor<TodoUrl>()).isEmpty)
+    }
+
 }
 
 @Suite("Sync batches")
