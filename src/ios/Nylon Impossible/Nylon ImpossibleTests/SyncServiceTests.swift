@@ -737,6 +737,131 @@ struct SyncServiceTests {
 
 }
 
+/// An edit or delete made while a sync request is out (#888). The mock's
+/// handler runs after the snapshot is taken and before `applySync`, so the
+/// change made there lands exactly in the flight.
+@Suite("SyncService, changes made during a sync")
+struct SyncDuringFlightTests {
+    /// A stand-in for /todos/sync: last write wins on `updatedAt`, a delete
+    /// removes the row, and it answers with every todo it holds.
+    @MainActor
+    private final class FakeServer {
+        var todos: [String: APITodo] = [:]
+        /// Runs once, inside the first request.
+        var duringFlight: (() -> Void)?
+
+        func handle(_ changes: [TodoChange]) -> SyncResponse {
+            for change in changes {
+                if let existing = todos[change.id], change.updatedAt < existing.updatedAt { continue }
+                if change.deleted == true {
+                    todos[change.id] = nil
+                    continue
+                }
+                todos[change.id] = APITodo(
+                    id: change.id, userId: "user_test_123", parentId: change.parentId,
+                    title: change.title ?? "", completed: change.completed ?? false,
+                    position: change.position,
+                    createdAt: change.updatedAt, updatedAt: change.updatedAt
+                )
+            }
+            duringFlight?()
+            duringFlight = nil
+            return SyncResponse(
+                todos: Array(todos.values),
+                syncedAt: "2025-06-01T00:00:00.000Z",
+                conflicts: []
+            )
+        }
+    }
+
+    @MainActor
+    private func makeService(
+        _ server: FakeServer
+    ) throws -> (SyncService, ModelContainer, MockAPIService) {
+        let api = MockAPIService()
+        api.syncHandler = { server.handle($0) }
+        let container = try ModelContainer(
+            for: TodoItem.self, TodoUrl.self, TodoListModel.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+        let service = SyncService(authService: MockAuthService(), apiService: api)
+        service.setModelContext(container.mainContext)
+        return (service, container, api)
+    }
+
+    @MainActor
+    private func insert(_ title: String, position: String, into context: ModelContext) throws -> TodoItem {
+        let todo = TodoItem(title: title, userId: "user_test_123", position: position)
+        todo.isSynced = false
+        context.insert(todo)
+        try context.save()
+        return todo
+    }
+
+    @Test("An edit made while a sync is out stays unsynced, and the next sync sends it")
+    @MainActor
+    func editDuringFlight() async throws {
+        let server = FakeServer()
+        let (service, container, api) = try makeService(server)
+        let context = container.mainContext
+        let todo = try insert("Hel", position: "a0", into: context)
+        let other = try insert("Untouched", position: "a1", into: context)
+        let id = todo.id.uuidString.lowercased()
+
+        server.duringFlight = {
+            todo.title = "Hello"
+            todo.markModified()
+        }
+        await service.sync()
+
+        #expect(server.todos[id]?.title == "Hel")
+        #expect(todo.title == "Hello")
+        #expect(todo.isSynced == false)
+        // A row nobody touched during the flight is synced in the same sync.
+        #expect(other.isSynced == true)
+
+        await service.sync()
+
+        #expect(api.syncRequests.count == 2)
+        #expect(api.syncRequests[1].map(\.id) == [id])
+        #expect(api.syncRequests[1].first?.title == "Hello")
+        #expect(server.todos[id]?.title == "Hello")
+        #expect(todo.isSynced == true)
+    }
+
+    @Test("A delete made while a sync is out reaches the server, and the todo doesn't come back")
+    @MainActor
+    func deleteDuringFlight() async throws {
+        let server = FakeServer()
+        let (service, container, api) = try makeService(server)
+        let context = container.mainContext
+        let todo = try insert("Hel", position: "a0", into: context)
+        let id = todo.id.uuidString.lowercased()
+
+        server.duringFlight = {
+            todo.isSoftDeleted = true
+            todo.markModified()
+        }
+        await service.sync()
+
+        // Still on the device, waiting to send the delete.
+        #expect(server.todos[id] != nil)
+        #expect(todo.isSynced == false)
+        #expect(try context.fetch(FetchDescriptor<TodoItem>()).count == 1)
+
+        await service.sync()
+
+        #expect(api.syncRequests[1].first?.id == id)
+        #expect(api.syncRequests[1].first?.deleted == true)
+        #expect(server.todos[id] == nil)
+        #expect(try context.fetch(FetchDescriptor<TodoItem>()).isEmpty)
+
+        // And a later sync doesn't bring it back.
+        await service.sync()
+        #expect(try context.fetch(FetchDescriptor<TodoItem>()).isEmpty)
+    }
+}
+
 @Suite("Sync batches")
 struct SyncBatchTests {
     /// A stand-in for /todos/sync: takes at most `syncBatchMax` changes, sorts

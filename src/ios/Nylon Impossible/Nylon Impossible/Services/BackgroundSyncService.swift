@@ -128,7 +128,9 @@ struct BackgroundSyncService {
         for batch in changes.syncBatches() {
             try await upload(
                 batch,
-                itemIDs: batch.compactMap { itemIDs[$0.id] },
+                sent: batch.compactMap { change in
+                    itemIDs[change.id].map { (id: $0, updatedAt: change.updatedAt) }
+                },
                 modelContainer: modelContainer
             )
         }
@@ -136,7 +138,7 @@ struct BackgroundSyncService {
 
     private func upload(
         _ changes: [TodoChange],
-        itemIDs: [PersistentIdentifier],
+        sent: [(id: PersistentIdentifier, updatedAt: Date)],
         modelContainer: ModelContainer
     ) async throws {
         let url = apiBaseURL.appendingPathComponent("todos/sync")
@@ -167,13 +169,13 @@ struct BackgroundSyncService {
             throw APIError.invalidResponse(url: url.absoluteString)
         }
 
-        // 3. Mark items as synced on the main actor
+        // 3. Mark items as synced on the main actor, except any edited or
+        // deleted while the request was out: the next sync sends those.
         try await MainActor.run {
             let context = ModelContext(modelContainer)
-            for id in itemIDs {
+            for (id, sentUpdatedAt) in sent {
                 if let item = context.model(for: id) as? TodoItem {
-                    item.isSynced = true
-                    item.pendingUrls = []
+                    item.markSynced(sentUpdatedAt: sentUpdatedAt)
                 }
             }
             try context.save()

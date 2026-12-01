@@ -115,7 +115,17 @@ final class TodoItem {
         updatedAt = Date()
         isSynced = false
     }
-    
+
+    /// Mark as synced after a sync sent the change built when `updatedAt`
+    /// was `sentUpdatedAt`. An edit or delete made while that request was in
+    /// flight moved `updatedAt` on, so the server doesn't have it yet: the row
+    /// stays unsynced, with its pending links, and the next sync sends it.
+    func markSynced(sentUpdatedAt: Date) {
+        guard updatedAt == sentUpdatedAt else { return }
+        isSynced = true
+        pendingUrls = []
+    }
+
     /// Recurrence rule as a typed value. Mirrors the server's JSON shape.
     var recurrence: Recurrence? {
         get {

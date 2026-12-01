@@ -105,7 +105,10 @@ final class SyncService {
                 // rest queued for the next sync.
                 try applySync(
                     remoteTodos: batchResponse.todos,
-                    localChangeIds: Set(batch.map { $0.id }),
+                    sentUpdatedAt: Dictionary(
+                        batch.map { ($0.id, $0.updatedAt) },
+                        uniquingKeysWith: { first, _ in first }
+                    ),
                     userId: userId
                 )
                 response = batchResponse
@@ -261,127 +264,6 @@ final class SyncService {
         }
     }
 
-    // MARK: - Private Methods
-
-    /// Apply all sync changes in a single atomic operation
-    private func applySync(
-        remoteTodos: [APITodo],
-        localChangeIds: Set<String>,
-        userId: String
-    ) throws {
-        guard let modelContext else { return }
-
-        let remoteIds = Set(remoteTodos.compactMap { UUID(uuidString: $0.id) })
-
-        // One fetch up front, then lookups by id. Querying per todo (three
-        // times over) hung the main thread for seconds on a full list, on
-        // every client at once, since each edit makes them all sync.
-        var allTodos = FetchDescriptor<TodoItem>()
-        allTodos.relationshipKeyPathsForPrefetching = [\.urls]
-        var todosById = try modelContext.fetch(allTodos)
-            .reduce(into: [UUID: TodoItem]()) { dict, todo in
-                if dict[todo.id] == nil { dict[todo.id] = todo }
-            }
-
-        // Step 1: Apply remote changes
-        for remote in remoteTodos {
-            guard let remoteId = UUID(uuidString: remote.id) else { continue }
-
-            if let local = todosById[remoteId] {
-                // Skip items that are locally soft-deleted and pending sync.
-                // The local delete intent should be preserved until the server
-                // processes it (which it already has in this sync cycle).
-                if local.isSoftDeleted && !local.isSynced {
-                    continue
-                }
-
-                // Conflict: compare updatedAt, last write wins
-                if remote.updatedAt > local.updatedAt {
-                    local.apply(remote: remote)
-                }
-                // If local is newer, it will be synced on next sync
-            } else {
-                // New remote item - create locally
-                let todo = TodoItem(remote: remote, id: remoteId, userId: userId)
-                modelContext.insert(todo)
-                todosById[remoteId] = todo
-            }
-        }
-
-        // Step 2: Mark all local changes as synced and clear pending URLs
-        for changeId in localChangeIds {
-            guard let uuid = UUID(uuidString: changeId) else { continue }
-            if let todo = todosById[uuid] {
-                todo.isSynced = true
-                todo.pendingUrls = []
-            }
-        }
-
-        // Step 3: Remove local synced items that no longer exist on the server
-        // (deleted via web or another client)
-        let localDescriptor = FetchDescriptor<TodoItem>(
-            predicate: #Predicate { $0.userId == userId && $0.isSynced && !$0.isSoftDeleted }
-        )
-        let localSyncedTodos = try modelContext.fetch(localDescriptor)
-
-        for local in localSyncedTodos {
-            if !remoteIds.contains(local.id) {
-                modelContext.delete(local)
-                todosById[local.id] = nil
-            }
-        }
-
-        // Step 4: Clean up soft-deleted items that have been synced
-        let deleteDescriptor = FetchDescriptor<TodoItem>(
-            predicate: #Predicate { $0.userId == userId && $0.isSoftDeleted && $0.isSynced }
-        )
-        let toDelete = try modelContext.fetch(deleteDescriptor)
-
-        for todo in toDelete {
-            modelContext.delete(todo)
-            todosById[todo.id] = nil
-        }
-
-        // Step 5: Sync URLs (server is authoritative — upsert to avoid momentary disappearance)
-        for remote in remoteTodos {
-            guard let remoteId = UUID(uuidString: remote.id),
-                  let todo = todosById[remoteId] else { continue }
-
-            let remoteUrls = remote.urls ?? []
-            let remoteUrlIds = Set(remoteUrls.map { $0.id })
-            let existingById = todo.urls.reduce(into: [:]) { dict, url in dict[url.id] = url }
-
-            // Most syncs change no links at all. Writing them anyway marks
-            // every todo dirty, so the save rewrites the whole list.
-            if remoteUrlIds == Set(existingById.keys),
-               remoteUrls.allSatisfy({ existingById[$0.id]?.updatedAt == $0.updatedAt }) {
-                continue
-            }
-
-            // Delete URLs no longer present on the server
-            for url in todo.urls where !remoteUrlIds.contains(url.id) {
-                modelContext.delete(url)
-            }
-
-            // Update existing URLs in place, insert new ones
-            var updatedUrls: [TodoUrl] = []
-            for remoteUrl in remoteUrls {
-                if let existing = existingById[remoteUrl.id] {
-                    existing.apply(remoteUrl)
-                    updatedUrls.append(existing)
-                } else {
-                    let newUrl = TodoUrl(from: remoteUrl)
-                    modelContext.insert(newUrl)
-                    updatedUrls.append(newUrl)
-                }
-            }
-            todo.urls = updatedUrls
-        }
-
-        // Single save for the entire operation
-        try modelContext.save()
-    }
-
     /// Reset sync state (used on sign out)
     func reset() {
         webSocketService?.disconnect()
@@ -390,4 +272,3 @@ final class SyncService {
         UserDefaults.standard.removeObject(forKey: lastSyncedAtKey)
     }
 }
-
