@@ -175,6 +175,10 @@ the source of truth:
   run. Without them the issue matches none of the foreman's routes and waits
   until someone notices (#884, 2026-12-01). An idea that isn't ready to
   build goes to Ideas as a draft instead.
+  A full spec (`prd` skill) is the exception to triage: label it `spec` and
+  put it in Define, and the spec pass reviews it. Triage skips anything
+  labelled `spec` or past Ideas, so there the two labels only keep the spec
+  pass going while it carries `needs-decision` (#888-#899, 2026-12-01).
 - `needs-decision` on an issue or PR means it's waiting on the owner. Leave a
   comment that says exactly what the decision is.
 - `waiting-on-owner` sits beside it: the foreman puts it on every issue
