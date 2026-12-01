@@ -3651,6 +3651,24 @@ cmd_routine() {
   run_routine "$board" "$name"
 }
 
+# The launchd job's PATH. Each tool's folder must be absolute: a relative one
+# (a "." from a relative PATH entry) resolves against the job's working
+# directory, where there's no bun, so every `bun install` failed quietly.
+job_path() {
+  local path="$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin" tool found
+  for tool in gh bun claude node; do
+    found="$(type -P "$tool")"
+    case "$found" in
+      /*) path="${found%/*}:$path" ;;
+      # The before/after shots run tsx, which runs under node; without it,
+      # only they fail.
+      "") [ "$tool" = node ] || { echo "foreman: $tool isn't on PATH" >&2; return 1; } ;;
+      *) echo "foreman: $tool is at $found, not an absolute path; fix PATH and install again" >&2; return 1 ;;
+    esac
+  done
+  echo "$path"
+}
+
 cmd_install() {
   local interval=600
   [ "${1:-}" = --interval ] && interval="${2:?seconds}"
@@ -3659,9 +3677,7 @@ cmd_install() {
   use_token
   ensure_clone
   cp "${BASH_SOURCE[0]}" "$BIN"; chmod +x "$BIN"
-  local path; path="$(dirname "$(command -v claude)"):$(dirname "$(command -v bun)"):$(dirname "$(command -v gh)"):$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-  # The before/after shots run tsx, which runs under node.
-  if command -v node >/dev/null; then path="$(dirname "$(command -v node)"):$path"; fi
+  local path; path="$(job_path)" || exit 1
   cat > "$PLIST" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
