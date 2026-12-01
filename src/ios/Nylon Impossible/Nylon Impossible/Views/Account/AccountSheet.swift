@@ -21,6 +21,8 @@ struct AccountSheet: View {
     let onSignOut: () -> Void
     /// Opens the feedback sheet; nil hides the row (not an admin).
     var onFeedback: (() -> Void)?
+    /// Closes the sheet after Settings deletes the account.
+    var onAccountDeleted: () -> Void = {}
 
     @Binding var path: [AccountRoute]
     @Binding var detent: PresentationDetent
@@ -46,7 +48,7 @@ struct AccountSheet: View {
             .navigationDestination(for: AccountRoute.self) { route in
                 switch route {
                 case .settings:
-                    SettingsView()
+                    SettingsView(onAccountDeleted: onAccountDeleted)
                 }
             }
         }

@@ -16,8 +16,11 @@ struct SettingsView: View {
     @Environment(SyncService.self) private var syncService
     @Environment(AuthService.self) private var authService
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// Closes the account sheet once the account is gone, so the way back to
+    /// sign-in is one movement (#884).
+    var onAccountDeleted: () -> Void = {}
 
     @State private var confirmsDelete = false
     @State private var isDeleting = false
@@ -172,13 +175,15 @@ struct SettingsView: View {
         deleteMessage = nil
         defer { isDeleting = false }
         do {
-            // The server removes the Clerk user too, so all that's left is
-            // local state and the session.
-            try await api.deleteMe()
-            clearLocalData()
-            syncService.reset()
-            await authService.signOut()
-            dismiss()
+            try await AccountDeletion.run(
+                deleteAccount: { try await api.deleteMe() },
+                clearLocalData: {
+                    clearLocalData()
+                    syncService.reset()
+                },
+                closeSheet: onAccountDeleted,
+                signOut: { await authService.signOut() }
+            )
         } catch {
             deleteMessage = "Couldn’t delete your account. Try again."
         }
@@ -193,6 +198,27 @@ struct SettingsView: View {
         } catch {
             print("[Settings] Failed to clear local data: \(error)")
         }
+    }
+}
+
+/// The steps after "Delete" is confirmed, in order. The server removes the
+/// Clerk user too, so all that's left is local state and the session. The
+/// local data goes while the full-height sheet still covers the board; then
+/// the whole account sheet closes before signing out, as Sign out does. It
+/// never pops back to the account page: that slid Settings away and dropped
+/// the sheet to half height on the way to sign-in (#884).
+@MainActor
+enum AccountDeletion {
+    static func run(
+        deleteAccount: () async throws -> Void,
+        clearLocalData: () -> Void,
+        closeSheet: () -> Void,
+        signOut: () async -> Void
+    ) async throws {
+        try await deleteAccount()
+        clearLocalData()
+        closeSheet()
+        await signOut()
     }
 }
 
