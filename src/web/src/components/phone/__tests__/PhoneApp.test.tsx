@@ -24,6 +24,7 @@ import {
   vi,
 } from "vitest";
 import { dropPlacement } from "@/lib/dragOrder";
+import { todoCreateSaved } from "@/lib/pending-todos";
 import type { TodoWithUrls } from "@/types/database";
 import { splitLists } from "../model";
 import { LONG_PRESS_MS } from "../TodoRow";
@@ -323,6 +324,33 @@ describe("PhoneApp /todo/:id", () => {
     ).toBeInTheDocument();
     expect(refetch).toHaveBeenCalledTimes(1);
     expect(onNavigate).not.toHaveBeenCalledWith(null);
+  });
+});
+
+// #893: a todo you've just added shows under a temp- id, and its create
+// swaps in the saved row, with its real id, while the sheet may be open.
+describe("PhoneApp: a todo that's still saving", () => {
+  afterEach(() => {
+    todos = startingTodos;
+  });
+
+  it("keeps its detail open when the create returns", () => {
+    const temp = makeTodo({ id: "temp-893-sheet", title: "Pack the tent" });
+    todos = [temp, ...startingTodos];
+    const { rerender } = render(<PhoneApp view={null} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Pack the tent", hidden: true }),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Detail for Pack the tent" }),
+    ).toBeInTheDocument();
+
+    act(() => todoCreateSaved(temp.id, "real-893-sheet"));
+    todos = [{ ...temp, id: "real-893-sheet" }, ...startingTodos];
+    rerender(<PhoneApp view={null} />);
+    expect(
+      screen.getByRole("dialog", { name: "Detail for Pack the tent" }),
+    ).toBeInTheDocument();
   });
 });
 

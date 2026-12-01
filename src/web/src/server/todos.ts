@@ -295,7 +295,9 @@ export const createTodo = createServerFn({ method: "POST" })
 
         yield* Effect.log(`Created todo ${newTodo.id} for user ${user.id}`);
 
-        return newTodo;
+        // Shaped like a row from getTodos, so the client can put it straight
+        // into the cache. A new todo has no links yet.
+        return { ...serializeTodo(newTodo), urls: [] };
       }),
     );
 
