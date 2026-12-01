@@ -24,6 +24,9 @@ interface MockWebSocketInstance {
 }
 
 let lastCreatedWs: MockWebSocketInstance | null = null;
+// Every socket opened in a test, oldest first, so a test can count them and
+// reach an old one.
+let createdSockets: MockWebSocketInstance[] = [];
 
 class MockWebSocket implements MockWebSocketInstance {
   static readonly CONNECTING = 0;
@@ -43,6 +46,7 @@ class MockWebSocket implements MockWebSocketInstance {
 
   constructor(public readonly url: string) {
     lastCreatedWs = this;
+    createdSockets.push(this);
   }
 
   simulateOpen(): void {
@@ -141,6 +145,7 @@ function createWrapper() {
 describe("useWebSocketConnection", () => {
   beforeEach(() => {
     lastCreatedWs = null;
+    createdSockets = [];
     mockIsSignedIn = true;
     mockGetToken.mockResolvedValue("test-token");
     captureExceptionMock.mockReset();
@@ -550,6 +555,88 @@ describe("useWebSocketConnection", () => {
       });
 
       expect(lastCreatedWs).not.toBe(accepted);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("opens no socket for an effect run that cleaned up while waiting on the token", async () => {
+    // Hold every getToken open, so the first run's connect() is still waiting
+    // when the effect cleans up and runs again (StrictMode in development).
+    const pending: Array<(token: string) => void> = [];
+    mockGetToken.mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          pending.push(resolve);
+        }),
+    );
+
+    try {
+      const { Wrapper } = createWrapper();
+      const { rerender } = renderHook(() => useWebSocketConnection(), {
+        wrapper: Wrapper,
+      });
+
+      mockIsSignedIn = false;
+      rerender();
+      mockIsSignedIn = true;
+      rerender();
+
+      expect(pending).toHaveLength(2);
+      await act(async () => {
+        for (const resolve of pending) resolve("test-token");
+      });
+      await flushEffects();
+      await flushEffects();
+
+      expect(createdSockets).toHaveLength(1);
+    } finally {
+      mockGetToken.mockReset();
+      mockGetToken.mockResolvedValue("test-token");
+    }
+  });
+
+  it("lets a socket closed by a cleanup close without touching the current one", async () => {
+    vi.useFakeTimers();
+
+    try {
+      const { Wrapper } = createWrapper();
+      const { result, rerender } = renderHook(() => useWebSocketConnection(), {
+        wrapper: Wrapper,
+      });
+      await act(async () => {
+        for (let i = 0; i < 5; i++) await Promise.resolve();
+      });
+      const oldWs = createdSockets[0];
+      act(() => oldWs.simulateOpen());
+
+      // The effect runs again: cleanup closes the old socket, and the next
+      // run opens a new one before the old one's close event arrives.
+      mockIsSignedIn = false;
+      rerender();
+      mockIsSignedIn = true;
+      rerender();
+      await act(async () => {
+        for (let i = 0; i < 5; i++) await Promise.resolve();
+      });
+      expect(oldWs.close).toHaveBeenCalled();
+      expect(createdSockets).toHaveLength(2);
+      const newWs = createdSockets[1];
+      act(() => newWs.simulateOpen());
+
+      act(() => oldWs.simulateClose());
+
+      act(() => result.current.notifyChanged());
+      expect(newWs.send).toHaveBeenCalledWith(
+        JSON.stringify({ type: "changed" }),
+      );
+
+      // No reconnect opens a third socket.
+      await act(async () => {
+        vi.advanceTimersByTime(60_000);
+        for (let i = 0; i < 5; i++) await Promise.resolve();
+      });
+      expect(createdSockets).toHaveLength(2);
     } finally {
       vi.useRealTimers();
     }
