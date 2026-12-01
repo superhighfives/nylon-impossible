@@ -41,7 +41,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, unlinkSync, writ
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
-import { appPid, captureMacWindow, findMacWindow, launchMacApp, quitMacApp, writeWindowScript } from "./mac";
+import { appPid, captureMacWindow, findMacWindow, launchMacApp, prepareMac, quitMacApp } from "./mac";
 import {
   describeError,
   ensureBooted,
@@ -490,8 +490,8 @@ async function captureMac(shots: { shot: Shot; dest: string }[], status: Status)
   console.log("  Building for the Mac…");
   // Unsigned, as in ios-test.yml: CI has no Mac development profile.
   await xcodebuild("platform=macOS", DERIVED_DATA.mac, ["CODE_SIGNING_ALLOWED=NO"]);
-  const app = builtApp(DERIVED_DATA.mac, "Debug");
-  const windowIdScript = writeWindowScript(DERIVED_DATA.mac);
+  // In the foreman's VM, this checks it's at 2× first: shots at 1× fail here, each with the reason.
+  const { app, finder } = prepareMac(builtApp(DERIVED_DATA.mac, "Debug"), DERIVED_DATA.mac);
 
   for (const { shot, dest } of shots) {
     try {
@@ -501,7 +501,7 @@ async function captureMac(shots: { shot: Shot; dest: string }[], status: Status)
       await sleep(8_000);
       const pid = appPid(app);
       if (!pid) throw new Error("The app didn't stay running");
-      captureMacWindow(findMacWindow(windowIdScript, pid).id, dest);
+      captureMacWindow(findMacWindow(finder, pid).id, dest);
       status[basename(dest)] = { ok: true };
       console.log(`  → ${dest}`);
     } catch (err) {

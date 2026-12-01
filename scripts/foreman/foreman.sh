@@ -82,6 +82,9 @@ DISPATCH="$HOME_DIR/dispatch" # per PR: an operator job dispatch started (was sh
 JOBS="$HOME_DIR/jobs"     # per issue: the pid of its build or triage, while one runs
 HELPER="${FOREMAN_CAPTURE_HELPER:-$HOME_DIR/bin/NylonCapture.app}" # the one program here with Screen Recording (#875)
 HELPER_STAMP="$HOME_DIR/capture-helper.sha" # the source the installed helper was built from
+TART="${FOREMAN_TART:-$HOME/.local/tart/tart.app/Contents/MacOS/tart}" # the patched Tart the Mac VM needs (README, "The Mac VM")
+MAC_VM="${FOREMAN_MAC_VM:-nylon-capture}" # the VM the Mac shots run in
+MAC_VM_WAIT="${FOREMAN_MAC_VM_WAIT:-90}"  # seconds for its guest agent to answer after it starts
 LANE="$JOBS/ios-lane"     # the pid holding the iOS lane: a UI test run, a capture or fix-shots
 IOS="$HOME_DIR/ios"       # the lane's state: main's last UI test run, the last capture, failures in a row
 DERIVED="$HOME_DIR/derived" # DerivedData per kind of iOS job, kept warm under $DERIVED_CAP_KB
@@ -1825,7 +1828,7 @@ Not taken: $why. \`foreman shots $1\` on the Mac mini takes them.
 }
 
 fix_shots_run() { # pr issue branch plan-file -> fix_shots' work, inside the lane
-  local pr="$1" issue="$2" branch="$3" plan="$4" dir imgs out before after side sha path want got section body note=""
+  local pr="$1" issue="$2" branch="$3" plan="$4" dir imgs out before after side sha path want got section body note="" vm=""
   dir="$WORKTREES/shots-$pr"; imgs="$SHOTS/$pr"; out="$LOGS/shots-$pr-$(date +%Y%m%d-%H%M%S).log"
   rm_worktree "shots-$pr"; rm -rf "${imgs:?}"; mkdir -p "$imgs"
   git -C "$CLONE" fetch -q origin main "+refs/heads/$branch:refs/remotes/origin/$branch" \
@@ -1836,6 +1839,7 @@ fix_shots_run() { # pr issue branch plan-file -> fix_shots' work, inside the lan
   git -C "$CLONE" worktree add -q --detach "$dir" origin/main || { log "couldn't check out main for #$pr's shots"; return 0; }
   (cd "$dir" && bun install --frozen-lockfile) >>"$out" 2>&1 || true
   log "before/after shots for #$pr"; event shots "$issue" "$pr"
+  ! jq -e '.shots // [] | any(.device == "mac")' "$plan" >/dev/null 2>&1 || vm=$(mac_vm_start 2>>"$out")
 
   # The capture scripts stay main's; each side swaps in only the app. The
   # branch goes first: if time runs out, "after" is the side worth having.
@@ -1847,6 +1851,7 @@ fix_shots_run() { # pr issue branch plan-file -> fix_shots' work, inside the lan
     (cd "$dir" && rm -rf src/ios && git checkout -q "$sha" -- src/ios \
       && { [ -z "$tests" ] || { rm -rf "$UI_TESTS" && git checkout -q "$tests" -- "$UI_TESTS"; }; } && cd src/marketing \
       && FIX_SHOTS_DERIVED_DATA_IOS="$(derived_for fix-shots-ios)" FIX_SHOTS_DERIVED_DATA_MAC="$(derived_for fix-shots-mac)" NYLON_CAPTURE_HELPER="$HELPER" \
+         NYLON_MAC_VM="$vm" NYLON_TART="$TART" \
          env -u GH_TOKEN -u GITHUB_TOKEN perl -e 'alarm shift; exec @ARGV' "$SHOTS_TIMEOUT" \
            ./node_modules/.bin/tsx fix-shots.ts capture --plan "$plan" --as "$side" --out "$imgs") >>"$out" 2>&1 \
       || echo "capture --as $side failed" >>"$out"
@@ -2019,7 +2024,48 @@ derived_for() { # kind -> its DerivedData folder, marked as just used
   mkdir -p "$DERIVED/$1"; touch "$DERIVED/$1"; echo "$DERIVED/$1"
 }
 
-ios_tidy() { # after every iOS job: our simulators shut down, unavailable ones deleted, DerivedData capped, old results gone
+# ---- the Mac VM ----
+# The Mac shots run in a macOS VM when there's one here (README, "The Mac
+# VM"): the mini is locked and headless, and the VM's session is neither.
+# It runs only for a Mac capture, and ios_tidy stops it after every iOS job.
+
+mac_vm() { # -> 0 if the patched Tart and the VM are set up here
+  [ -x "$TART" ] && "$TART" get "$MAC_VM" >/dev/null 2>&1
+}
+
+mac_vm_start() { # -> the VM's name, for NYLON_MAC_VM; nothing without a VM here, and the shots run on this Mac, as before
+  mac_vm || return 0
+  # Passed on even if it doesn't start: each Mac shot then fails with the
+  # reason, rather than falling back to this Mac's locked 1× screen.
+  echo "$MAC_VM"
+  if [ "$("$TART" get "$MAC_VM" --format json 2>/dev/null | jq -r .State)" != running ]; then
+    # The density makes the guest 2× (README, "The Mac VM").
+    TART_DISPLAY_PPI=220 nohup "$TART" run --no-graphics "$MAC_VM" >>"$LOGS/mac-vm.log" 2>&1 &
+  fi
+  local waited=0
+  # exec fails at once while the VM boots, and hangs while its agent starts.
+  until perl -e 'alarm shift; exec @ARGV' 10 "$TART" exec "$MAC_VM" true >/dev/null 2>&1; do
+    if [ "$waited" -ge "$MAC_VM_WAIT" ]; then
+      log "the Mac VM $MAC_VM didn't answer in ${MAC_VM_WAIT}s; log: $LOGS/mac-vm.log" >&2; return 0
+    fi
+    sleep 5; waited=$((waited + 5))
+  done
+}
+
+mac_vm_stop() { # -> the VM stopped, if there's one here
+  mac_vm || return 0
+  "$TART" stop "$MAC_VM" >/dev/null 2>&1 || true
+}
+
+mac_vm_status() { # -> the VM's line for `status`
+  if [ ! -x "$TART" ]; then echo "Mac VM: none (no patched Tart at $TART), so Mac shots run on this Mac"
+  elif ! "$TART" get "$MAC_VM" >/dev/null 2>&1; then echo "Mac VM: ⚠️  no VM $MAC_VM, so Mac shots run on this Mac"
+  else echo "Mac VM: $MAC_VM, Tart $("$TART" --version 2>/dev/null)"
+  fi
+}
+
+ios_tidy() { # after every iOS job: our simulators shut down, the Mac VM stopped, unavailable ones deleted, DerivedData capped, old results gone
+  mac_vm_stop
   if command -v xcrun >/dev/null; then
     local udid
     for udid in $(xcrun simctl list devices booted -j 2>/dev/null \
@@ -2314,7 +2360,9 @@ run_capture() { # dir log -> generate.ts's iOS captures in the lane's checkout; 
 }
 
 run_mac_capture() { # dir log -> generate.ts's Mac App Store windows in the lane's checkout; its exit status
+  local vm; vm=$(mac_vm_start 2>>"$2")
   (cd "$1/src/marketing" && MARKETING_MAC_DERIVED_DATA="$(derived_for marketing-mac)" NYLON_CAPTURE_HELPER="$HELPER" \
+    NYLON_MAC_VM="$vm" NYLON_TART="$TART" \
     env -u GH_TOKEN -u GITHUB_TOKEN perl -e 'alarm shift; exec @ARGV' "$IOS_TIMEOUT" \
     ./node_modules/.bin/tsx generate.ts --capture-mac) >>"$2" 2>&1
 }
@@ -3720,6 +3768,7 @@ cmd_status() {
   paused && echo "paused: yes" || echo "paused: no"
   power_check
   helper_status
+  mac_vm_status
   [ -d "$LOCK" ] && echo "tick running: pid $(cat "$LOCK/pid" 2>/dev/null)"
   echo "agent PRs open: $(agent_pr_count)/$MAX_AGENT_PRS"
   stalled_prs

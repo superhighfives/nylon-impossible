@@ -32,6 +32,21 @@ esac
 FAKE
   chmod +x "$tmp/bin/$tool"
 done
+# The same goes for Tart: the mini's real one would stop the real Mac VM.
+# FAKE_TART unset is a Mac with no VM; "stopped" has one, and "dead" has one
+# whose agent never answers.
+export FOREMAN_TART="$tmp/bin/tart"
+cat > "$FOREMAN_TART" <<'FAKE'
+#!/bin/sh
+echo "tart $*${TART_DISPLAY_PPI:+ ppi=$TART_DISPLAY_PPI}" >> "$APPLE_CALLS"
+[ -n "$FAKE_TART" ] || exit 1
+case "$1" in
+  get) [ "$3" != --format ] || echo '{"State":"stopped"}' ;;
+  exec) [ "$FAKE_TART" != dead ] || exit 1 ;;
+esac
+exit 0
+FAKE
+chmod +x "$FOREMAN_TART"
 export PATH="$tmp/bin:$PATH"
 # shellcheck source=SCRIPTDIR/foreman.sh
 source "$here/foreman.sh"
@@ -1492,6 +1507,7 @@ tests="../ios/Nylon Impossible/Nylon ImpossibleUITests/T.swift"
 case "$cmd" in
   capture)
     echo "$as $(cat "$tests")" >> "$FAKE_TESTS_LOG"
+    echo "$as ${NYLON_MAC_VM:-none}" >> "$FAKE_VM_LOG"
     [ "$FAKE_SHOTS" = ok ] || exit 0
     cat ../ios/app.swift > "$out/today-$as.png"
     if grep -q videos "$plan" && [ "$FAKE_GIF" != none ]; then
@@ -1516,7 +1532,7 @@ gh() {
     *) return 0 ;;
   esac
 }
-export FAKE_TESTS_LOG="$tmp/fake-tests.log"
+export FAKE_TESTS_LOG="$tmp/fake-tests.log" FAKE_VM_LOG="$tmp/fake-vm.log"
 FAKE_SHOTS=fail fix_shots 10 9 foreman/9-x "$SHOTS/9.json" >/dev/null 2>&1
 expect "simulator down: the PR still gets the section"  "yes"  "$(grep -q 'TABLE 0' "$tmp/edited" && echo yes)"
 expect "inside Try it"                                   "yes"  "$(sed -n '/## Try it/,/## Notes/p' "$tmp/edited" | grep -q 'TABLE 0' && echo yes)"
@@ -1543,6 +1559,29 @@ printf '#!/bin/sh\nexit 1\n' > "$tmp/origin.git/hooks/pre-receive"; chmod +x "$t
 FAKE_SHOTS=ok fix_shots 10 9 foreman/9-x "$SHOTS/9.json" >/dev/null 2>&1
 expect "a failed push links no GIF either"               "yes 0"  "$(grep -q "couldn't be pushed" "$tmp/edited" && echo yes) $(find "$SHOTS/10" -name '*.gif' | wc -l | tr -d ' ')"
 rm -f "$tmp/origin.git/hooks/pre-receive"
+
+# The Mac VM: started only for a plan with Mac shots, at 220 ppi, and
+# stopped by ios_tidy after the job.
+tart_calls() { grep '^tart \(run\|stop\)' "$APPLE_CALLS" 2>/dev/null | paste -sd '|' -; }
+rm -f "$APPLE_CALLS" "$FAKE_VM_LOG"
+echo '{"shots":[{"device":"iphone","screen":"today"}]}' > "$SHOTS/9.json"
+FAKE_TART=stopped FAKE_SHOTS=ok fix_shots 10 9 foreman/9-x "$SHOTS/9.json" >/dev/null 2>&1
+expect "no Mac shots: no VM, though there's one"          "after none|before none|tart stop nylon-capture"  "$(paste -sd '|' - < "$FAKE_VM_LOG")|$(tart_calls)"
+rm -f "$APPLE_CALLS" "$FAKE_VM_LOG"
+echo '{"shots":[{"device":"mac","screen":"settings"}]}' > "$SHOTS/9.json"
+FAKE_TART=stopped FAKE_SHOTS=ok fix_shots 10 9 foreman/9-x "$SHOTS/9.json" >/dev/null 2>&1
+for _ in $(seq 20); do grep -q '^tart run' "$APPLE_CALLS" && break; sleep 0.1; done
+expect "Mac shots: both sides run in the VM, started at 220 ppi, then stopped" \
+  "after nylon-capture|before nylon-capture|tart run --no-graphics nylon-capture ppi=220|tart stop nylon-capture" \
+  "$(paste -sd '|' - < "$FAKE_VM_LOG")|$(tart_calls)"
+rm -f "$APPLE_CALLS" "$FAKE_VM_LOG"
+FAKE_SHOTS=ok fix_shots 10 9 foreman/9-x "$SHOTS/9.json" >/dev/null 2>&1
+expect "no VM here: Mac shots run on this Mac, as before" "after none|before none|"  "$(paste -sd '|' - < "$FAKE_VM_LOG")|$(tart_calls)"
+vm_err=$(FAKE_TART=dead MAC_VM_WAIT=0 mac_vm_start 2>&1 >/dev/null)
+expect "a VM that doesn't answer is still passed on, so each shot fails with why" "nylon-capture" "$(FAKE_TART=dead MAC_VM_WAIT=0 mac_vm_start 2>/dev/null)"
+expect_prefix "and the log says it didn't answer"         "$(date '+%F') "  "$vm_err"
+expect "status: no patched Tart says where it looked"    "Mac VM: none (no patched Tart at $tmp/nope), so Mac shots run on this Mac" "$(TART=$tmp/nope mac_vm_status)"
+expect "status: the VM and its Tart"                      "Mac VM: nylon-capture, Tart " "$(FAKE_TART=stopped mac_vm_status)"
 unset -f bun
 
 # ---- the machine account's token ---------------------------------------------

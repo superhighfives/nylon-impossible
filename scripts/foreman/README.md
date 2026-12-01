@@ -336,6 +336,56 @@ session. So one small app holds it alone (#875).
   Security → Screen & System Audio Recording". As before, a failed Mac
   capture never holds the iPhone set back.
 
+### The Mac VM: Mac shots on a locked, headless mini
+
+The helper needs an unlocked session and a 2× screen, and the mini has
+neither: it stays locked (no auto-login, no passwordless account), and
+with no monitor its only screen is 1×. ScreenCaptureKit fails while the
+session is locked (-3811). So when there's a VM here, the Mac shots run in
+it. The VM's own session is logged in, and the host's lock doesn't reach it.
+
+- **How it runs.** Only for a Mac capture: `generate.ts --capture-mac`, and
+  fix-shots when the plan has a Mac shot. `mac_vm_start` starts the VM with
+  `tart run --no-graphics` and waits up to 90s (`FOREMAN_MAC_VM_WAIT`) for
+  its guest agent. It then passes `NYLON_MAC_VM` and `NYLON_TART` to the
+  script. `src/marketing/mac.ts` then runs every step through
+  `tart exec`. It copies in the app and the window finder (compiled here,
+  as the guest has no Xcode), and the guest's own `screencapture` takes the
+  window. `ios_tidy` stops the VM after every iOS job, so it uses its 8GB of
+  memory only during a capture. With no patched Tart or no VM, the shots
+  run on this Mac, as before.
+- **The 2× check.** Before the app is built or copied, `mac.ts` reads the
+  guest's scale. At anything but 2×, each Mac shot fails with "the Mac VM …
+  is at 1×, not 2×", and the run goes on (shots are best-effort). If the VM
+  doesn't answer, each shot fails with "didn't answer"; the shots never fall
+  back to this Mac's locked screen. `foreman status` shows a `Mac VM:` line.
+- **Why a patched Tart.** Tart's points mode copies the density of the
+  host's main screen, which is 1× when it's headless. Its pixels mode is
+  fixed at 72 ppi, which is also 1×. The patch makes pixels mode read
+  `TART_DISPLAY_PPI`, and the foreman starts the VM at 220, a Retina
+  density. The guest then runs at 2× on a 2880×1800 display, whatever is
+  plugged in. The VM has no internet. Only the host reaches it, and its
+  login is the base image's `admin`/`admin`.
+- **Setting it up, once.**
+  1. `brew install openai/tools/tart`, then
+     `tart clone ghcr.io/cirruslabs/macos-golden-gate-base:latest nylon-capture`
+     and `tart set nylon-capture --display 2880x1800px`.
+  2. Build the patched Tart from the same version (2.42.0 here):
+     `git clone --depth 1 --branch 2.42.0 https://github.com/openai/tart.git ~/repos/tart`.
+  3. In `Sources/tart/Platform/Darwin.swift`, change `pixelsPerInch: 72` to
+     `pixelsPerInch: Int(ProcessInfo.processInfo.environment["TART_DISPLAY_PPI"] ?? "") ?? 72`.
+  4. In `Sources/tart/CI/CI.swift`, change `"${VERSION}"` to the version,
+     `"2.42.0"`. A build from source otherwise calls itself `SNAPSHOT`, and
+     the guest agent then never answers: every `tart exec` hangs.
+  5. `swift build -c release --product tart`, then put the binary in
+     `~/.local/tart/tart.app/Contents/MacOS/` (`FOREMAN_TART`), with
+     `Resources/Info.plist` as `Contents/Info.plist`.
+  6. Sign it:
+     `codesign --sign - --entitlements Resources/tart-dev.entitlements --force ~/.local/tart/tart.app`.
+
+  After a Tart update, rebuild it the same way. A VM started by any other
+  Tart is 1×, and the 2× check says so.
+
 ### UI tests: `foreman/ios-ui-test`
 
 - **No iOS change.** A PR whose files (against its merge base) touch none of
