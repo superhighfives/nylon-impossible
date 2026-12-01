@@ -163,6 +163,7 @@ struct WebSocketReconnectTests {
     /// at once (recording its delay), and a reporter that counts.
     final class Harness {
         var sockets: [MockWebSocket] = []
+        var urls: [URL] = []
         var delays: [TimeInterval] = []
         var captures: [String] = []
         var breadcrumbs: [String] = []
@@ -173,9 +174,10 @@ struct WebSocketReconnectTests {
         init() {
             service = WebSocketService(
                 apiService: api,
-                makeSocket: { [unowned self] _ in
+                makeSocket: { [unowned self] url in
                     let socket = MockWebSocket()
                     self.sockets.append(socket)
+                    self.urls.append(url)
                     return socket
                 },
                 sleep: { [unowned self] delay in self.delays.append(delay) },
@@ -198,6 +200,14 @@ struct WebSocketReconnectTests {
         /// Lets pending main-actor hops (a pong landing) run.
         func settle() async {
             for _ in 0..<50 { await Task.yield() }
+        }
+
+        /// Lets the service's hops run until `count` ticket requests have started.
+        func waitForTicket(_ count: Int) async throws {
+            for _ in 0..<1000 where api.createWsTicketCallCount < count {
+                await Task.yield()
+            }
+            try #require(api.createWsTicketCallCount == count)
         }
     }
 
@@ -296,6 +306,95 @@ struct WebSocketReconnectTests {
 
         #expect(harness.sockets.count == 2)
         #expect(harness.api.createWsTicketCallCount == 2)
+    }
+
+    @Test("disconnecting while connect() fetches its ticket leaves no socket")
+    func disconnectDuringConnectTicket() async throws {
+        let harness = Harness()
+        harness.api.createWsTicketHeld = true
+        harness.service.connect()
+        try await harness.waitForTicket(1)
+
+        // The app goes inactive before the ticket comes back.
+        harness.service.disconnect()
+        harness.api.createWsTicketHeld = false
+        await harness.settle()
+
+        #expect(harness.sockets.isEmpty)
+        #expect(harness.delays.isEmpty)
+        #expect(harness.captures.isEmpty)
+        #expect(harness.breadcrumbs.isEmpty)
+    }
+
+    @Test("disconnecting while a reconnect fetches its ticket schedules nothing")
+    func disconnectDuringReconnectTicket() async throws {
+        let harness = Harness()
+        harness.service.connect()
+        try await harness.waitForSocket(1)
+
+        // The socket drops, and the reconnect waits on its ticket.
+        harness.api.createWsTicketHeld = true
+        harness.sockets[0].refuse()
+        try await harness.waitForTicket(2)
+        let captures = harness.captures
+        let breadcrumbs = harness.breadcrumbs
+
+        // Disconnecting cancels the request, as `URLSession` would.
+        harness.service.disconnect()
+        harness.api.createWsTicketError = URLError(.cancelled)
+        harness.api.createWsTicketHeld = false
+        await harness.settle()
+        // Without the fix the cancelled ticket keeps failing and rescheduling.
+        // Park any such attempt, so it fails here instead of outliving the
+        // harness and crashing the run.
+        harness.api.createWsTicketHeld = true
+        harness.service.disconnect()
+        await harness.settle()
+
+        #expect(harness.sockets.count == 1)
+        #expect(harness.delays == [1])
+        #expect(harness.api.createWsTicketCallCount == 2)
+        #expect(harness.captures == captures)
+        #expect(harness.breadcrumbs == breadcrumbs)
+    }
+
+    @Test("two connect() calls in one turn open one socket")
+    func twoConnectsInOneTurn() async throws {
+        let harness = Harness()
+        harness.service.connect()
+        harness.service.connect()
+
+        try await harness.waitForSocket(1)
+        await harness.settle()
+        harness.service.disconnect()
+
+        #expect(harness.sockets.count == 1)
+        #expect(harness.api.createWsTicketCallCount == 1)
+    }
+
+    @Test("connecting after a disconnect mid-ticket uses a fresh ticket, as after signing out and in")
+    func connectAfterDisconnectUsesFreshTicket() async throws {
+        let harness = Harness()
+        harness.api.createWsTicketResponse = "first-account"
+        harness.api.createWsTicketHeld = true
+        harness.service.connect()
+        try await harness.waitForTicket(1)
+
+        // Signing out disconnects; the old account's ticket lands after.
+        harness.service.disconnect()
+        harness.api.createWsTicketHeld = false
+        await harness.settle()
+
+        // The next account signs in and connects.
+        harness.api.createWsTicketResponse = "second-account"
+        harness.service.connect()
+        try await harness.waitForSocket(1)
+        await harness.settle()
+        harness.service.disconnect()
+
+        #expect(harness.api.createWsTicketCallCount == 2)
+        #expect(harness.sockets.count == 1)
+        #expect(harness.urls.map(\.absoluteString).allSatisfy { $0.hasSuffix("ticket=second-account") })
     }
 
     @Test("a first sync message on opening asks for one sync, not two")

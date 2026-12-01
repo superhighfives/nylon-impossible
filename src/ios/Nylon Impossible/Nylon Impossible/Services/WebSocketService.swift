@@ -52,8 +52,15 @@ final class WebSocketService {
     private let reporter: WebSocketErrorReporter
     private var task: (any WebSocketConnecting)?
     private var reconnectTask: Task<Void, Never>?
-    /// True while `doConnect()` is waiting on a ticket, before `task` is set.
-    private var isConnecting = false
+    /// The connect attempt waiting on its ticket, before `task` is set:
+    /// `connect()`'s or a reconnect's. Only this attempt may open a socket,
+    /// schedule a reconnect or clear it; `disconnect()` drops it, so an
+    /// attempt it superseded does nothing when its ticket lands.
+    private var currentAttempt: Int?
+    private var lastAttempt = 0
+    /// The task `connect()` started for `currentAttempt`, so `disconnect()`
+    /// can cancel its ticket request. A reconnect's runs in `reconnectTask`.
+    private var connectTask: Task<Void, Never>?
     private(set) var reconnectDelay: TimeInterval = 1.0
     /// Whether this run of failures (since the socket last opened) has
     /// already sent Sentry an event. The rest of the run leaves breadcrumbs.
@@ -88,20 +95,26 @@ final class WebSocketService {
 
     func connect() {
         // A reconnect that's already fetching its ticket will open the socket.
-        guard task == nil, !isConnecting else { return }
+        guard task == nil, currentAttempt == nil else { return }
         // Connecting now supersedes a reconnect that's waiting out its delay,
         // which would otherwise open a second socket when it fires.
         reconnectTask?.cancel()
         reconnectTask = nil
 
-        Task {
-            await doConnect()
+        // Set before the task runs, so a second `connect()` in the same turn
+        // sees it and doesn't start another.
+        let attempt = beginAttempt()
+        connectTask = Task {
+            await doConnect(attempt: attempt)
         }
     }
 
     func disconnect() {
         reconnectTask?.cancel()
         reconnectTask = nil
+        connectTask?.cancel()
+        connectTask = nil
+        currentAttempt = nil
         task?.cancel(with: .goingAway, reason: nil)
         task = nil
         isConnected = false
@@ -119,11 +132,29 @@ final class WebSocketService {
 
     // MARK: - Private
 
-    private func doConnect() async {
-        isConnecting = true
-        defer { isConnecting = false }
+    private func beginAttempt() -> Int {
+        lastAttempt += 1
+        currentAttempt = lastAttempt
+        return lastAttempt
+    }
+
+    /// Ends `attempt` and returns true if it's still the one to act on:
+    /// `disconnect()` hasn't dropped it and nothing replaced it while it
+    /// waited on its ticket. Checked after the ticket `await` on both paths,
+    /// rather than relying on a cancelled request throwing in time.
+    private func finishAttempt(_ attempt: Int) -> Bool {
+        guard currentAttempt == attempt, !Task.isCancelled else { return false }
+        currentAttempt = nil
+        connectTask = nil
+        return true
+    }
+
+    private func doConnect(attempt: Int) async {
         do {
             let ticket = try await apiService.createWsTicket()
+            // A superseded attempt leaves no socket and reports nothing:
+            // the app asked for the disconnect.
+            guard finishAttempt(attempt) else { return }
             guard let url = Self.socketURL(apiBaseURL: Config.apiBaseURL, ticket: ticket) else { return }
 
             let wsTask = makeSocket(url)
@@ -143,6 +174,7 @@ final class WebSocketService {
 
             receiveLoop()
         } catch {
+            guard finishAttempt(attempt) else { return }
             report(error, event: "connect")
             print("[WebSocket] Connect error: \(error)")
             scheduleReconnect()
@@ -322,7 +354,7 @@ final class WebSocketService {
             guard !Task.isCancelled else { return }
 
             reconnectDelay = min(reconnectDelay * 2, Self.maxReconnectDelay)
-            await doConnect()
+            await doConnect(attempt: beginAttempt())
         }
     }
 }
