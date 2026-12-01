@@ -116,6 +116,9 @@ struct QuickAddView: View {
             }
         }
         .frame(width: Self.width)
+        // At its ideal height: the panel is sized from the content's
+        // minimum, and the rows' padding would give way to it.
+        .fixedSize(horizontal: false, vertical: true)
         .background(Theme.Colors.canvas)
         .environment(\.isWideLayout, true)
         // Its list is driven by keys, so the selected row has the bar.

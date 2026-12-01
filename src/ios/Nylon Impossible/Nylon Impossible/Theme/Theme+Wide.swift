@@ -14,6 +14,9 @@ extension Theme {
     enum Wide {
         /// The rows' gutter.
         static let gutter = Theme.Space.s6
+        /// The popover panel's corner radius (continuous), the one the
+        /// titled panel it replaced had.
+        static let panelRadius: CGFloat = 16
     }
 }
 

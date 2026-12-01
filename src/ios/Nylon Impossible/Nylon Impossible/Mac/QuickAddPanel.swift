@@ -15,29 +15,33 @@ import SwiftUI
 
 /// A panel that can take the keyboard without activating the app.
 final class QuickAddPanel: NSPanel {
-    /// A floating, borderless-looking panel sized to `content`.
+    /// A floating, borderless panel sized to `content`, with rounded corners
+    /// and the system shadow.
     static func make(content hosting: NSHostingView<some View>) -> QuickAddPanel {
         hosting.sizingOptions = [.preferredContentSize]
-        // The titlebar is hidden, but SwiftUI would still keep its height
-        // clear, under the 16pt the content already has at the top.
-        hosting.safeAreaRegions = []
+        // Borderless, not a titled panel with its titlebar hidden: a titled
+        // panel came out a titlebar (32pt) taller than its content, and the
+        // window's background showed as a band above and below it. So the
+        // corners are drawn here.
+        hosting.wantsLayer = true
+        hosting.layer?.cornerRadius = Theme.Wide.panelRadius
+        hosting.layer?.cornerCurve = .continuous
+        hosting.layer?.masksToBounds = true
         let panel = QuickAddPanel(
             contentRect: NSRect(x: 0, y: 0, width: QuickAddView.width, height: 320),
-            styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView],
+            styleMask: [.nonactivatingPanel, .borderless],
             backing: .buffered,
             defer: true
         )
-        panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
         panel.isMovableByWindowBackground = true
         panel.isFloatingPanel = true
         panel.level = .floating
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-        panel.standardWindowButton(.closeButton)?.isHidden = true
-        panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
-        panel.standardWindowButton(.zoomButton)?.isHidden = true
         panel.contentView = hosting
         return panel
     }
