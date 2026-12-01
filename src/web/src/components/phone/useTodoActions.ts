@@ -86,9 +86,17 @@ function asSaved(set: ReadonlySet<string>): ReadonlySet<string> {
     : set;
 }
 
-/** A timer's key with any temp todo id that's since been saved made real. */
-function savedKey(key: string) {
-  return key.replace(/temp-[^:]+/g, savedTodoId);
+/**
+ * A timer's key with any temp todo id that's since been saved made real.
+ *
+ * Timer keys are `:`-joined segments, `<action>:<id>` with an optional
+ * `:<phase>` (`done:<id>`, `done:<id>:collapse`, `delete:<id>`,
+ * `delete-list:<id>`). Ids never contain `:` (temp ids are `temp-<uuid>`),
+ * so each segment is swapped whole and only when it's a saved temp id.
+ * A new key must keep that shape, or `cancel` can't match it across the save.
+ */
+export function savedKey(key: string) {
+  return key.split(":").map(savedTodoId).join(":");
 }
 
 /**
@@ -155,6 +163,7 @@ export function useTodoActions({
   const remove = deleteTodo.mutate;
   const removeList = deleteList.mutate;
 
+  // `key` follows the shape described at `savedKey`.
   const schedule = useCallback(
     (key: string, delay: number, commit: () => void) => {
       const timer = setTimeout(() => {

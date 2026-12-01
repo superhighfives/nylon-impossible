@@ -32,6 +32,7 @@ import { UNDO_HISTORY_LIMIT } from "../undoHistory";
 import {
   DONE_COLLAPSE_MS,
   DONE_HOLD_MS,
+  savedKey,
   UNDO_TOAST_MS,
   useTodoActions,
 } from "../useTodoActions";
@@ -374,6 +375,21 @@ describe("useTodoActions", () => {
       act(() => vi.advanceTimersByTime(DONE_HOLD_MS + DONE_COLLAPSE_MS));
       expect(update).not.toHaveBeenCalled();
       expect(result.current.checked.size).toBe(0);
+    });
+
+    it("timer keys swap a saved temp id whole, and leave anything else alone", () => {
+      const { temp, real } = savingTodo();
+      todoCreateSaved(temp.id, real.id);
+      expect(savedKey(`done:${temp.id}`)).toBe(`done:${real.id}`);
+      expect(savedKey(`done:${temp.id}:collapse`)).toBe(
+        `done:${real.id}:collapse`,
+      );
+      expect(savedKey(`delete:${temp.id}`)).toBe(`delete:${real.id}`);
+      // Not a saved todo: a list's temp id, or one whose create is pending.
+      expect(savedKey("delete-list:temp-list-1")).toBe(
+        "delete-list:temp-list-1",
+      );
+      expect(savedKey("done:temp-unsaved")).toBe("done:temp-unsaved");
     });
 
     it("collapses and leaves on time, and the Done toast's Undo puts it back", () => {
