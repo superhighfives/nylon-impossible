@@ -169,6 +169,12 @@ the source of truth:
   next run, ahead of Ready items: a clear report is built straight away, with
   a light spec in a comment; an unclear one becomes a spec in Define, argued
   like any other. `feedback-flow` skill.
+- **An issue a local session opens gets `feedback` and `auto-fix`,** beside
+  its `kind:*` and `platform:*` labels. A local session acts as the owner, so
+  the foreman reads both as the owner's and triages the issue on its next
+  run. Without them the issue matches none of the foreman's routes and waits
+  until someone notices (#884, 2026-12-01). An idea that isn't ready to
+  build goes to Ideas as a draft instead.
 - `needs-decision` on an issue or PR means it's waiting on the owner. Leave a
   comment that says exactly what the decision is.
 - `waiting-on-owner` sits beside it: the foreman puts it on every issue
