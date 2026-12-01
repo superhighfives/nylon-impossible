@@ -135,8 +135,8 @@ export function useTodoActions({
 
   const update = updateTodo.mutate;
   const updateAsync = updateTodo.mutateAsync;
-  const remove = deleteTodo.mutate;
-  const removeList = deleteList.mutate;
+  const removeAsync = deleteTodo.mutateAsync;
+  const removeListAsync = deleteList.mutateAsync;
 
   const schedule = useCallback(
     (key: string, delay: number, commit: () => void) => {
@@ -385,9 +385,12 @@ export function useTodoActions({
         setHidden((s) => withId(s, todo.id, true));
         schedule(key, UNDO_TOAST_MS, () => {
           history.drop(entry);
-          remove(todo.id, {
-            onSettled: () => setHidden((s) => withId(s, todo.id, false)),
-          });
+          // Un-hide when this delete's own promise settles. A per-call
+          // onSettled is dropped once a later delete reuses the observer (or
+          // the component unmounts), which left a failed delete's row hidden
+          // (#894). The hook's onError still restores it and shows the toast.
+          const unhide = () => setHidden((s) => withId(s, todo.id, false));
+          removeAsync(todo.id).then(unhide, unhide);
         });
       };
       const entry: UndoEntry = {
@@ -405,7 +408,7 @@ export function useTodoActions({
       hide();
       record(entry);
     },
-    [cancel, history, ifTodo, record, remove, schedule],
+    [cancel, history, ifTodo, record, removeAsync, schedule],
   );
 
   /** Delete one of your lists, and every todo in it, with Undo. */
@@ -419,9 +422,10 @@ export function useTodoActions({
         setHiddenLists((s) => withId(s, list.id, true));
         schedule(key, UNDO_TOAST_MS, () => {
           history.drop(entry);
-          removeList(list.id, {
-            onSettled: () => setHiddenLists((s) => withId(s, list.id, false)),
-          });
+          // As in `destroy`: the promise settles even when a per-call
+          // onSettled would be dropped.
+          const unhide = () => setHiddenLists((s) => withId(s, list.id, false));
+          removeListAsync(list.id).then(unhide, unhide);
         });
       };
       const entry: UndoEntry = {
@@ -448,7 +452,7 @@ export function useTodoActions({
       hide();
       record(entry);
     },
-    [cancel, history, record, removeList, schedule],
+    [cancel, history, record, removeListAsync, schedule],
   );
 
   /** Done history: put a todo back in the list it was finished from. */

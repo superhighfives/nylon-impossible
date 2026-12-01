@@ -11,10 +11,14 @@ vi.mock("@/hooks/useTodos", () => ({
     mutate: update,
     mutateAsync: async (vars: unknown) => update(vars),
   }),
-  useDeleteTodo: () => ({ mutate: remove }),
+  useDeleteTodo: () => ({
+    mutateAsync: async (id: string) => remove(id),
+  }),
 }));
 vi.mock("@/hooks/useLists", () => ({
-  useDeleteList: () => ({ mutate: removeList }),
+  useDeleteList: () => ({
+    mutateAsync: async (id: string) => removeList(id),
+  }),
 }));
 vi.mock("@/lib/toast", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/toast")>()),
@@ -177,7 +181,7 @@ describe("useTodoActions", () => {
 
     act(() => result.current.destroy(todo));
     act(() => vi.advanceTimersByTime(UNDO_TOAST_MS));
-    expect(remove).toHaveBeenCalledWith(todo.id, expect.anything());
+    expect(remove).toHaveBeenCalledWith(todo.id);
   });
 
   it("deleting a list hides it, names it and its todos, and Undo brings it back", () => {
@@ -202,7 +206,7 @@ describe("useTodoActions", () => {
 
     act(() => result.current.destroyList(list));
     act(() => vi.advanceTimersByTime(UNDO_TOAST_MS));
-    expect(removeList).toHaveBeenCalledWith("list-studio", expect.anything());
+    expect(removeList).toHaveBeenCalledWith("list-studio");
   });
 
   it("Undo after a flushed delete says it's already deleted", () => {
@@ -228,7 +232,7 @@ describe("useTodoActions", () => {
     act(() => result.current.move(other, "list-week"));
     expect(toast.dismiss).toHaveBeenCalled();
     act(() => vi.advanceTimersByTime(UNDO_TOAST_MS));
-    expect(remove).toHaveBeenCalledWith(todo.id, expect.anything());
+    expect(remove).toHaveBeenCalledWith(todo.id);
   });
 
   it("move goes to the top of the new list with an Undo back", () => {
@@ -495,7 +499,7 @@ describe("useTodoActions", () => {
       finish(todos[0]);
       act(() => result.current.destroy(todos[1]));
       act(() => vi.advanceTimersByTime(UNDO_TOAST_MS));
-      expect(remove).toHaveBeenCalledWith("b", expect.anything());
+      expect(remove).toHaveBeenCalledWith("b");
 
       // `z` skips the sent delete to the Done before it.
       act(() => {
@@ -515,7 +519,7 @@ describe("useTodoActions", () => {
       finish(todos[1]);
       act(() => result.current.move(todos[2], "list-week"));
       act(() => vi.advanceTimersByTime(UNDO_TOAST_MS));
-      expect(remove).toHaveBeenCalledWith("a", expect.anything());
+      expect(remove).toHaveBeenCalledWith("a");
     });
 
     it("undoing an unsent delete un-hides it; redoing hides it and sends it 5s later", () => {
@@ -542,7 +546,7 @@ describe("useTodoActions", () => {
       act(() => vi.advanceTimersByTime(UNDO_TOAST_MS - 1));
       expect(remove).not.toHaveBeenCalled();
       act(() => vi.advanceTimersByTime(1));
-      expect(remove).toHaveBeenCalledWith("a", expect.anything());
+      expect(remove).toHaveBeenCalledWith("a");
 
       // Sent: out of the history.
       let did = true;
@@ -571,10 +575,7 @@ describe("useTodoActions", () => {
       });
       expect(result.current.hiddenLists.has("list-groceries")).toBe(true);
       act(() => vi.advanceTimersByTime(UNDO_TOAST_MS));
-      expect(removeList).toHaveBeenCalledWith(
-        "list-groceries",
-        expect.anything(),
-      );
+      expect(removeList).toHaveBeenCalledWith("list-groceries");
     });
 
     it("an entry whose todo has since been deleted says Already deleted and is dropped", () => {

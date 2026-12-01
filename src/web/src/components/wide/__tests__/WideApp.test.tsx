@@ -76,7 +76,10 @@ vi.mock("@/hooks/useLists", async (importOriginal) => {
           },
     useCreateList: () => ({ mutate: createList }),
     useUpdateList: () => ({ mutate: updateList }),
-    useDeleteList: () => ({ mutate: deleteList }),
+    useDeleteList: () => ({
+      mutate: deleteList,
+      mutateAsync: async (id: string) => deleteList(id),
+    }),
     useReorderLists: () => reorderLists,
   };
 });
@@ -117,7 +120,10 @@ vi.mock("@/hooks/useTodos", async (importOriginal) => {
       mutate: update,
       mutateAsync: async (vars: unknown) => update(vars),
     }),
-    useDeleteTodo: () => ({ mutate: remove }),
+    useDeleteTodo: () => ({
+      mutate: remove,
+      mutateAsync: async (id: string) => remove(id),
+    }),
     useSmartCreate: () =>
       // biome-ignore lint/correctness/useHookAtTopLevel: `liveCache` is fixed for a whole test
       liveCache ? actual.useSmartCreate() : { mutateAsync: smartCreate },
