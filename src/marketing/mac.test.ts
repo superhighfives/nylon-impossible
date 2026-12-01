@@ -54,6 +54,7 @@ writeFileSync(
   `#!/bin/sh
 echo "screencapture $*" >> "${calls}"
 if [ "$FAKE_SCREENCAPTURE" = fail ]; then echo "could not create image from window" >&2; exit 1; fi
+[ "$FAKE_SCREENCAPTURE" = nothing ] && exit 0
 eval "out=\\\${$#}"; echo png > "$out"
 `,
 );
@@ -154,15 +155,27 @@ test("the helper's path comes from foreman.sh, else the foreman's default", () =
 test("in the Mac VM, screencapture runs in the guest and the PNG comes back, helper or not", () => {
   mkdirSync(helper);
   mkdirSync("/tmp/nylon", { recursive: true });
+  writeFileSync("/tmp/nylon/shot.png", "last shot\n");
   process.env.NYLON_MAC_VM = "vm";
   captureMacWindow("42", dest, helper);
   assert.deepEqual(called(), [
-    "tart exec vm screencapture -x -o -l 42 /tmp/nylon/shot.png",
+    'tart exec vm sh -c rm -f "$2" && screencapture -x -o -l "$1" "$2" sh 42 /tmp/nylon/shot.png',
     "screencapture -x -o -l 42 /tmp/nylon/shot.png",
     "tart exec vm cat /tmp/nylon/shot.png",
   ]);
   assert.equal(readFileSync(dest, "utf8"), "png\n");
   rmSync("/tmp/nylon/shot.png", { force: true });
+});
+
+test("in the Mac VM, a capture that writes nothing fails, and never passes the last shot off as this one", () => {
+  mkdirSync("/tmp/nylon", { recursive: true });
+  writeFileSync("/tmp/nylon/shot.png", "last shot\n");
+  process.env.NYLON_MAC_VM = "vm";
+  process.env.FAKE_SCREENCAPTURE = "nothing";
+  assert.throws(() => captureMacWindow("42", dest, helper), {
+    message: /^screencapture in the Mac VM failed: /,
+  });
+  assert.equal(existsSync(dest), false);
 });
 
 test("a Mac VM at 1× stops the Mac shots before anything is built or copied, and says why", () => {

@@ -274,9 +274,20 @@ export function captureMacWindow(
     const shot = `${VM_DIR}/shot.png`;
     rmSync(out, { force: true });
     try {
+      // The last shot's PNG goes first, so a capture that writes nothing
+      // can't pass it off as this window.
       execFileSync(
         vm.tart,
-        ["exec", vm.name, "screencapture", "-x", "-o", "-l", windowId, shot],
+        [
+          "exec",
+          vm.name,
+          "sh",
+          "-c",
+          'rm -f "$2" && screencapture -x -o -l "$1" "$2"',
+          "sh",
+          windowId,
+          shot,
+        ],
         { stdio: "pipe", timeout: 60_000 },
       );
       writeFileSync(
