@@ -29,6 +29,7 @@ import {
 } from "@/components/wide/useListDrag";
 import { useHints } from "@/hooks/useHints";
 import { useCreateList, useReorderLists } from "@/hooks/useLists";
+import { savedTodoId } from "@/lib/pending-todos";
 import type { SerializedList, TodoWithUrls } from "@/types/database";
 import { FeedbackDialog, useCanSendFeedback } from "../FeedbackDialog";
 import { AccountSheet } from "./AccountSheet";
@@ -448,10 +449,15 @@ export function PhoneApp({
 
   // --- Derived overlays -----------------------------------------------------
 
+  // Opened on a todo that's still saving, they follow it to its real id
+  // when its create returns, rather than closing.
   const detailTodo = detailId
-    ? (todos.find((t) => t.id === detailId && !t.completed) ?? null)
+    ? (todos.find((t) => t.id === savedTodoId(detailId) && !t.completed) ??
+      null)
     : null;
-  const menuTodo = menuId ? (todos.find((t) => t.id === menuId) ?? null) : null;
+  const menuTodo = menuId
+    ? (todos.find((t) => t.id === savedTodoId(menuId)) ?? null)
+    : null;
 
   // Close the detail if its todo goes away (deleted elsewhere, or done).
   useEffect(() => {

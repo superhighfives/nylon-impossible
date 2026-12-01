@@ -7,9 +7,10 @@ import {
   placementForDueDate,
 } from "@nylon-impossible/shared/recurrence";
 import { generateKeyBetween } from "fractional-indexing";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDeleteList } from "@/hooks/useLists";
 import { useDeleteTodo, useUpdateTodo } from "@/hooks/useTodos";
+import { savedTodoId } from "@/lib/pending-todos";
 import { toast } from "@/lib/toast";
 import type {
   SerializedList,
@@ -67,11 +68,27 @@ export function showUndoToast(text: string, undo: () => void) {
   return showActionToast(text, "Undo", undo);
 }
 
+/**
+ * `set` with `id` in or out. A todo still saving is the same todo under its
+ * temp id and its real one, so either takes out the other.
+ */
 function withId(set: ReadonlySet<string>, id: string, on: boolean) {
-  const next = new Set(set);
-  if (on) next.add(id);
-  else next.delete(id);
+  const saved = savedTodoId(id);
+  const next = new Set([...set].filter((s) => savedTodoId(s) !== saved));
+  if (on) next.add(saved);
   return next;
+}
+
+/** `set` with each temp id that's since been saved turned into the real one. */
+function asSaved(set: ReadonlySet<string>): ReadonlySet<string> {
+  return [...set].some((id) => savedTodoId(id) !== id)
+    ? new Set([...set].map(savedTodoId))
+    : set;
+}
+
+/** A timer's key with any temp todo id that's since been saved made real. */
+function savedKey(key: string) {
+  return key.replace(/temp-[^:]+/g, savedTodoId);
 }
 
 /**
@@ -150,10 +167,15 @@ export function useTodoActions({
   );
 
   const cancel = useCallback((key: string) => {
-    const entry = pending.current.get(key);
-    if (!entry) return false;
+    // Scheduled under a temp id, cancelled under the real one once the
+    // create has returned (or the other way round).
+    const found = pending.current.has(key)
+      ? key
+      : [...pending.current.keys()].find((k) => savedKey(k) === savedKey(key));
+    const entry = found && pending.current.get(found);
+    if (!found || !entry) return false;
     clearTimeout(entry.timer);
-    pending.current.delete(key);
+    pending.current.delete(found);
     return true;
   }, []);
 
@@ -179,7 +201,9 @@ export function useTodoActions({
 
   /** Run `change` on a todo that still exists; false if it's been deleted. */
   const ifTodo = useCallback((id: string, change: () => void) => {
-    if (!todosRef.current.some((t) => t.id === id)) return false;
+    // Recorded under a temp id, the todo may have its real one by now.
+    const saved = savedTodoId(id);
+    if (!todosRef.current.some((t) => t.id === saved)) return false;
     change();
     return true;
   }, []);
@@ -514,10 +538,21 @@ export function useTodoActions({
     [update],
   );
 
+  // A row checked (or hidden) while it saved keeps its state once the
+  // create swaps in its real id. Recomputed when the todos change, which is
+  // when that swap lands.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: allTodos is when savedTodoId's answer changes
+  const shown = useMemo(
+    () => ({
+      checked: asSaved(checked),
+      collapsing: asSaved(collapsing),
+      hidden: asSaved(hidden),
+    }),
+    [checked, collapsing, hidden, allTodos],
+  );
+
   return {
-    checked,
-    collapsing,
-    hidden,
+    ...shown,
     hiddenLists,
     complete,
     move,

@@ -17,6 +17,14 @@ import {
   resolveListId,
   savedListId,
 } from "@/lib/pending-lists";
+import {
+  resolveTodoId,
+  savedTodoId,
+  TodoNotSavedError,
+  todoCreateFailed,
+  todoCreateSaved,
+  todoCreateStarted,
+} from "@/lib/pending-todos";
 import { Sentry } from "@/lib/sentry";
 import { apiErrorFrom, messageFromError, toast } from "@/lib/toast";
 import {
@@ -35,6 +43,66 @@ import type {
 } from "@/types/database";
 
 const TODOS_QUERY_KEY = ["todos"];
+
+/**
+ * Aimed at a list or todo whose create failed: that create has already
+ * toasted, and its rollback has taken the row away.
+ */
+function createFailedFirst(err: unknown): boolean {
+  return err instanceof ListNotSavedError || err instanceof TodoNotSavedError;
+}
+
+/**
+ * The stand-in, with what's been done to it since it went in (checked,
+ * edited, moved, a link added) laid over the saved todo, so the swap doesn't
+ * undo a change that's still waiting on this create to send.
+ */
+function keepEdits(
+  saved: TodoWithUrls,
+  original: TodoWithUrls,
+  current: TodoWithUrls,
+): TodoWithUrls {
+  const merged: Record<string, unknown> = { ...saved };
+  for (const key of Object.keys(current) as (keyof TodoWithUrls)[]) {
+    if (key === "id" || key === "urls") continue;
+    if (current[key] !== original[key]) merged[key] = current[key];
+  }
+  const added = current.urls
+    .filter((url) => !original.urls.some((o) => o.id === url.id))
+    .map((url) => ({ ...url, todoId: saved.id }));
+  return {
+    ...(merged as unknown as TodoWithUrls),
+    urls: [...saved.urls, ...added],
+  };
+}
+
+/**
+ * Swap a create's stand-in for what was saved, straight away, so the new
+ * row has its real id before the refetch lands. Subtasks added under it
+ * while it saved follow it to its real id.
+ */
+function swapInSaved(
+  todos: TodoWithUrls[] | undefined,
+  original: TodoWithUrls,
+  saved: TodoWithUrls[],
+): TodoWithUrls[] | undefined {
+  const current = todos?.find((todo) => todo.id === original.id);
+  if (!todos || !current) return todos;
+  const [first, ...rest] = saved;
+  const replacement = first
+    ? [keepEdits(first, original, current), ...rest]
+    : [];
+  const savedIds = new Set(saved.map((todo) => todo.id));
+  return todos
+    .filter((todo) => !savedIds.has(todo.id))
+    .flatMap((todo) => {
+      if (todo.id === original.id) return replacement;
+      if (first && todo.parentId === original.id) {
+        return [{ ...todo, parentId: first.id }];
+      }
+      return [todo];
+    });
+}
 
 /** Your todos: what `useTodos` reads, and what the board's loader prefetches. */
 export const todosQuery = queryOptions<TodoWithUrls[]>({
@@ -74,7 +142,14 @@ export function useCreateTodo() {
   return useMutation({
     mutationFn: async (input: CreateTodoInput) =>
       createTodo({
-        data: { ...input, listId: await resolveListId(input.listId) },
+        data: {
+          ...input,
+          listId: await resolveListId(input.listId),
+          // A subtask of a todo that's still saving waits for its real id.
+          ...(input.parentId && {
+            parentId: await resolveTodoId(input.parentId),
+          }),
+        },
       }),
     onMutate: async (input) => {
       await queryClient.cancelQueries({ queryKey: TODOS_QUERY_KEY });
@@ -84,7 +159,7 @@ export function useCreateTodo() {
       const optimisticTodo: TodoWithUrls = {
         id: `temp-${crypto.randomUUID()}`,
         userId: userId ?? "",
-        parentId: input.parentId ?? null,
+        parentId: input.parentId ? savedTodoId(input.parentId) : null,
         // Caller-supplied (each list column's "+ New Todo" passes its own
         // listId; the `n` shortcut passes the Today list). Falls back to ""
         // only if omitted — resolved for real once the server responds.
@@ -106,24 +181,37 @@ export function useCreateTodo() {
         urls: [],
       };
 
+      // A change aimed at the new todo before it's saved waits on this.
+      todoCreateStarted(optimisticTodo.id);
       queryClient.setQueryData<TodoWithUrls[]>(TODOS_QUERY_KEY, [
         optimisticTodo,
         ...(previousTodos ?? []),
       ]);
 
-      return { previousTodos, optimisticId: optimisticTodo.id };
+      return {
+        previousTodos,
+        optimisticId: optimisticTodo.id,
+        optimisticTodo,
+      };
     },
     onError: (_err, _variables, context) => {
-      // Aimed at a list whose create failed: that create has already said so.
-      if (!(_err instanceof ListNotSavedError)) {
+      // Aimed at a list or parent whose create failed: that create has
+      // already said so.
+      if (!createFailedFirst(_err)) {
         Sentry.captureException(_err, { tags: { mutation: "createTodo" } });
         toast.error(messageFromError(_err, "Couldn’t add the todo"));
       }
       if (!context) {
         return;
       }
+      todoCreateFailed(context.optimisticId);
 
-      if (context.previousTodos !== undefined) {
+      // The parent's own rollback has run; restoring this snapshot would
+      // bring the parent back, so only take this row out.
+      if (
+        context.previousTodos !== undefined &&
+        !(_err instanceof TodoNotSavedError)
+      ) {
         // Restore the previous cache state when it existed
         queryClient.setQueryData(TODOS_QUERY_KEY, context.previousTodos);
         return;
@@ -139,7 +227,14 @@ export function useCreateTodo() {
         );
       }
     },
-    onSuccess: () => {
+    onSuccess: (created, _input, context) => {
+      if (context) {
+        queryClient.setQueryData<TodoWithUrls[] | undefined>(
+          TODOS_QUERY_KEY,
+          (current) => swapInSaved(current, context.optimisticTodo, [created]),
+        );
+        todoCreateSaved(context.optimisticId, created.id);
+      }
       // Only notify other clients when the create actually succeeded
       notifyChanged();
     },
@@ -161,16 +256,19 @@ export function useUpdateTodo() {
     mutationFn: async ({ id, input }: { id: string; input: UpdateTodoInput }) =>
       updateTodo({
         data: {
-          id,
+          // A todo that's still saving: wait for its real id.
+          id: await resolveTodoId(id),
           input:
             input.listId === undefined
               ? input
               : { ...input, listId: await resolveListId(input.listId) },
         },
       }),
-    onMutate: async ({ id, input }) => {
+    onMutate: async ({ id: given, input }) => {
       // Cancel outgoing refetches
       await queryClient.cancelQueries({ queryKey: TODOS_QUERY_KEY });
+      // The row may have swapped its temp id for the real one already.
+      const id = savedTodoId(given);
 
       // Snapshot previous value
       const previousTodos =
@@ -249,13 +347,15 @@ export function useUpdateTodo() {
       return { previousTodos };
     },
     onError: (_err, _variables, context) => {
-      // A move to a list whose create failed: that create has already said so.
-      if (!(_err instanceof ListNotSavedError)) {
+      // A move to a list, or a change to a todo, whose create failed: that
+      // create has already said so.
+      if (!createFailedFirst(_err)) {
         Sentry.captureException(_err, { tags: { mutation: "updateTodo" } });
         toast.error(messageFromError(_err, "Couldn’t save that change"));
       }
-      // Rollback on error
-      if (context?.previousTodos) {
+      // Rollback on error. A todo whose create failed has already gone with
+      // that create's rollback; this snapshot would bring it back.
+      if (context?.previousTodos && !(_err instanceof TodoNotSavedError)) {
         queryClient.setQueryData(TODOS_QUERY_KEY, context.previousTodos);
       }
     },
@@ -320,8 +420,10 @@ export function useDeleteTodo() {
 
   return useMutation({
     mutationKey: DELETE_TODO_MUTATION_KEY,
-    mutationFn: (id: string) => deleteTodo({ data: id }),
-    onMutate: async (id) => {
+    mutationFn: async (id: string) =>
+      deleteTodo({ data: await resolveTodoId(id) }),
+    onMutate: async (given) => {
+      const id = savedTodoId(given);
       // Cancel outgoing refetches
       await queryClient.cancelQueries({ queryKey: TODOS_QUERY_KEY });
 
@@ -340,6 +442,8 @@ export function useDeleteTodo() {
       return { previousTodos };
     },
     onError: (_err, _variables, context) => {
+      // A todo whose create failed: it's gone, and that create has toasted.
+      if (_err instanceof TodoNotSavedError) return;
       Sentry.captureException(_err, { tags: { mutation: "deleteTodo" } });
       toast.error(messageFromError(_err, "Couldn’t delete the todo"));
       // Rollback on error
@@ -488,17 +592,24 @@ export function useSmartCreate() {
         })),
       };
 
+      // A change aimed at the new todo before it's saved waits on this.
+      todoCreateStarted(id);
       queryClient.setQueryData<TodoWithUrls[]>(TODOS_QUERY_KEY, [
         optimisticTodo,
         ...(previousTodos ?? []),
       ]);
 
-      return { previousTodos, optimisticId: optimisticTodo.id };
+      return {
+        previousTodos,
+        optimisticId: optimisticTodo.id,
+        optimisticTodo,
+      };
     },
     onError: (err, _text, context) => {
       if (!(err instanceof ListNotSavedError)) {
         Sentry.captureException(err, { tags: { mutation: "smartCreate" } });
       }
+      if (context) todoCreateFailed(context.optimisticId);
       // Toasting is handled by the caller (TodoInput) which restores the input
       // text; here we just roll the cache back to before the optimistic insert.
       if (context?.previousTodos !== undefined) {
@@ -515,20 +626,18 @@ export function useSmartCreate() {
       }
     },
     onSuccess: (data, _input, context) => {
-      // Swap the stand-in for the saved todo straight away, so the new row
+      // Swap the stand-in for the saved todos straight away, so the new row
       // has its real id (to open it, or edit it) before the refetch lands.
-      const saved = new Set(data.todos.map((todo) => todo.id));
-      queryClient.setQueryData<TodoWithUrls[] | undefined>(
-        TODOS_QUERY_KEY,
-        (current) =>
-          current?.some((todo) => todo.id === context?.optimisticId)
-            ? current
-                .filter((todo) => !saved.has(todo.id))
-                .flatMap((todo) =>
-                  todo.id === context?.optimisticId ? data.todos : [todo],
-                )
-            : current,
-      );
+      // The stand-in is the first line, so it becomes the first saved todo.
+      if (context) {
+        queryClient.setQueryData<TodoWithUrls[] | undefined>(
+          TODOS_QUERY_KEY,
+          (current) => swapInSaved(current, context.optimisticTodo, data.todos),
+        );
+        const [first] = data.todos;
+        if (first) todoCreateSaved(context.optimisticId, first.id);
+        else todoCreateFailed(context.optimisticId);
+      }
       notifyChanged();
     },
     onSettled: () => {
@@ -553,7 +662,8 @@ export function useProcessTodo() {
   const { getToken } = useAuth();
 
   return useMutation({
-    mutationFn: async (todoId: string) => {
+    mutationFn: async (given: string) => {
+      const todoId = await resolveTodoId(given);
       const token = await getToken();
       const response = await fetch(`${API_URL}/todos/${todoId}/process`, {
         method: "POST",
@@ -576,6 +686,7 @@ export function useProcessTodo() {
       }
     },
     onError: (err) => {
+      if (err instanceof TodoNotSavedError) return;
       Sentry.captureException(err, { tags: { mutation: "processTodo" } });
       toast.error(messageFromError(err, "Couldn’t process the todo"));
     },
@@ -637,8 +748,10 @@ export function useAddTodoUrl() {
       todoId: string;
       url: string;
     }): Promise<SerializedTodoUrl> => {
+      // A todo that's still saving: wait for its real id.
+      const id = await resolveTodoId(todoId);
       const token = await getToken();
-      const response = await fetch(`${API_URL}/todos/${todoId}/urls`, {
+      const response = await fetch(`${API_URL}/todos/${id}/urls`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -649,7 +762,8 @@ export function useAddTodoUrl() {
       if (!response.ok) throw await apiErrorFrom(response);
       return response.json();
     },
-    onMutate: async ({ todoId, url }) => {
+    onMutate: async ({ todoId: given, url }) => {
+      const todoId = savedTodoId(given);
       await queryClient.cancelQueries({ queryKey: TODOS_QUERY_KEY });
       const previousTodos =
         queryClient.getQueryData<TodoWithUrls[]>(TODOS_QUERY_KEY);
@@ -686,6 +800,8 @@ export function useAddTodoUrl() {
       return { previousTodos };
     },
     onError: (err, _input, context) => {
+      // A todo whose create failed: it's gone, and that create has toasted.
+      if (err instanceof TodoNotSavedError) return;
       Sentry.captureException(err, { tags: { mutation: "addTodoUrl" } });
       toast.error(messageFromError(err, "Couldn’t add the link"));
       if (context?.previousTodos) {

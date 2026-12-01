@@ -43,6 +43,7 @@ import {
   useUpdateList,
 } from "@/hooks/useLists";
 import { stepMoves } from "@/lib/listOrder";
+import { savedTodoId } from "@/lib/pending-todos";
 import { messageFromError, toast } from "@/lib/toast";
 import type { SerializedList, TodoWithUrls } from "@/types/database";
 import { FeedbackDialog, useCanSendFeedback } from "../FeedbackDialog";
@@ -260,14 +261,18 @@ export function WideApp({
   const boardLists = [...timeLists, ...collections];
   /** The lists with a column: all but the ones you've hidden. */
   const shownLists = shownColumns(boardLists);
+  // An id held from before a todo's create returned (the open sheet, the
+  // selection) finds the saved todo under its real id.
   const todoById = useCallback(
     (id: string | null | undefined) =>
-      id ? todos.find((t) => t.id === id && !t.completed) : undefined,
+      id
+        ? todos.find((t) => t.id === savedTodoId(id) && !t.completed)
+        : undefined,
     [todos],
   );
   const doneById = useCallback(
     (id: string | null | undefined) =>
-      id ? doneTodos.find((t) => t.id === id) : undefined,
+      id ? doneTodos.find((t) => t.id === savedTodoId(id)) : undefined,
     [doneTodos],
   );
   const detailTodo = detailId ? (todoById(detailId) ?? null) : null;

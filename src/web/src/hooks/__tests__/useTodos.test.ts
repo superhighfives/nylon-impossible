@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { createElement } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { displayTitle, rowMeta } from "@/components/phone/model";
 import { toast } from "@/lib/toast";
 import type { TodoWithUrls } from "@/types/database";
@@ -637,5 +637,333 @@ describe("failure toasts", () => {
       "Too many requests. Try again in a minute.",
     ]);
     vi.unstubAllGlobals();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #893: a todo that's still saving
+// ---------------------------------------------------------------------------
+
+// A todo you've just added shows at once under a temp- id. A change aimed at
+// it before its create returns waits for the real id, and never sends the
+// temp- one (which the API answers with TodoNotFoundError).
+describe("a todo that's still saving", () => {
+  const REAL_ID = "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d";
+  const SUB_ID = "6b7c8d9e-0f1a-4b2c-8d3e-4f5a6b7c8d9e";
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (err: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  let smart: ReturnType<typeof deferred<Response>>;
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetTodos.mockReturnValue(new Promise(() => {}));
+    smart = deferred<Response>();
+    fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith("/todos/smart")) return smart.promise;
+      if (url.endsWith("/urls")) {
+        return Response.json({ id: "url-1", url: "https://example.com" });
+      }
+      return Response.json({ status: "queued", links: 1 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  function setup(todos: TodoWithUrls[] = []) {
+    const { queryClient, Wrapper } = createWrapper();
+    queryClient.setQueryData(["todos"], todos);
+    const { result } = renderHook(
+      () => ({
+        smartCreate: useSmartCreate(),
+        createTodo: useCreateTodo(),
+        updateTodo: useUpdateTodo(),
+        deleteTodo: useDeleteTodo(),
+        addUrl: useAddTodoUrl(),
+        process: useProcessTodo(),
+      }),
+      { wrapper: Wrapper },
+    );
+    const cached = () =>
+      queryClient.getQueryData<TodoWithUrls[]>(["todos"]) ?? [];
+    return { queryClient, result, cached };
+  }
+
+  /** Start a create that stays open, and return the stand-in's temp id. */
+  async function startCreate(
+    cached: () => TodoWithUrls[],
+    run: () => Promise<unknown>,
+    match: (todo: TodoWithUrls) => boolean = () => true,
+  ): Promise<string> {
+    let done: Promise<unknown> = Promise.resolve();
+    act(() => {
+      done = run();
+    });
+    done.catch(() => {});
+    let tempId = "";
+    await waitFor(() => {
+      tempId = cached().find(match)?.id ?? "";
+      expect(tempId).toMatch(/^temp-/);
+    });
+    return tempId;
+  }
+
+  /** Let the smart create return the saved todo. */
+  async function saveSmart(saved = makeTodo({ id: REAL_ID })) {
+    await act(async () => {
+      smart.resolve(Response.json({ todos: [saved] }));
+    });
+  }
+
+  function apiCalls(): string[] {
+    return fetchMock.mock.calls
+      .map(([url]) => String(url))
+      .filter((url) => !url.endsWith("/todos/smart"));
+  }
+
+  it("checking it waits for the create, then sends the real id", async () => {
+    mockUpdateTodo.mockResolvedValue(makeTodo({ id: REAL_ID }) as never);
+    const { result, cached } = setup();
+    const tempId = await startCreate(cached, () =>
+      result.current.smartCreate.mutateAsync({ text: "Buy milk" }),
+    );
+
+    let checked: Promise<unknown> = Promise.resolve();
+    act(() => {
+      checked = result.current.updateTodo.mutateAsync({
+        id: tempId,
+        input: { completed: true },
+      });
+    });
+    await waitFor(() => expect(cached()[0]?.completed).toBe(true));
+    expect(mockUpdateTodo).not.toHaveBeenCalled();
+
+    await saveSmart();
+    await act(() => checked);
+    expect(mockUpdateTodo).toHaveBeenCalledWith({
+      data: { id: REAL_ID, input: { completed: true } },
+    });
+    // The swap to the saved row kept the check rather than unticking it.
+    expect(cached()).toMatchObject([{ id: REAL_ID, completed: true }]);
+  });
+
+  it("an edit waits for the create, then sends the real id", async () => {
+    mockUpdateTodo.mockResolvedValue(makeTodo({ id: REAL_ID }) as never);
+    const { result, cached } = setup();
+    const tempId = await startCreate(cached, () =>
+      result.current.smartCreate.mutateAsync({ text: "Buy milk" }),
+    );
+    let edited: Promise<unknown> = Promise.resolve();
+    act(() => {
+      edited = result.current.updateTodo.mutateAsync({
+        id: tempId,
+        input: { title: "Buy oat milk" },
+      });
+    });
+    await waitFor(() => expect(cached()[0]?.title).toBe("Buy oat milk"));
+    expect(mockUpdateTodo).not.toHaveBeenCalled();
+
+    await saveSmart(makeTodo({ id: REAL_ID, title: "Buy milk" }));
+    await act(() => edited);
+    expect(mockUpdateTodo).toHaveBeenCalledWith({
+      data: { id: REAL_ID, input: { title: "Buy oat milk" } },
+    });
+    expect(cached()).toMatchObject([{ id: REAL_ID, title: "Buy oat milk" }]);
+  });
+
+  it("a subtask added under it waits for the parent's real id", async () => {
+    mockCreateTodo.mockResolvedValue(
+      makeTodo({ id: SUB_ID, parentId: REAL_ID, title: "Oat" }) as never,
+    );
+    const { result, cached } = setup();
+    const tempId = await startCreate(cached, () =>
+      result.current.smartCreate.mutateAsync({ text: "Buy milk" }),
+    );
+    let added: Promise<unknown> = Promise.resolve();
+    act(() => {
+      added = result.current.createTodo.mutateAsync({
+        title: "Oat",
+        parentId: tempId,
+      });
+    });
+    await waitFor(() =>
+      expect(cached().find((t) => t.title === "Oat")?.parentId).toBe(tempId),
+    );
+    expect(mockCreateTodo).not.toHaveBeenCalled();
+
+    await saveSmart();
+    await act(() => added);
+    expect(mockCreateTodo).toHaveBeenCalledWith({
+      data: { title: "Oat", parentId: REAL_ID },
+    });
+    // useCreateTodo swaps its saved row in, rather than leaving the temp
+    // row until the refetch.
+    expect(cached().map((t) => [t.id, t.parentId])).toEqual(
+      expect.arrayContaining([
+        [REAL_ID, null],
+        [SUB_ID, REAL_ID],
+      ]),
+    );
+  });
+
+  it("a subtask's row follows its parent to the real id while it saves", async () => {
+    // The subtask's own create stays open after the parent saves.
+    mockCreateTodo.mockReturnValue(new Promise(() => {}));
+    const { result, cached } = setup();
+    const tempId = await startCreate(cached, () =>
+      result.current.smartCreate.mutateAsync({ text: "Buy milk" }),
+    );
+    act(() => {
+      result.current.createTodo
+        .mutateAsync({ title: "Oat", parentId: tempId })
+        .catch(() => {});
+    });
+    await saveSmart();
+    await waitFor(() => expect(mockCreateTodo).toHaveBeenCalled());
+    expect(cached().find((t) => t.title === "Oat")?.parentId).toBe(REAL_ID);
+  });
+
+  it("toggling a subtask that's still saving waits for its real id", async () => {
+    const parent = makeTodo({ id: REAL_ID });
+    const subtask = deferred<TodoWithUrls>();
+    mockCreateTodo.mockReturnValue(subtask.promise as never);
+    mockUpdateTodo.mockResolvedValue(makeTodo({ id: SUB_ID }) as never);
+    const { result, cached } = setup([parent]);
+    const tempId = await startCreate(
+      cached,
+      () =>
+        result.current.createTodo.mutateAsync({
+          title: "Oat",
+          parentId: REAL_ID,
+        }),
+      (t) => t.parentId === REAL_ID,
+    );
+    let toggled: Promise<unknown> = Promise.resolve();
+    act(() => {
+      toggled = result.current.updateTodo.mutateAsync({
+        id: tempId,
+        input: { completed: true },
+      });
+    });
+    await waitFor(() =>
+      expect(cached().find((t) => t.id === tempId)?.completed).toBe(true),
+    );
+    expect(mockUpdateTodo).not.toHaveBeenCalled();
+
+    await act(async () => {
+      subtask.resolve(
+        makeTodo({ id: SUB_ID, parentId: REAL_ID, title: "Oat" }),
+      );
+      await toggled;
+    });
+    expect(mockUpdateTodo).toHaveBeenCalledWith({
+      data: { id: SUB_ID, input: { completed: true } },
+    });
+    expect(cached().find((t) => t.id === SUB_ID)?.completed).toBe(true);
+  });
+
+  it("adding a link waits for the create, then posts to the real id", async () => {
+    const { result, cached } = setup();
+    const tempId = await startCreate(cached, () =>
+      result.current.smartCreate.mutateAsync({ text: "Buy milk" }),
+    );
+    let linked: Promise<unknown> = Promise.resolve();
+    act(() => {
+      linked = result.current.addUrl.mutateAsync({
+        todoId: tempId,
+        url: "https://example.com",
+      });
+    });
+    await waitFor(() => expect(cached()[0]?.urls).toHaveLength(1));
+    expect(apiCalls()).toEqual([]);
+
+    await saveSmart();
+    await act(() => linked);
+    expect(apiCalls()).toEqual([
+      expect.stringMatching(`/todos/${REAL_ID}/urls$`),
+    ]);
+    // The pending card stays on the saved row.
+    expect(cached()[0]).toMatchObject({
+      id: REAL_ID,
+      urls: [{ todoId: REAL_ID }],
+    });
+  });
+
+  it("deleting and processing it wait for the real id too", async () => {
+    mockDeleteTodo.mockResolvedValue(undefined as never);
+    const { result, cached } = setup();
+    const tempId = await startCreate(cached, () =>
+      result.current.smartCreate.mutateAsync({ text: "Buy milk" }),
+    );
+    let sent: Promise<unknown> = Promise.resolve();
+    act(() => {
+      sent = Promise.all([
+        result.current.process.mutateAsync(tempId),
+        result.current.deleteTodo.mutateAsync(tempId),
+      ]);
+    });
+    await waitFor(() => expect(cached()).toEqual([]));
+    expect(apiCalls()).toEqual([]);
+    expect(mockDeleteTodo).not.toHaveBeenCalled();
+
+    await saveSmart();
+    await act(() => sent);
+    expect(apiCalls()).toEqual([
+      expect.stringMatching(`/todos/${REAL_ID}/process$`),
+    ]);
+    expect(mockDeleteTodo).toHaveBeenCalledWith({ data: REAL_ID });
+  });
+
+  it("if the create fails, nothing aimed at it is sent and only the create toasts", async () => {
+    const create = deferred<TodoWithUrls>();
+    mockCreateTodo.mockReturnValueOnce(create.promise as never);
+    const error = vi.spyOn(toast, "error");
+    const { result, cached } = setup();
+    const tempId = await startCreate(cached, () =>
+      result.current.createTodo.mutateAsync({ title: "Buy milk" }),
+    );
+
+    const aimed: Promise<unknown>[] = [];
+    act(() => {
+      aimed.push(
+        result.current.updateTodo.mutateAsync({
+          id: tempId,
+          input: { completed: true },
+        }),
+        result.current.createTodo.mutateAsync({
+          title: "Oat",
+          parentId: tempId,
+        }),
+        result.current.addUrl.mutateAsync({
+          todoId: tempId,
+          url: "https://example.com",
+        }),
+        result.current.process.mutateAsync(tempId),
+        result.current.deleteTodo.mutateAsync(tempId),
+      );
+    });
+    const settled = Promise.allSettled(aimed);
+    await act(async () => {
+      create.reject(new Error("Request failed (500)"));
+      await settled;
+    });
+
+    expect(mockCreateTodo).toHaveBeenCalledTimes(1);
+    expect(mockUpdateTodo).not.toHaveBeenCalled();
+    expect(mockDeleteTodo).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(error.mock.calls.map(([m]) => m)).toEqual(["Couldn’t add the todo"]);
+    // Every rollback leaves the failed todo (and its subtask) gone.
+    await waitFor(() => expect(cached()).toEqual([]));
+    error.mockRestore();
   });
 });

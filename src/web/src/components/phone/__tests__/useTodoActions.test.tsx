@@ -26,6 +26,7 @@ vi.mock("@/lib/toast", async (importOriginal) => ({
   },
 }));
 
+import { todoCreateSaved } from "@/lib/pending-todos";
 import { toast } from "@/lib/toast";
 import { UNDO_HISTORY_LIMIT } from "../undoHistory";
 import {
@@ -345,6 +346,62 @@ describe("useTodoActions", () => {
     // so flush that too.
     act(() => vi.advanceTimersByTime(DONE_COLLAPSE_MS));
     expect(update).toHaveBeenCalled();
+  });
+
+  // #893: a row checked while its create is in flight has a temp- id, and
+  // the create swaps in the real one partway through the hold.
+  describe("a todo that's still saving", () => {
+    let n = 0;
+    /** A temp row and the saved row its create returns. */
+    function savingTodo() {
+      n += 1;
+      const temp = makeTodo({ id: `temp-893-${n}`, position: "a3" });
+      return { temp, real: { ...temp, id: `real-893-${n}` } };
+    }
+
+    it("stays ticked when the create returns mid-hold, and a second press still cancels", () => {
+      const { temp, real } = savingTodo();
+      const { result, rerender } = setup([temp]);
+      act(() => result.current.complete(temp));
+      act(() => vi.advanceTimersByTime(DONE_HOLD_MS / 2));
+
+      todoCreateSaved(temp.id, real.id);
+      rerender({ allTodos: [real] });
+      expect(result.current.checked.has(real.id)).toBe(true);
+
+      // The press lands on the row as it is now, under its real id.
+      act(() => result.current.complete(real));
+      act(() => vi.advanceTimersByTime(DONE_HOLD_MS + DONE_COLLAPSE_MS));
+      expect(update).not.toHaveBeenCalled();
+      expect(result.current.checked.size).toBe(0);
+    });
+
+    it("collapses and leaves on time, and the Done toast's Undo puts it back", () => {
+      const { temp, real } = savingTodo();
+      const { result, rerender } = setup([temp]);
+      act(() => result.current.complete(temp));
+      act(() => vi.advanceTimersByTime(DONE_HOLD_MS));
+
+      todoCreateSaved(temp.id, real.id);
+      rerender({ allTodos: [real] });
+      expect(result.current.checked.has(real.id)).toBe(true);
+      expect(result.current.collapsing.has(real.id)).toBe(true);
+
+      act(() => vi.advanceTimersByTime(DONE_COLLAPSE_MS));
+      expect(update).toHaveBeenCalledWith(
+        expect.objectContaining({ input: { completed: true } }),
+      );
+      expect(result.current.checked.size).toBe(0);
+      expect(result.current.collapsing.size).toBe(0);
+
+      update.mockClear();
+      clickToastAction();
+      expect(update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          input: { completed: false, position: "a3" },
+        }),
+      );
+    });
   });
 
   describe("history", () => {

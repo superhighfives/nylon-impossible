@@ -1,7 +1,7 @@
 /**
  * The fixture every spec uses: a fresh seed for the smoke user, a page signed
  * in as them on the board, and a check that fails the test on an uncaught page
- * error or a 5xx from the app under test.
+ * error, a 5xx from the app under test, or a write that sends a `temp-` id.
  */
 
 import { clerk, setupClerkTestingToken } from "@clerk/testing/playwright";
@@ -32,6 +32,13 @@ function appOrigins(baseURL: string | undefined): string[] {
   return [...origins];
 }
 
+/**
+ * An optimistic row's `temp-` id (`temp-` and a UUID). The API answers one
+ * with a 4xx (TodoNotFoundError), which the 5xx check misses, so a write that
+ * carries one fails the test by itself (#893).
+ */
+const TEMP_ID = /temp-[0-9a-f]{8}-[0-9a-f]{4}-/i;
+
 export const test = base.extend<Fixtures>({
   // biome-ignore lint/correctness/noEmptyPattern: Playwright reads a fixture's dependencies from this pattern, and this one has none.
   layout: async ({}, use, testInfo) => {
@@ -50,6 +57,17 @@ export const test = base.extend<Fixtures>({
     page.on("pageerror", (error) => {
       errors.push(`Uncaught page error: ${error.message}`);
     });
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (request.method() === "GET" || !WRITE_PATH.test(url.pathname)) return;
+      const sent = `${url.pathname} ${request.postData() ?? ""}`;
+      const temp = sent.match(TEMP_ID);
+      if (temp) {
+        errors.push(
+          `${request.method()} ${url.pathname} sent a temp id (${temp[0]}…)`,
+        );
+      }
+    });
     page.on("response", (response) => {
       const url = response.url();
       if (
@@ -62,7 +80,7 @@ export const test = base.extend<Fixtures>({
       }
     });
     await use(page);
-    expect(errors, "page errors and 5xx responses").toEqual([]);
+    expect(errors, "page errors, 5xx responses and temp ids").toEqual([]);
   },
 
   board: async ({ page, layout }, use) => {
