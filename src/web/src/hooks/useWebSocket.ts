@@ -55,7 +55,6 @@ export function useWebSocketConnection(): WebSocketSync {
   const queryClient = useQueryClient();
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectDelayRef = useRef(INITIAL_RECONNECT_DELAY);
-  const mountedRef = useRef(true);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
@@ -67,12 +66,16 @@ export function useWebSocketConnection(): WebSocketSync {
   }, []);
 
   useEffect(() => {
-    mountedRef.current = true;
-
     if (!isSignedIn) return;
 
+    // Local to this run of the effect. A connect() from an earlier run can
+    // still be waiting on getToken or the ticket when the effect runs again
+    // (StrictMode in development, isSignedIn flipping), and a ref shared by
+    // every run would let it open a second socket nobody closes.
+    let active = true;
+
     function scheduleReconnect() {
-      if (!mountedRef.current) return;
+      if (!active) return;
       reconnectTimerRef.current = setTimeout(() => {
         reconnectDelayRef.current = Math.min(
           reconnectDelayRef.current * 2,
@@ -83,7 +86,7 @@ export function useWebSocketConnection(): WebSocketSync {
     }
 
     async function connect() {
-      if (!mountedRef.current) return;
+      if (!active) return;
 
       let token: string | null;
       try {
@@ -97,7 +100,7 @@ export function useWebSocketConnection(): WebSocketSync {
         scheduleReconnect();
         return;
       }
-      if (!token || !mountedRef.current) return;
+      if (!token || !active) return;
 
       let ticket: string;
       try {
@@ -111,7 +114,7 @@ export function useWebSocketConnection(): WebSocketSync {
         scheduleReconnect();
         return;
       }
-      if (!mountedRef.current) return;
+      if (!active) return;
 
       const ws = new WebSocket(
         `${WS_URL}?ticket=${encodeURIComponent(ticket)}`,
@@ -143,6 +146,10 @@ export function useWebSocketConnection(): WebSocketSync {
       };
 
       ws.onclose = () => {
+        // A socket that's no longer current (closed by a cleanup, its close
+        // event arriving after the next run's socket opened) mustn't clear
+        // the live one or start another.
+        if (wsRef.current !== ws) return;
         wsRef.current = null;
         scheduleReconnect();
       };
@@ -157,7 +164,7 @@ export function useWebSocketConnection(): WebSocketSync {
     connect();
 
     return () => {
-      mountedRef.current = false;
+      active = false;
       clearTimeout(reconnectTimerRef.current);
       wsRef.current?.close();
       wsRef.current = null;
