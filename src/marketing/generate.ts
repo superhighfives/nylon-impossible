@@ -81,8 +81,8 @@ import {
   captureMacWindow,
   findMacWindow,
   launchMacApp,
+  prepareMac,
   quitMacApp,
-  writeWindowScript,
 } from "./mac";
 import { checkCaptureScale, composeMacShot, type MacPlace } from "./mac-shots";
 import { withDropShadow } from "./shadow";
@@ -993,9 +993,12 @@ async function captureMacSet(): Promise<void> {
       ],
       { stdio: "inherit" },
     );
-    app = join(derivedData, "Build/Products/Debug", `${scheme}.app`);
-    if (!existsSync(app)) throw new Error(`App not found after build: ${app}`);
-    const script = writeWindowScript(derivedData);
+    const built = join(derivedData, "Build/Products/Debug", `${scheme}.app`);
+    if (!existsSync(built))
+      throw new Error(`App not found after build: ${built}`);
+    // In the foreman's VM, this copies the app in and checks it's at 2×.
+    const prepared = prepareMac(built, derivedData);
+    app = prepared.app;
 
     for (const { shot, mode } of all) {
       const dest = macSource(shot.name, mode);
@@ -1014,7 +1017,7 @@ async function captureMacSet(): Promise<void> {
         const pid = appPid(app);
         if (!pid) throw new Error("The app didn't stay running");
         // Any layer: the popover's panel floats.
-        const window = findMacWindow(script, pid, true);
+        const window = findMacWindow(prepared.finder, pid, true);
         captureMacWindow(window.id, dest);
         const meta = await sharp(dest).metadata();
         checkCaptureScale(meta.width ?? 0, window.width);

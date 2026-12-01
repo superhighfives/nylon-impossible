@@ -46,8 +46,10 @@ foreman takes them on the owner's Mac mini, where all of that stays warm
   of its own (`generate.ts --capture-mac`, into `source/mac/`): the DEBUG
   macOS app on the `today`, `composer` and `settings` routes with
   `-NylonRealWindow YES`, each window taken at 2× with `screencapture`.
-  They're pushed beside the iOS shots only when all six are fresh; a Mac
-  failure pushes the iOS set without them.
+  On the mini they run in a macOS VM, because the mini is locked and has no
+  2× screen (`scripts/foreman/README.md`, "The Mac VM"). They're pushed
+  beside the iOS shots only when all six are fresh; a Mac failure pushes
+  the iOS set without them.
 - Then it dispatches `marketing.yml` (`strict=false`), worked or not.
 
 `marketing.yml` has no Xcode steps. It fetches `marketing-ios` into

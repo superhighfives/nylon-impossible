@@ -2,7 +2,8 @@
  * captureMacWindow's choice between the capture helper and screencapture,
  * and the lines its failures read as (#875), with fake `open` and
  * `screencapture` on PATH. The real helper needs the Mac mini's Screen
- * Recording grant, so it isn't here.
+ * Recording grant, so it isn't here. The Mac VM's cases use a fake `tart`
+ * that runs the "guest" command here.
  *
  *   bun run marketing:test
  */
@@ -25,6 +26,7 @@ import {
   captureMacWindow,
   HELPER_NO_PERMISSION,
   helperError,
+  prepareMac,
 } from "./mac";
 
 const dir = mkdtempSync(join(tmpdir(), "mac-capture-"));
@@ -52,11 +54,23 @@ writeFileSync(
   `#!/bin/sh
 echo "screencapture $*" >> "${calls}"
 if [ "$FAKE_SCREENCAPTURE" = fail ]; then echo "could not create image from window" >&2; exit 1; fi
+[ "$FAKE_SCREENCAPTURE" = nothing ] && exit 0
 eval "out=\\\${$#}"; echo png > "$out"
+`,
+);
+// `tart exec [-i] <vm> <cmd>...`: runs <cmd> here; the VM's scale is FAKE_SCALE.
+writeFileSync(
+  join(bin, "tart"),
+  `#!/bin/sh
+echo "tart $*" >> "${calls}"
+shift; [ "$1" = -i ] && shift; shift
+[ "$1" = osascript ] && { echo "\${FAKE_SCALE:-2}"; exit 0; }
+exec "$@"
 `,
 );
 chmodSync(join(bin, "open"), 0o755);
 chmodSync(join(bin, "screencapture"), 0o755);
+chmodSync(join(bin, "tart"), 0o755);
 const PATH = process.env.PATH;
 process.env.PATH = `${bin}:${PATH}`;
 
@@ -66,6 +80,8 @@ beforeEach(() => {
   rmSync(helper, { recursive: true, force: true });
   delete process.env.FAKE_HELPER;
   delete process.env.FAKE_SCREENCAPTURE;
+  delete process.env.FAKE_SCALE;
+  delete process.env.NYLON_MAC_VM;
 });
 after(() => {
   process.env.PATH = PATH;
@@ -134,4 +150,40 @@ test("the helper's path comes from foreman.sh, else the foreman's default", () =
     "/x/H.app",
   );
   assert.match(captureHelperPath({}), /\/\.foreman\/bin\/NylonCapture\.app$/);
+});
+
+test("in the Mac VM, screencapture runs in the guest and the PNG comes back, helper or not", () => {
+  mkdirSync(helper);
+  mkdirSync("/tmp/nylon", { recursive: true });
+  writeFileSync("/tmp/nylon/shot.png", "last shot\n");
+  process.env.NYLON_MAC_VM = "vm";
+  captureMacWindow("42", dest, helper);
+  assert.deepEqual(called(), [
+    'tart exec vm sh -c rm -f "$2" && screencapture -x -o -l "$1" "$2" sh 42 /tmp/nylon/shot.png',
+    "screencapture -x -o -l 42 /tmp/nylon/shot.png",
+    "tart exec vm cat /tmp/nylon/shot.png",
+  ]);
+  assert.equal(readFileSync(dest, "utf8"), "png\n");
+  rmSync("/tmp/nylon/shot.png", { force: true });
+});
+
+test("in the Mac VM, a capture that writes nothing fails, and never passes the last shot off as this one", () => {
+  mkdirSync("/tmp/nylon", { recursive: true });
+  writeFileSync("/tmp/nylon/shot.png", "last shot\n");
+  process.env.NYLON_MAC_VM = "vm";
+  process.env.FAKE_SCREENCAPTURE = "nothing";
+  assert.throws(() => captureMacWindow("42", dest, helper), {
+    message: /^screencapture in the Mac VM failed: /,
+  });
+  assert.equal(existsSync(dest), false);
+});
+
+test("a Mac VM at 1× stops the Mac shots before anything is built or copied, and says why", () => {
+  process.env.NYLON_MAC_VM = "vm";
+  process.env.FAKE_SCALE = "1";
+  assert.throws(() => prepareMac(join(dir, "Nylon.app"), dir), {
+    message:
+      /^the Mac VM vm is at 1×, not 2×: start it with the patched Tart and TART_DISPLAY_PPI=220/,
+  });
+  assert.equal(called().length, 1);
 });
