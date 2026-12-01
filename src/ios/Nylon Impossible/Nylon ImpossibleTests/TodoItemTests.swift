@@ -56,4 +56,29 @@ struct TodoItemTests {
 
         #expect(todo.isSynced == false)
     }
+
+    @Test("markSynced marks a row synced and clears its pending links when it's unchanged since it was sent")
+    func markSyncedWhenUnchanged() {
+        let todo = TodoItem(title: "Test")
+        todo.pendingUrls = ["https://example.com"]
+        let sent = todo.updatedAt
+
+        todo.markSynced(sentUpdatedAt: sent)
+
+        #expect(todo.isSynced == true)
+        #expect(todo.pendingUrls.isEmpty)
+    }
+
+    @Test("markSynced leaves a row edited since it was sent unsynced, with its pending links")
+    func markSyncedWhenEditedSince() {
+        let todo = TodoItem(title: "Test")
+        todo.pendingUrls = ["https://example.com"]
+        let sent = todo.updatedAt
+        todo.updatedAt = sent.addingTimeInterval(0.001)
+
+        todo.markSynced(sentUpdatedAt: sent)
+
+        #expect(todo.isSynced == false)
+        #expect(todo.pendingUrls == ["https://example.com"])
+    }
 }
