@@ -2625,6 +2625,17 @@ expect "changed source and no identity: it says how to get one" \
   "$(helper_identity() { return 1; }; helper_build "$src" | head -n 1)"
 rm -rf "$HELPER" "$src" "$OPEN_CALLS" "$tmp/bin/open"
 
+# ---- the job's PATH ----
+jp="$tmp/job-path"; mkdir -p "$jp/bin" "$jp/bun" "$jp/node"
+for tool in bin/gh bin/claude bun/bun node/node; do printf '#!/bin/sh\n' > "$jp/$tool"; chmod +x "$jp/$tool"; done
+base="$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+expect "each tool's folder, node first" "$jp/node:$jp/bin:$jp/bun:$jp/bin:$base" "$(PATH="$jp/bin:$jp/bun:$jp/node" job_path)"
+expect "no node: still a PATH" "$jp/bin:$jp/bun:$jp/bin:$base" "$(PATH="$jp/bin:$jp/bun" job_path)"
+expect "bun through a relative PATH entry: refused" "foreman: bun is at ./bun, not an absolute path; fix PATH and install again|1" \
+  "$( (cd "$jp/bun" && PATH="$jp/bin:." job_path 2>&1; echo "$?") | paste -sd'|' -)"
+expect "no bun: refused" "foreman: bun isn't on PATH|1" "$( (PATH="$jp/bin" job_path 2>&1; echo "$?") | paste -sd'|' -)"
+rm -rf "$jp"
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
