@@ -465,11 +465,11 @@ struct QuickAddViewTests {
         #expect(QuickAddHeaderItem.items(signedIn: false) == [.mark, .title("Nylon"), .webLink])
     }
 
-    @Test("The hidden titlebar adds no space above the header")
-    func noTitlebarInset() {
-        let hosting = NSHostingView(rootView: Text("Today"))
-        _ = QuickAddPanel.make(content: hosting)
-        #expect(hosting.safeAreaRegions.isEmpty)
+    @Test("The panel has no titlebar, so it is no taller than its content")
+    func noTitlebar() {
+        let panel = QuickAddPanel.make(content: NSHostingView(rootView: Text("Today")))
+        #expect(!panel.styleMask.contains(.titled))
+        #expect(panel.contentRect(forFrameRect: panel.frame) == panel.frame)
     }
 
     @Test("The web origin sits beside the API")
