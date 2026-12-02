@@ -2,6 +2,8 @@ import { type Recurrence, TODO_NOTES_MAX } from "@nylon-impossible/shared";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "@/lib/toast";
+import type { TodoWithUrls } from "@/types/database";
+import { AUTOSAVE_MS } from "../useAutosaveField";
 import type { TodoActions } from "../useTodoActions";
 import { dueIn, makeTodo, makeUrl } from "./fixtures";
 
@@ -375,6 +377,110 @@ describe("DetailSheet", () => {
     );
     expect(screen.getByText("Couldn’t show this")).toBeInTheDocument();
     quiet.mockRestore();
+  });
+
+  describe("while a field is being edited (#892)", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    /** The sheet, and a way to land a new copy of the todo from the cache. */
+    function open(todo: TodoWithUrls) {
+      const save = vi.fn();
+      const sheet = (next: TodoWithUrls) => (
+        <DetailSheet
+          todo={next}
+          subtasks={[]}
+          listTargets={[]}
+          listName={() => "Today"}
+          listInSentence={() => "today"}
+          timeZone="UTC"
+          actions={{ save, destroy: vi.fn() } as unknown as TodoActions}
+          onClose={vi.fn()}
+        />
+      );
+      const view = render(sheet(todo));
+      const land = (changes: Partial<TodoWithUrls>) =>
+        view.rerender(sheet({ ...todo, ...changes }));
+      return { save, land };
+    }
+
+    const titleField = () =>
+      document.querySelector<HTMLTextAreaElement>("[data-detail-title]") ??
+      (() => {
+        throw new Error("no title");
+      })();
+    const notesField = () =>
+      screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Notes" });
+
+    function typeAndSave(field: HTMLTextAreaElement, value: string) {
+      fireEvent.change(field, { target: { value } });
+      act(() => vi.advanceTimersByTime(AUTOSAVE_MS));
+    }
+
+    it("doesn't put an older title back while you type", () => {
+      const { save, land } = open(makeTodo({ title: "Plants" }));
+      const field = titleField();
+      fireEvent.focus(field);
+      typeAndSave(field, "Hello");
+      expect(save).toHaveBeenLastCalledWith("todo-1", { title: "Hello" });
+      land({ title: "Hello" });
+      typeAndSave(field, "Hello world");
+      expect(save).toHaveBeenLastCalledWith("todo-1", {
+        title: "Hello world",
+      });
+      land({ title: "Hello world" });
+      // The first save's refetch, which read the server before the second.
+      land({ title: "Hello" });
+      expect(field.value).toBe("Hello world");
+    });
+
+    it("doesn't put older notes back while you type", () => {
+      const { save, land } = open(makeTodo({ notes: null }));
+      const field = notesField();
+      fireEvent.focus(field);
+      typeAndSave(field, "Hello");
+      expect(save).toHaveBeenLastCalledWith("todo-1", { notes: "Hello" });
+      land({ notes: "Hello" });
+      typeAndSave(field, "Hello world");
+      expect(save).toHaveBeenLastCalledWith("todo-1", {
+        notes: "Hello world",
+      });
+      land({ notes: "Hello world" });
+      land({ notes: "Hello" });
+      expect(notesField().value).toBe("Hello world");
+    });
+
+    it("shows another device's title once you leave the field", () => {
+      const { land } = open(makeTodo({ title: "Plants" }));
+      const field = titleField();
+      fireEvent.focus(field);
+      land({ title: "From the phone" });
+      expect(field.value).toBe("Plants");
+      fireEvent.blur(field);
+      expect(field.value).toBe("From the phone");
+    });
+
+    it("follows another device's title while you're not in the field", () => {
+      const { land } = open(makeTodo({ title: "Plants" }));
+      const field = titleField();
+      fireEvent.focus(field);
+      fireEvent.blur(field);
+      land({ title: "From the phone" });
+      expect(field.value).toBe("From the phone");
+    });
+
+    it("keeps and saves what you typed over another device's title", () => {
+      const { save, land } = open(makeTodo({ title: "Plants" }));
+      const field = titleField();
+      fireEvent.focus(field);
+      fireEvent.change(field, { target: { value: "Mine" } });
+      land({ title: "From the phone" });
+      expect(field.value).toBe("Mine");
+      fireEvent.blur(field);
+      expect(field.value).toBe("Mine");
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(save).toHaveBeenCalledWith("todo-1", { title: "Mine" });
+    });
   });
 
   describe("notes", () => {

@@ -247,23 +247,57 @@ export function useCreateTodo() {
 const UPDATE_TODO_MUTATION_KEY = ["todos", "update"] as const;
 const DELETE_TODO_MUTATION_KEY = ["todos", "delete"] as const;
 
+/** The last save sent for each todo, by real id, settled either way. */
+const savesInFlight = new Map<string, Promise<void>>();
+
+/**
+ * Sends `send` once the todo's previous save has settled, so two saves of one
+ * todo reach the server in the order they were made and the last one wins
+ * (#892). The server writes without a version check. A failed save still
+ * lets the next one go; other todos' saves don't wait.
+ */
+function afterPreviousSave<T>(id: string, send: () => Promise<T>): Promise<T> {
+  const previous = savesInFlight.get(id) ?? Promise.resolve();
+  const result = previous.then(send);
+  const settled = result.then(
+    () => {},
+    () => {},
+  );
+  savesInFlight.set(id, settled);
+  settled.then(() => {
+    if (savesInFlight.get(id) === settled) savesInFlight.delete(id);
+  });
+  return result;
+}
+
 export function useUpdateTodo() {
   const queryClient = useQueryClient();
   const { notifyChanged } = useWebSocketSync();
 
   return useMutation({
     mutationKey: UPDATE_TODO_MUTATION_KEY,
-    mutationFn: async ({ id, input }: { id: string; input: UpdateTodoInput }) =>
-      updateTodo({
-        data: {
-          // A todo that's still saving: wait for its real id.
-          id: await resolveTodoId(id),
-          input:
-            input.listId === undefined
-              ? input
-              : { ...input, listId: await resolveListId(input.listId) },
-        },
-      }),
+    mutationFn: async ({
+      id,
+      input,
+    }: {
+      id: string;
+      input: UpdateTodoInput;
+    }) => {
+      // A todo that's still saving: wait for its real id. Saves waiting on
+      // the same create resume in the order they were made.
+      const realId = await resolveTodoId(id);
+      return afterPreviousSave(realId, async () =>
+        updateTodo({
+          data: {
+            id: realId,
+            input:
+              input.listId === undefined
+                ? input
+                : { ...input, listId: await resolveListId(input.listId) },
+          },
+        }),
+      );
+    },
     onMutate: async ({ id: given, input }) => {
       // Cancel outgoing refetches
       await queryClient.cancelQueries({ queryKey: TODOS_QUERY_KEY });
@@ -360,7 +394,14 @@ export function useUpdateTodo() {
       }
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: TODOS_QUERY_KEY });
+      // Refetch after the last save only: an earlier save's refetch reads the
+      // server before the later one is written, and would put the older text
+      // back (#892). The count includes this save, which is still pending.
+      if (
+        queryClient.isMutating({ mutationKey: UPDATE_TODO_MUTATION_KEY }) === 1
+      ) {
+        queryClient.invalidateQueries({ queryKey: TODOS_QUERY_KEY });
+      }
       notifyChanged();
     },
   });
