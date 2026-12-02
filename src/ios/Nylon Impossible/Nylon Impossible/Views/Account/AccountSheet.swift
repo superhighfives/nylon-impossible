@@ -3,15 +3,13 @@
 //  Nylon Impossible
 //
 //  What the avatar opens: who you are, then Settings and Sign out — and, for
-//  an admin, Send feedback. Settings pushes inside the sheet, which grows to
-//  full height for it. Done is its own page, the check beside the avatar.
+//  an admin, Send feedback. Settings, like Send feedback, closes this sheet
+//  and opens its own: a push inside a sheet that changes height jumped its
+//  navigation bar once the push ended (#907). Done is its own page, the
+//  check beside the avatar.
 //
 
 import SwiftUI
-
-enum AccountRoute: Hashable {
-    case settings
-}
 
 struct AccountSheet: View {
     let name: String
@@ -19,49 +17,33 @@ struct AccountSheet: View {
     let imageURL: URL?
     let actions: TodoActions
     let onSignOut: () -> Void
+    /// Closes this sheet and opens Settings in its own.
+    let onSettings: () -> Void
     /// Opens the feedback sheet; nil hides the row (not an admin).
     var onFeedback: (() -> Void)?
-    /// Closes the sheet after Settings deletes the account.
-    var onAccountDeleted: () -> Void = {}
 
-    @Binding var path: [AccountRoute]
-    @Binding var detent: PresentationDetent
     @Environment(UserPreferencesService.self) private var preferences
 
     var body: some View {
-        NavigationStack(path: $path) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
-                    identity
-                    row("Settings") { path.append(.settings) }
-                    if let onFeedback {
-                        row("Send feedback", showsChevron: false, action: onFeedback)
-                    }
-                    row("Sign out", showsChevron: false, action: onSignOut)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 6) {
+                identity
+                row("Settings", action: onSettings)
+                if let onFeedback {
+                    row("Send feedback", action: onFeedback)
                 }
-                .padding(.horizontal, Theme.Space.s4)
-                .padding(.top, Theme.Space.s4)
+                row("Sign out", action: onSignOut)
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .background(Theme.Colors.canvas)
-            .hidesNavigationBar()
-            .navigationDestination(for: AccountRoute.self) { route in
-                switch route {
-                case .settings:
-                    SettingsView(onAccountDeleted: onAccountDeleted)
-                }
-            }
+            .padding(.horizontal, Theme.Space.s4)
+            .padding(.top, Theme.Space.s4)
         }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(Theme.Colors.canvas)
         .overlay(alignment: .bottom) {
             ToastView(toasts: actions.toasts)
                 .padding(.bottom, Theme.Space.s4)
         }
         .toastMagicTap(actions.toasts)
-        .onChange(of: path) { _, newPath in
-            withAnimation(Theme.Motion.easeOutStrong(Theme.Motion.base)) {
-                detent = newPath.isEmpty ? .medium : .large
-            }
-        }
     }
 
     private var identity: some View {
@@ -82,11 +64,7 @@ struct AccountSheet: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func row(
-        _ title: String,
-        showsChevron: Bool = true,
-        action: @escaping () -> Void
-    ) -> some View {
+    private func row(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack {
                 Text(title)
@@ -94,7 +72,6 @@ struct AccountSheet: View {
                     .fontWeight(.medium)
                     .foregroundStyle(Theme.Colors.ink)
                 Spacer()
-                if showsChevron { Chevron() }
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 52)
