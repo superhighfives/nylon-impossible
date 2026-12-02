@@ -116,7 +116,8 @@ export const todos = sqliteTable(
     // the page's title in place of a "Check x.com" placeholder), null when the
     // user chose it. A device's rename beats a fetched title whatever the
     // timestamps, and a placeholder never undoes one (`/todos/sync`). Every
-    // write of a title the user chose sets it back to null. Not sent to
+    // write of a title the user chose sets it back to null: a new title writer
+    // should spread `userTitle()` rather than set `title` alone. Not sent to
     // clients.
     titleSource: text("title_source", { enum: ["link"] }),
     // The row's `updatedAt` from before link processing last wrote it (the
