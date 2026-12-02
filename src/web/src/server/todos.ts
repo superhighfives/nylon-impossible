@@ -26,7 +26,7 @@ import {
   TodoNotFoundError,
   ValidationError,
 } from "@/lib/errors";
-import { todos, todoUrls } from "@/lib/schema";
+import { todos, todoUrls, userTitle } from "@/lib/schema";
 import { runEffect, withAuthenticatedUser } from "@/lib/utils";
 import {
   createTodoSchema,
@@ -346,7 +346,10 @@ export const updateTodo = createServerFn({ method: "POST" })
 
         // Build update object dynamically
         const updates: Record<string, unknown> = {};
-        if (validated.title !== undefined) updates.title = validated.title;
+        // A title the user chose replaces a fetched one for good (#891).
+        if (validated.title !== undefined) {
+          Object.assign(updates, userTitle(validated.title));
+        }
         if (validated.notes !== undefined) updates.notes = validated.notes;
         if (validated.completed !== undefined)
           updates.completed = validated.completed;

@@ -3,7 +3,13 @@ import { verifyToken } from "@clerk/backend";
 import { and, eq } from "drizzle-orm";
 import { SYNC_CHANGES_MAX, TODO_NOTES_MAX } from "@nylon-impossible/shared";
 import { beforeEach, describe, expect, it } from "vitest";
-import { getDb, lists, todos, todoUrls } from "../../src/lib/db";
+import { getDb, lists, todos, todoUrls, userTitle } from "../../src/lib/db";
+import { applyLinkTitle, finishTodoLinks } from "../../src/lib/process-todo";
+import { setTodoCompleted } from "../../src/lib/todos-core";
+import {
+  mockFetchUrlMetadata,
+  resetUrlMetadataMock,
+} from "../__mocks__/url-metadata";
 import { cleanDb, seedTodo, seedTodoUrl, seedUser } from "../helpers";
 
 // @clerk/backend is aliased to our mock in vitest.config.ts
@@ -1137,5 +1143,378 @@ describe("Sync — completing a repeat", () => {
     const db = getDb(env.DB);
     const [child] = await db.select().from(todos).where(eq(todos.id, CHILD));
     expect(child.completed).toBe(true);
+  });
+});
+
+// #891: link processing writes a todo on the server (the fetched page title,
+// the bump that carries its link card, the notes clean-up) while the device
+// may still be editing it. A rename beats a fetched title whatever the stamps,
+// a placeholder never undoes one, and a device edit made during the link write
+// applies even though its stamp is older.
+describe("Sync — edits made while a link is processed", () => {
+  const USER = "user_test_123";
+  const LINK = "https://example.com/article";
+  const PLACEHOLDER = "Check example.com";
+  const PAGE_TITLE = "A page worth reading";
+
+  // Stored stamps are whole seconds, so keep every stamp in whole seconds
+  // well apart: before the link write, during it, and the link write itself
+  // (now).
+  const secondsAgo = (s: number) =>
+    new Date((Math.floor(Date.now() / 1000) - s) * 1000);
+  const toSeconds = (date: Date | string) =>
+    Math.floor(new Date(date).getTime() / 1000);
+
+  beforeEach(async () => {
+    await cleanDb();
+    resetUrlMetadataMock();
+    mockVerifyToken.mockReset();
+    mockVerifyToken.mockResolvedValue({ sub: USER });
+    await seedUser();
+  });
+
+  async function getTodo(id: string) {
+    const [todo] = await getDb(env.DB)
+      .select()
+      .from(todos)
+      .where(eq(todos.id, id));
+    return todo;
+  }
+
+  async function thisWeekListId() {
+    const [list] = await getDb(env.DB)
+      .select({ id: lists.id })
+      .from(lists)
+      .where(and(eq(lists.userId, USER), eq(lists.systemKind, "thisWeek")));
+    return list.id;
+  }
+
+  /** A todo shared in as a bare link a minute ago, its link fetched. */
+  async function seedSharedLink(title = PLACEHOLDER) {
+    const id = crypto.randomUUID();
+    const before = secondsAgo(60);
+    await seedTodo(id, USER, { title, updatedAt: before, createdAt: before });
+    const url = await seedTodoUrl(id, LINK);
+    return { id, url, before };
+  }
+
+  /** The fetch and what follows it: the retitle, or else the bump. */
+  async function processLinks(
+    todo: { id: string; url: { id: string } },
+    metadata: { title?: string } = {},
+  ) {
+    mockFetchUrlMetadata(metadata);
+    await finishTodoLinks(getDb(env.DB), env, USER, [
+      { id: todo.url.id, todoId: todo.id, url: LINK },
+    ]);
+  }
+
+  /** What iOS sends: the whole row, every time. */
+  function deviceChange(
+    id: string,
+    updatedAt: Date,
+    fields: Record<string, unknown> = {},
+  ) {
+    return {
+      id,
+      title: PLACEHOLDER,
+      notes: null,
+      completed: false,
+      position: "a0",
+      dueDate: null,
+      updatedAt: updatedAt.toISOString(),
+      ...fields,
+    };
+  }
+
+  describe("a fetched title", () => {
+    it("loses to a rename older than it, and the rename reaches every client", async () => {
+      const todo = await seedSharedLink();
+      await processLinks(todo, { title: PAGE_TITLE });
+      const retitled = await getTodo(todo.id);
+      expect(retitled.title).toBe(PAGE_TITLE);
+      expect(retitled.titleSource).toBe("link");
+
+      const renamedAt = secondsAgo(30);
+      const res = await syncRequest({
+        lastSyncedAt: renamedAt.toISOString(),
+        changes: [deviceChange(todo.id, renamedAt, { title: "Read later" })],
+      });
+      const body = await res.json<any>();
+
+      const stored = await getTodo(todo.id);
+      expect(stored.title).toBe("Read later");
+      expect(stored.titleSource).toBeNull();
+      expect(stored.updatedAt.getTime()).toBeGreaterThanOrEqual(
+        retitled.updatedAt.getTime(),
+      );
+      expect(toSeconds(stored.updatedAt)).toBe(toSeconds(body.syncedAt));
+      expect(body.todos.map((t: any) => t.title)).toEqual(["Read later"]);
+      expect(body.conflicts).toEqual([]);
+    });
+
+    it("loses to a rename even when an edit that wasn't a link write landed after it", async () => {
+      const todo = await seedSharedLink();
+      await processLinks(todo, { title: PAGE_TITLE });
+      await setTodoCompleted(getDb(env.DB), env, USER, todo.id, true);
+
+      const res = await syncRequest({
+        changes: [
+          deviceChange(todo.id, secondsAgo(30), { title: "Read later" }),
+        ],
+      });
+      const body = await res.json<any>();
+
+      const stored = await getTodo(todo.id);
+      expect(stored.title).toBe("Read later");
+      expect(stored.titleSource).toBeNull();
+      expect(stored.completed).toBe(true);
+      expect(toSeconds(stored.updatedAt)).toBe(toSeconds(body.syncedAt));
+      expect(body.conflicts).toEqual([]);
+    });
+
+    it("isn't undone by an older change that still carries the placeholder", async () => {
+      const todo = await seedSharedLink();
+      await processLinks(todo, { title: PAGE_TITLE });
+
+      await syncRequest({
+        changes: [deviceChange(todo.id, secondsAgo(30))],
+      });
+
+      const stored = await getTodo(todo.id);
+      expect(stored.title).toBe(PAGE_TITLE);
+      expect(stored.titleSource).toBe("link");
+    });
+
+    it("isn't undone by a newer change that still carries the placeholder, which applies otherwise", async () => {
+      const todo = await seedSharedLink();
+      await processLinks(todo, { title: PAGE_TITLE });
+
+      const res = await syncRequest({
+        changes: [deviceChange(todo.id, new Date(), { completed: true })],
+      });
+      const body = await res.json<any>();
+
+      const stored = await getTodo(todo.id);
+      expect(stored.title).toBe(PAGE_TITLE);
+      expect(stored.titleSource).toBe("link");
+      expect(stored.completed).toBe(true);
+      expect(toSeconds(stored.updatedAt)).toBe(toSeconds(body.syncedAt));
+      expect(body.todos[0].title).toBe(PAGE_TITLE);
+    });
+
+    it("stays when the device sends it back with another edit", async () => {
+      const todo = await seedSharedLink();
+      await processLinks(todo, { title: PAGE_TITLE });
+
+      await syncRequest({
+        changes: [
+          deviceChange(todo.id, new Date(), {
+            title: PAGE_TITLE,
+            completed: true,
+          }),
+        ],
+      });
+
+      const stored = await getTodo(todo.id);
+      expect(stored.title).toBe(PAGE_TITLE);
+      expect(stored.titleSource).toBe("link");
+      expect(stored.completed).toBe(true);
+    });
+  });
+
+  describe("an edit made on the device while the link was processed", () => {
+    async function expectEditApplied(
+      id: string,
+      editedAt: Date,
+      fields: Record<string, unknown> = {},
+    ) {
+      const listId = await thisWeekListId();
+      const res = await syncRequest({
+        changes: [
+          deviceChange(id, editedAt, {
+            completed: true,
+            dueDate: "2026-12-10T00:00:00.000Z",
+            notes: "Before Friday",
+            listId,
+            ...fields,
+          }),
+        ],
+      });
+      const body = await res.json<any>();
+
+      const stored = await getTodo(id);
+      expect(stored.completed).toBe(true);
+      expect(stored.dueDate?.toISOString()).toBe("2026-12-10T00:00:00.000Z");
+      expect(stored.notes).toBe("Before Friday");
+      expect(stored.listId).toBe(listId);
+      expect(toSeconds(stored.updatedAt)).toBe(toSeconds(body.syncedAt));
+      expect(stored.linkBaseUpdatedAt).toBeNull();
+      expect(body.conflicts).toEqual([]);
+      return stored;
+    }
+
+    it("survives the bump that carries the link card", async () => {
+      const todo = await seedSharedLink("Read this");
+      await processLinks(todo);
+      const bumped = await getTodo(todo.id);
+      expect(bumped.title).toBe("Read this");
+      expect(bumped.linkBaseUpdatedAt?.getTime()).toBe(todo.before.getTime());
+
+      await expectEditApplied(todo.id, secondsAgo(30), { title: "Read this" });
+    });
+
+    it("survives the retitle, which keeps the page's title", async () => {
+      const todo = await seedSharedLink();
+      await processLinks(todo, { title: PAGE_TITLE });
+
+      const stored = await expectEditApplied(todo.id, secondsAgo(30));
+      expect(stored.title).toBe(PAGE_TITLE);
+    });
+
+    it("survives the notes clean-up, which strips the link again", async () => {
+      const todo = await seedSharedLink("Read this");
+      const notes = `URL: ${LINK}`;
+      // The first sync carries the link in the notes; it's stored already, so
+      // nothing is fetched, and the clean-up is the link write.
+      await syncRequest({
+        changes: [
+          deviceChange(todo.id, secondsAgo(45), { title: "Read this", notes }),
+        ],
+      });
+      const cleaned = await getTodo(todo.id);
+      expect(cleaned.notes).toBeNull();
+      expect(cleaned.linkBaseUpdatedAt).not.toBeNull();
+
+      const listId = await thisWeekListId();
+      const res = await syncRequest({
+        changes: [
+          deviceChange(todo.id, secondsAgo(30), {
+            title: "Read this",
+            notes,
+            completed: true,
+            listId,
+          }),
+        ],
+      });
+      const body = await res.json<any>();
+
+      const stored = await getTodo(todo.id);
+      expect(stored.completed).toBe(true);
+      expect(stored.listId).toBe(listId);
+      expect(stored.notes).toBeNull();
+      expect(body.conflicts).toEqual([]);
+      const links = await getDb(env.DB)
+        .select()
+        .from(todoUrls)
+        .where(eq(todoUrls.todoId, todo.id));
+      expect(links).toHaveLength(1);
+    });
+
+    it("deletes the todo", async () => {
+      const todo = await seedSharedLink("Read this");
+      await processLinks(todo);
+
+      await syncRequest({
+        changes: [{ id: todo.id, deleted: true, updatedAt: secondsAgo(30) }],
+      });
+
+      expect(await getTodo(todo.id)).toBeUndefined();
+    });
+  });
+
+  describe("still loses", () => {
+    it("to an edit after the link write that wasn't one", async () => {
+      const todo = await seedSharedLink("Read this");
+      await processLinks(todo);
+      await getDb(env.DB)
+        .update(todos)
+        .set({ notes: "From the web", updatedAt: new Date() })
+        .where(eq(todos.id, todo.id));
+      expect((await getTodo(todo.id)).linkBaseUpdatedAt).toBeNull();
+
+      const res = await syncRequest({
+        changes: [
+          deviceChange(todo.id, secondsAgo(30), {
+            title: "Read this",
+            notes: "From the device",
+          }),
+        ],
+      });
+      const body = await res.json<any>();
+
+      expect((await getTodo(todo.id)).notes).toBe("From the web");
+      expect(body.conflicts).toHaveLength(1);
+    });
+
+    it("when it's older than the todo's stamp from before the link write", async () => {
+      const todo = await seedSharedLink("Read this");
+      await processLinks(todo);
+
+      const res = await syncRequest({
+        changes: [
+          deviceChange(todo.id, secondsAgo(90), {
+            title: "Read this",
+            completed: true,
+          }),
+        ],
+      });
+      const body = await res.json<any>();
+
+      expect((await getTodo(todo.id)).completed).toBe(false);
+      expect(body.conflicts).toHaveLength(1);
+    });
+  });
+
+  it("any write that isn't link processing clears the link mark", async () => {
+    const todo = await seedSharedLink("Read this");
+    await processLinks(todo);
+    expect((await getTodo(todo.id)).linkBaseUpdatedAt).not.toBeNull();
+
+    await setTodoCompleted(getDb(env.DB), env, USER, todo.id, true);
+
+    expect((await getTodo(todo.id)).linkBaseUpdatedAt).toBeNull();
+  });
+
+  it("the retitle leaves a title renamed while it read the links", async () => {
+    const todo = await seedSharedLink();
+    const db = getDb(env.DB);
+    await db
+      .update(todoUrls)
+      .set({ fetchStatus: "fetched", title: PAGE_TITLE })
+      .where(eq(todoUrls.id, todo.url.id));
+
+    // applyLinkTitle reads the title, then the links, then writes. The rename
+    // lands just before the links read runs.
+    let selects = 0;
+    const racing = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop !== "select") return Reflect.get(target, prop, receiver);
+        return (...args: any[]) => {
+          const builder: any = (target.select as any)(...args);
+          selects += 1;
+          if (selects !== 2) return builder;
+          const from = builder.from.bind(builder);
+          builder.from = (table: any) => {
+            const query = from(table);
+            const run = query.then.bind(query);
+            query.then = (ok: any, fail: any) =>
+              target
+                .update(todos)
+                .set({ ...userTitle("Read later"), updatedAt: new Date() })
+                .where(eq(todos.id, todo.id))
+                .then(() => run(ok, fail));
+            return query;
+          };
+          return builder;
+        };
+      },
+    });
+
+    expect(await applyLinkTitle(racing, todo.id)).toBeNull();
+    expect(selects).toBe(2);
+    const stored = await getTodo(todo.id);
+    expect(stored.title).toBe("Read later");
+    expect(stored.titleSource).toBeNull();
   });
 });

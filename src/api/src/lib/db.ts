@@ -27,6 +27,7 @@ export {
   todos,
   todoUrls,
   users,
+  userTitle,
   wsTickets,
 } from "@nylon-impossible/shared/schema";
 
