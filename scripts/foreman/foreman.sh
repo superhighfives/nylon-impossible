@@ -51,6 +51,7 @@ DIGEST_FROM="${FOREMAN_DIGEST_FROM:-foreman@superhighfives.com}" # the digest em
 DIGEST_TO="${FOREMAN_DIGEST_TO:-hi@charliegleason.com}"
 IOS_ROUTINES="ui-test captures" # the iOS lane's two kinds of job, which turn off like routines
 IOS_TIMEOUT="${FOREMAN_IOS_TIMEOUT:-2700}" # seconds per UI test run or capture
+SIM_BOOT_WAIT="${FOREMAN_SIM_BOOT_WAIT:-300}" # seconds for the UI tests' simulator to finish booting
 LANE_WAIT="${FOREMAN_LANE_WAIT:-1800}" # how long fix-shots waits for the iOS lane before giving up
 LANE_POLL="${FOREMAN_LANE_POLL:-15}"
 DERIVED_CAP_KB=$(( ${FOREMAN_DERIVED_CAP_GB:-15} * 1048576 )) # ~/.foreman/derived is pruned to this after each iOS job
@@ -2278,6 +2279,11 @@ final_status() { # sha -> the commit's $UI_TEST_CONTEXT state, or "none"
 run_ui_tests() { # dir derived-data bundle log -> xcodebuild's exit status
   local udid
   udid=$(ui_test_simulator) || { echo "couldn't find or create $UI_TEST_SIM" >>"$4"; return 1; }
+  # Booted, and done booting, before xcodebuild: ios_tidy shuts it down after
+  # every job, and a runner launched mid-boot was refused as "Busy"
+  # ("Application failed preflight checks"), with no test run (#887).
+  perl -e 'alarm shift; exec @ARGV' "$SIM_BOOT_WAIT" xcrun simctl bootstatus "$udid" -b >>"$4" 2>&1 \
+    || { echo "$UI_TEST_SIM didn't finish booting in ${SIM_BOOT_WAIT}s" >>"$4"; return 1; }
   # No NYLON_SLOW_SIMULATOR (nor CI): the timing checks run in full here.
   # Nor the foreman's token: build phases and tests are the commit's code.
   (cd "$1/src/ios/Nylon Impossible" \

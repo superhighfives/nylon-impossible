@@ -28,6 +28,7 @@ for tool in xcrun xcodebuild; do
 echo "$(basename "$0") $*" >> "$APPLE_CALLS"
 case "$*" in
   "simctl list"*) if [ -n "$FAKE_SIMS" ]; then printf '%s\n' "$FAKE_SIMS"; else echo '{"devices":{}}'; fi ;;
+  "simctl bootstatus"*) [ "$FAKE_BOOT" != fail ] || exit 1 ;;
 esac
 FAKE
   chmod +x "$tmp/bin/$tool"
@@ -2488,6 +2489,20 @@ expect "the tests' xcrun is the fake on PATH" "$tmp/bin/xcrun" "$(command -v xcr
 expect "the tidy shuts down our booted simulators, through the fake" \
   "xcrun simctl shutdown U1|xcrun simctl delete unavailable" \
   "$(grep -E 'shutdown|delete' "$APPLE_CALLS" | paste -sd '|' -)"
+
+# The UI tests' simulator finishes booting before xcodebuild launches the runner (#887).
+UI_SIM='{"devices":{"r":[{"name":"Nylon UI Test iPhone","udid":"U1"}]}}'
+mkdir -p "$tmp/src/ios/Nylon Impossible"
+: > "$APPLE_CALLS"; : > "$tmp/ui.log"
+FAKE_SIMS="$UI_SIM" run_ui_tests "$tmp" "$tmp/derived" "$tmp/bundle" "$tmp/ui.log"
+expect "the UI tests wait for their simulator to boot, then run on it" \
+  "xcrun simctl bootstatus U1 -b|xcodebuild test -project Nylon Impossible.xcodeproj" \
+  "$(grep -E 'bootstatus|^xcodebuild' "$APPLE_CALLS" | cut -d' ' -f1-5 | paste -sd '|' -)"
+: > "$APPLE_CALLS"; : > "$tmp/ui.log"
+FAKE_BOOT=fail FAKE_SIMS="$UI_SIM" run_ui_tests "$tmp" "$tmp/derived" "$tmp/bundle" "$tmp/ui.log" && status=0 || status=$?
+expect "a simulator that doesn't boot fails the run, says so, and never starts xcodebuild" \
+  "1|yes|no" \
+  "$status|$(grep -q "didn't finish booting" "$tmp/ui.log" && echo yes || echo no)|$(grep -q '^xcodebuild' "$APPLE_CALLS" && echo yes || echo no)"
 
 # ---- the lock ----
 
