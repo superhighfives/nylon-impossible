@@ -207,6 +207,47 @@ const press = (key: string, init: KeyboardEventInit = {}) =>
 /** ⌘N: Quick add, from anywhere. */
 const quickAddKey = () => press("n", { metaKey: true });
 
+/** An element, told apart by its tag, label or text, role and data-* markers. */
+const describeElement = (el: Element | null) => {
+  if (!el) return "nothing";
+  const name =
+    el.getAttribute("aria-label") ??
+    el.textContent?.trim().replace(/\s+/g, " ").slice(0, 40) ??
+    "";
+  const markers = [...el.attributes]
+    .filter((a) => a.name === "role" || a.name.startsWith("data-"))
+    .map((a) => (a.value ? `${a.name}="${a.value}"` : a.name));
+  return [`<${el.tagName.toLowerCase()}>`, name && `"${name}"`, ...markers]
+    .filter(Boolean)
+    .join(" ");
+};
+
+/**
+ * waitFor's onTimeout for the ⋯ menu's highlight checks (#906): adds the
+ * pass, the menu, the focus and the highlight, as they are when the default
+ * timeout runs out, to the original assertion error.
+ */
+const menuHighlightTimeout =
+  (pass: string, menu: HTMLElement) => (error: Error) => {
+    const current = document.querySelector('[role="menu"]');
+    const highlighted = current?.querySelector("[data-highlighted]");
+    error.message += [
+      "",
+      "",
+      `pass: ${pass}`,
+      `menu: ${
+        !current
+          ? "closed (no role=menu in the document)"
+          : current === menu
+            ? "open, the same menu the pass found"
+            : "open, but not the menu the pass found"
+      }`,
+      `focus: ${describeElement(document.activeElement)}`,
+      `highlight: ${highlighted?.textContent?.trim() || "none"}`,
+    ].join("\n");
+    return error;
+  };
+
 /** The selected todo, and the column it's in. */
 const selection = () => {
   const row = (
@@ -1513,6 +1554,8 @@ describe("WideApp", () => {
       { key: "F10", shiftKey: true },
       { key: "ContextMenu" },
     ]) {
+      const pass =
+        init.key === "." ? "." : init.key === "F10" ? "⇧F10" : "Menu key";
       // On the column, nothing selected.
       act(() => rowButton("Parmesan").focus());
       press("Escape");
@@ -1530,12 +1573,22 @@ describe("WideApp", () => {
         "Copy list ID",
         "Delete list",
       ]);
-      await waitFor(() => expect(items[0]).toHaveAttribute("data-highlighted"));
+      const onTimeout = menuHighlightTimeout(pass, menu);
+      await waitFor(
+        () => expect(items[0]).toHaveAttribute("data-highlighted"),
+        { onTimeout },
+      );
       // ↑ ↓ move inside it, and the board's keys leave the columns alone.
       press("ArrowDown");
-      await waitFor(() => expect(items[1]).toHaveAttribute("data-highlighted"));
+      await waitFor(
+        () => expect(items[1]).toHaveAttribute("data-highlighted"),
+        { onTimeout },
+      );
       press("ArrowUp");
-      await waitFor(() => expect(items[0]).toHaveAttribute("data-highlighted"));
+      await waitFor(
+        () => expect(items[0]).toHaveAttribute("data-highlighted"),
+        { onTimeout },
+      );
       // Esc closes it, and the keyboard is back on the column's head.
       press("Escape");
       await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
