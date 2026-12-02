@@ -175,6 +175,7 @@ struct ContentView: View {
                     feedbackAfterAccount = true
                     showsAccount = false
                 } : nil,
+                onAccountDeleted: { showsAccount = false },
                 path: $accountPath,
                 detent: $accountDetent
             )
