@@ -69,9 +69,10 @@ background and returns.
   (`build` or `triage`), and removes it when it ends. A manual `foreman
   build` or `triage` holds one too. A tick skips an issue whose job is still
   running, and leaves that job's worktree alone.
-- **Killed jobs.** A job removes its folder on every exit, so one whose
-  process has gone was killed (a reboot, out of memory, SIGKILL) before its
-  failure branch ran. The tick runs it then, once (#899). With an open PR,
+- **Killed jobs.** A job removes its folder on every exit but a signal's, so
+  one whose process has gone was killed (a reboot, out of memory, SIGTERM or
+  SIGKILL) before its failure branch ran. A folder with no pid yet counts as
+  running for a minute, while its job starts. The tick runs it then, once (#899). With an open PR,
   the issue goes to In review. Without one, a build gets `needs-decision`, a
   comment and an alert and goes to Define. A triage gets the same and goes to
   Ideas, and its marker is cleared. An item In progress with no job folder

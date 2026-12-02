@@ -2778,6 +2778,23 @@ echo "$LIVE" > "$JOBS/54/pid"
 expect "not while a live job holds it"                           "1"     "$(hold_job triage 54; echo $?)"
 echo "$DEAD" > "$JOBS/54/pid"
 expect "a killed one's is taken over"                            "0 triage" "$(hold_job triage 54; echo "$? $(cat "$JOBS/54/kind")")"
+
+# start_job writes the pid after the launch: a folder with none is starting for a minute, then killed.
+rm -rf "$JOBS"; mkdir -p "$JOBS/56"; echo build > "$JOBS/56/kind"
+expect "a job folder with no pid yet is running"                 "56"    "$( (job_died() { echo died; }; running_jobs "$KILL_BOARD") )"
+touch -t 202601010000 "$JOBS/56"
+expect "and after a minute it was killed"                        "died"  "$( (job_died() { echo died; }; running_jobs "$KILL_BOARD") 2>&1)"
+# A background job's folder: its own pid, gone on a normal exit, kept when SIGTERM stops it.
+job_proc() { # exit|term -> whether $JOBS/57 is still there after the job ends that way
+  rm -rf "$JOBS"; mkdir -p "$JOBS/57"
+  bash -c 'source "$1"; job_traps 57; echo $$ > "$JOBS/57/seen"; [ "$2" = term ] || exit 0; sleep 30 >/dev/null & wait' _ "$here/foreman.sh" "$1" & local p=$!
+  for _ in $(seq 50); do [ -s "$JOBS/57/seen" ] && break; sleep 0.1; done
+  [ "$1" != term ] || kill -TERM "$p"
+  wait "$p" 2>/dev/null
+  if [ -d "$JOBS/57" ]; then echo "kept $([ "$(cat "$JOBS/57/pid")" = "$(cat "$JOBS/57/seen")" ] && echo own-pid)"; else echo gone; fi
+}
+expect "a job removes its folder when it exits"                  "gone"  "$(job_proc exit)"
+expect "but not when SIGTERM stops it, and it wrote its own pid" "kept own-pid" "$(job_proc term)"
 kill "$LIVE" 2>/dev/null; rm -rf "$JOBS" "$WORKTREES" "$LOCK"
 
 # ---- the job's PATH ----

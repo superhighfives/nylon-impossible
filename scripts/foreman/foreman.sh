@@ -3365,13 +3365,16 @@ self_update() { # run the merged foreman next tick (atomic: this process keeps i
 # in the background (`foreman job`) and returns: the next tick can merge, run
 # review rounds and specs, and start more, up to $MAX_JOBS. Each job holds
 # $JOBS/<issue>, with its pid and its kind (build or triage), and removes it
-# on every exit. So one whose process has gone was killed (a reboot, out of
-# memory, SIGKILL) before its failure branch could run: job_died runs it. A
-# manual `foreman build` or `triage` holds one too.
+# on every exit but a signal's. So one whose process has gone was killed (a
+# reboot, out of memory, SIGTERM or SIGKILL) before its failure branch could
+# run: job_died runs it. A manual `foreman build` or `triage` holds one too.
 
-job_running() { # issue -> 0 if a background job for it is alive
-  local pid; pid=$(cat "$JOBS/$1/pid" 2>/dev/null) || return 1
-  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+job_running() { # issue -> 0 if a background job for it is alive, or its folder was made under a minute ago and has no pid yet
+  local pid; pid=$(cat "$JOBS/$1/pid" 2>/dev/null || true)
+  if [ -n "$pid" ]; then kill -0 "$pid" 2>/dev/null; return; fi
+  # start_job writes the pid after the launch, so a tick killed in between
+  # leaves none, though the job may be alive (it writes its own, job_traps).
+  [ -n "$(find "$JOBS/$1" -maxdepth 0 -mmin -1 2>/dev/null)" ]
 }
 
 running_jobs() { # board_json -> the issues with a live job, one a line; handles and clears the jobs that were killed
@@ -3657,13 +3660,21 @@ cmd_build() {
   build "$board" "$n"
 }
 
+job_traps() { # issue -> a background job writes its own pid, and removes its folder on exit, but not when a signal stops it
+  [ ! -d "$JOBS/$1" ] || echo $$ > "$JOBS/$1/pid"
+  # Expanded now: the issue is gone by the time EXIT runs under set -u.
+  # shellcheck disable=SC2064
+  trap "rm -rf '$JOBS/$1'" EXIT
+  # bash runs EXIT on SIGTERM too (launchd at shutdown, a plain kill). The
+  # failure branch hasn't run then, so the folder stays for job_died.
+  trap 'trap - EXIT; exit 143' TERM
+}
+
 cmd_job() { # build|triage issue: one the tick started; it reads the board itself, since the tick's is old by now
   if [ "${1:-}" = ios ]; then shift; cmd_ios_job "$@"; return; fi
   local kind="${1:?build or triage}" n="${2:?issue number}" board
   mkdir -p "$HOME_DIR"
-  # Expanded now: n is local, and gone by the time EXIT runs under set -u.
-  # shellcheck disable=SC2064
-  trap "rm -rf '$JOBS/$n'" EXIT
+  job_traps "$n"
   use_token
   board=$(board_json) || die "#$n: couldn't read the board"
   spec_column "$board"
