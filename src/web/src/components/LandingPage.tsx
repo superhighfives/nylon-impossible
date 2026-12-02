@@ -1,6 +1,6 @@
-import { SignInButton, useClerk } from "@clerk/tanstack-react-start";
+import { SignInButton } from "@clerk/tanstack-react-start";
 import { Link } from "@tanstack/react-router";
-import { type FormEvent, Fragment, useId, useState } from "react";
+import { Fragment } from "react";
 import { Button } from "./ui";
 
 /** The headline and subhead, kept together so they're easy to change. */
@@ -10,7 +10,6 @@ export const LANDING_COPY = {
   subhead:
     "Things you don't get to move along on their own, and done means gone. The same on the web, iPhone and Mac.",
   eyebrow: "Coming soon",
-  joined: "You're on the list. We'll email you when it's ready.",
 };
 
 /** The three horizons, in the order todos move through them. */
@@ -115,95 +114,6 @@ function Shot({
   );
 }
 
-/**
- * Clerk API errors carry a readable message on their first entry. The cast is
- * a third-party boundary: Clerk's error shape isn't exported, so every field
- * is optional-chained with a fallback.
- */
-function errorMessage(error: unknown): string {
-  const first = (
-    error as { errors?: { longMessage?: string; message?: string }[] }
-  )?.errors?.[0];
-  return (
-    first?.longMessage ?? first?.message ?? "Something went wrong. Try again."
-  );
-}
-
-/**
- * Email sign-up for the waitlist. Clerk holds the entries (waitlist mode is
- * on for the instance), so approving someone sends their invite from there.
- */
-function WaitlistForm() {
-  const clerk = useClerk();
-  const inputId = useId();
-  const errorId = useId();
-  const [email, setEmail] = useState("");
-  const [status, setStatus] = useState<"idle" | "sending" | "joined">("idle");
-  const [error, setError] = useState<string | null>(null);
-
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setStatus("sending");
-    setError(null);
-    try {
-      await clerk.joinWaitlist({ emailAddress: email.trim() });
-      setStatus("joined");
-    } catch (err) {
-      setError(errorMessage(err));
-      setStatus("idle");
-    }
-  }
-
-  if (status === "joined") {
-    return (
-      <p role="status" className="text-n-landing-status">
-        {LANDING_COPY.joined}
-      </p>
-    );
-  }
-
-  return (
-    <form onSubmit={onSubmit} className="space-y-2">
-      <label htmlFor={inputId} className="sr-only">
-        Email
-      </label>
-      <div className="flex flex-col gap-3 sm:flex-row">
-        <input
-          id={inputId}
-          type="email"
-          name="email"
-          autoComplete="email"
-          required
-          placeholder="you@example.com"
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? errorId : undefined}
-          className="h-11 min-w-0 rounded-n-field border border-n-hairline bg-n-canvas px-4 text-n-landing-input text-n-ink placeholder:text-n-ink-subtle n-focus sm:flex-1"
-        />
-        <Button
-          type="submit"
-          variant="primary"
-          size="lg"
-          disabled={status === "sending"}
-          className="sm:w-auto"
-        >
-          Join the waitlist
-        </Button>
-      </div>
-      {error && (
-        <p
-          id={errorId}
-          role="alert"
-          className="text-n-landing-error text-n-overdue"
-        >
-          {error}
-        </p>
-      )}
-    </form>
-  );
-}
-
 export function LandingPage() {
   return (
     <div className="min-h-dvh bg-n-canvas text-n-ink">
@@ -244,7 +154,6 @@ export function LandingPage() {
                 </strong>{" "}
                 {LANDING_COPY.subhead}
               </p>
-              <WaitlistForm />
             </div>
           </section>
 
