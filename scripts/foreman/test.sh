@@ -651,7 +651,7 @@ sleep 60 & LIVE=$!
 true & DEAD=$!; wait "$DEAD"
 rm -rf "$JOBS"; mkdir -p "$JOBS/11" "$JOBS/12"
 echo "$LIVE" > "$JOBS/11/pid"; echo "$DEAD" > "$JOBS/12/pid"
-expect "a live job is running"                       "11"   "$(running_jobs | paste -sd' ' -)"
+expect "a live job is running"                       "11"   "$( (job_died() { :; }; running_jobs "$BOARD") | paste -sd' ' -)"
 expect "and a dead one's lock is cleared"            "no"   "$([ -d "$JOBS/12" ] && echo yes || echo no)"
 
 starts() { # open-prs feedback-report -> what start_pass starts on $BOARD, as "kind#n"
@@ -680,6 +680,7 @@ for _ in $(seq 50); do [ -s "$tmp/fakebin/args" ] && break; sleep 0.1; done
 JOBPID=$(cat "$JOBS/77/pid" 2>/dev/null)
 expect "a started job runs foreman job with its kind and issue"  "job build 77"  "$(cat "$tmp/fakebin/args" 2>/dev/null)"
 expect "and is running"                                          "77"           "$(running_jobs | paste -sd' ' -)"
+expect "its kind is recorded, for if it's killed"                "build"        "$(cat "$JOBS/77/kind" 2>/dev/null)"
 expect "in its own process group"                                "yes"  "$([ "$(ps -o pgid= -p "$JOBPID" | tr -d ' ')" != "$(ps -o pgid= -p $$ | tr -d ' ')" ] && echo yes || echo no)"
 expect "a second start of the same issue is refused"             "1"    "$( (log() { :; }; start_job build 77); echo $?)"
 kill "$JOBPID" 2>/dev/null; rm -rf "$JOBS/77"
@@ -2678,6 +2679,106 @@ expect "changed source and no identity: it says how to get one" \
   "capture helper: no code-signing identity. Sign in to Xcode for an Apple Development certificate, or make a self-signed" \
   "$(helper_identity() { return 1; }; helper_build "$src" | head -n 1)"
 rm -rf "$HELPER" "$src" "$OPEN_CALLS" "$tmp/bin/open"
+
+# ---- the tick lock (#899) ----
+echo "the tick lock"
+
+# Each taker is its own bash process, with its own $$, and stays alive a
+# while so the other sees a live pid. mkdir sleeps for a second after making
+# $LOCK: the gap between the mkdir and the pid write, where the race was.
+taker() { # start-delay -> "held" or "busy"
+  bash -c 'source "$1"; set +e
+    mkdir() { command mkdir "$@" || return; [ "$1" != "$LOCK" ] || sleep 1; }
+    sleep "$2"; if take_lock; then echo held; else echo busy; fi; sleep 3' _ "$here/foreman.sh" "$1"
+}
+two_takers() { # start-delay-of-the-second -> both outcomes, sorted
+  taker 0 > "$tmp/taker-a" & local a=$!
+  taker "$1" > "$tmp/taker-b" & local b=$!
+  wait "$a" "$b"
+  sort "$tmp/taker-a" "$tmp/taker-b" | paste -sd' ' -
+}
+rm -rf "$LOCK" "$LOCK.break"
+expect "two takers at once: one holds the lock"                 "busy held"  "$(two_takers 0.3)"
+true & DEAD=$!; wait "$DEAD"
+rm -rf "$LOCK"; mkdir -p "$LOCK"; echo "$DEAD" > "$LOCK/pid"
+expect "from a crashed tick's lock, together: one holds it"     "busy held"  "$(two_takers 0)"
+rm -rf "$LOCK"; mkdir -p "$LOCK"; echo "$DEAD" > "$LOCK/pid"
+expect "and a moment apart: one holds it"                       "busy held"  "$(two_takers 0.3)"
+expect "the break lock is gone after"                           "no"         "$([ -d "$LOCK.break" ] && echo yes || echo no)"
+rm -rf "$LOCK"; mkdir -p "$LOCK"; echo "$DEAD" > "$LOCK/pid"
+expect "one taker breaks a crashed tick's lock"                 "0 $$"       "$(take_lock; echo "$? $(cat "$LOCK/pid")")"
+rm -rf "$LOCK"; mkdir -p "$LOCK"; touch -t 202601010000 "$LOCK"
+expect "an empty lock under a minute old is busy, older is stale" "1 0"      "$(touch "$LOCK"; take_lock; a=$?; touch -t 202601010000 "$LOCK"; take_lock; echo "$a $?")"
+rm -rf "$LOCK"; mkdir -p "$LOCK" "$LOCK.break"; echo "$DEAD" > "$LOCK/pid"; touch -t 202601010000 "$LOCK.break"
+expect "a crashed breaker's lock is cleared, for the next taker" "1 0"       "$(take_lock; a=$?; take_lock; echo "$a $?")"
+sleep 60 & LIVE=$!
+rm -rf "$LOCK"; mkdir -p "$LOCK"; echo "$LIVE" > "$LOCK/pid"
+release_lock
+expect "an exit leaves a lock another process holds"            "$LIVE"      "$(cat "$LOCK/pid" 2>/dev/null)"
+echo $$ > "$LOCK/pid"; release_lock
+expect "and removes its own"                                    "no"         "$([ -d "$LOCK" ] && echo yes || echo no)"
+
+# ---- the shots worktree and killed jobs (#899) ----
+echo "shots and killed jobs"
+
+rm -rf "$JOBS" "$WORKTREES"; mkdir -p "$JOBS/shots-60" "$WORKTREES/shots-60"
+echo "$LIVE" > "$JOBS/shots-60/pid"
+sweep() { ( gh() { :; }; rm_worktree() { echo "$1"; }; log() { :; }; cleanup_worktrees ) | paste -sd' ' -; }
+expect "cleanup leaves a running shots worktree alone"          ""         "$(sweep)"
+expect "and a shots run isn't a job"                            ""         "$(running_jobs "$FB_BOARD")"
+echo "$DEAD" > "$JOBS/shots-60/pid"
+expect "once its process has gone, cleanup removes it"          "shots-60" "$(sweep)"
+expect "a dead shots run isn't a killed job, and is cleared"    "gone"     "$( (job_died() { echo died; }; running_jobs "$FB_BOARD"); [ -d "$JOBS/shots-60" ] && echo kept || echo gone)"
+# fix_shots holds shots-<pr> around fix_shots_run, whose early returns can't leave it behind.
+held=$( ( disk_ok() { :; }; lane_wait() { :; }; ios_tidy() { :; }; lane_release() { :; }
+  fix_shots_run() { cat "$JOBS/shots-$1/pid"; return 0; }
+  fix_shots 61 9 foreman/9-x "$tmp/none.json" ) )
+expect "fix_shots holds shots-<pr> with its pid while it runs"  "$$ no"    "$held $([ -d "$JOBS/shots-61" ] && echo yes || echo no)"
+
+KILL_BOARD=$(jq -c '.items.nodes += [
+  {id:"I50", status:{name:"In progress"}, content:{__typename:"Issue", number:50, state:"OPEN"}},
+  {id:"I52", status:{name:"In progress"}, content:{__typename:"Issue", number:52, state:"OPEN"}},
+  {id:"I53", status:{name:"In progress"}, content:{__typename:"Issue", number:53, state:"OPEN"}}]' <<<"$FB_BOARD")
+killed() { # kind issue open-pr ticks [board] -> the calls those ticks' running_jobs made, for a killed job of that kind
+  ( : > "$CALLS"; rm -rf "$JOBS"; mkdir -p "$JOBS/$2"; echo "$DEAD" > "$JOBS/$2/pid"; [ -z "$1" ] || echo "$1" > "$JOBS/$2/kind"
+    SPEC_COL=Specced KILLED_PR="$3"
+    gh() { echo "$*" >> "$CALLS"; [ "$1 $2" != "${GH_FAIL:-}" ] || return 1; [ "$1 $2" != "pr list" ] || echo "$KILLED_PR"; }
+    alert() { echo "alert $*" >> "$CALLS"; }; event() { :; }; log() { :; }
+    rm_worktree() { echo "rm_worktree $1" >> "$CALLS"; }
+    for _ in $(seq "$4"); do running_jobs "${5:-$KILL_BOARD}"; done
+    echo "listed:$([ -d "$JOBS/$2" ] && echo kept || echo gone)" >> "$CALLS"; cat "$CALLS" )
+}
+count() { grep -cF -- "$1" <<<"$calls"; }
+calls=$(killed build 50 "" 2)
+expect "a killed build, two ticks: needs-decision once"          "1"     "$(count '--add-label needs-decision')"
+expect "one comment, saying its job was killed"                  "1"     "$(grep -c '^issue comment 50 .*build stopped without a PR or a question (its job was killed)' <<<"$calls")"
+expect "back to Specced"                                         "1"     "$(count '--single-select-option-id o-specced')"
+expect "and one alert"                                           "1"     "$(count 'alert build of #50 failed (its job was killed)')"
+expect "its worktree is removed, and so is the job's folder"     "1 1"   "$(count 'rm_worktree 50') $(count 'listed:gone')"
+calls=$(killed build 50 70 2)
+expect "killed after opening its PR: In review, nothing else"    "1 0 0 0" "$(count 'o-review') $(count 'alert') $(count 'issue comment') $(count 'rm_worktree')"
+calls=$(killed build 50 70 1 "$(jq -c '(.items.nodes[] | select(.content.number == 50) | .status.name) = "In review"' <<<"$KILL_BOARD")")
+expect "and left alone if it's in review already"                "0"     "$(count 'item-edit')"
+calls=$( (rm -rf "$JOBS"; : > "$CALLS"; gh() { echo "$*" >> "$CALLS"; }; alert() { echo "alert $*" >> "$CALLS"; }
+  running_jobs "$KILL_BOARD"; running_jobs "$KILL_BOARD"; cat "$CALLS") )
+expect "In progress with no job folder is left alone"            ""      "$calls"
+mkdir -p "$FEEDBACK"; now > "$FEEDBACK/52"
+calls=$(killed triage 52 "" 2)
+expect "a killed triage: needs-decision, Ideas, one alert"       "1 1 1" "$(count '--add-label needs-decision') $(count 'o-ideas') $(count 'alert triage of feedback #52 stopped without a PR or a spec (its job was killed)')"
+expect "and its triage marker is removed"                        "no"    "$([ -e "$FEEDBACK/52" ] && echo yes || echo no)"
+calls=$(GH_FAIL="pr list"; killed build 53 "" 1)
+expect "GitHub can't be asked: kept for the next tick"           "0 1"   "$(count 'alert') $(count 'listed:kept')"
+calls=$(DRY=1; killed build 53 "" 1)
+expect "a dry run changes nothing"                               "0 1"   "$(count 'issue edit') $(count 'listed:kept')"
+
+# foreman build and triage by hand hold the issue's job folder too.
+rm -rf "$JOBS"
+expect "a manual run holds the job, with its kind"               "0 $$ build" "$(hold_job build 54; echo "$? $(cat "$JOBS/54/pid") $(cat "$JOBS/54/kind")")"
+echo "$LIVE" > "$JOBS/54/pid"
+expect "not while a live job holds it"                           "1"     "$(hold_job triage 54; echo $?)"
+echo "$DEAD" > "$JOBS/54/pid"
+expect "a killed one's is taken over"                            "0 triage" "$(hold_job triage 54; echo "$? $(cat "$JOBS/54/kind")")"
+kill "$LIVE" 2>/dev/null; rm -rf "$JOBS" "$WORKTREES" "$LOCK"
 
 # ---- the job's PATH ----
 jp="$tmp/job-path"; mkdir -p "$jp/bin" "$jp/bun" "$jp/node"
