@@ -256,7 +256,16 @@ export async function gmailAddonToggle(c: Context<Env>) {
   const ticked =
     readFormInput(event, doneInputName(todoId)) === ADDON_DONE_VALUE;
   const done = ticked || !before?.completed;
-  const updated = await setTodoCompleted(db, c.env, userId, todoId, done);
+  // A repeat's row names the occurrence it showed, so a second tick for it
+  // (a double submit, a retry, an old card) doesn't move it on again.
+  const dueParam = readParameter(event, "due");
+  const shownDue = dueParam ? Number(dueParam) : Number.NaN;
+  const expectedDueDate = Number.isFinite(shownDue)
+    ? new Date(shownDue)
+    : undefined;
+  const updated = await setTodoCompleted(db, c.env, userId, todoId, done, {
+    expectedDueDate,
+  });
 
   if (!done && updated) {
     const listId = updated.listId;

@@ -168,6 +168,12 @@ export async function cascadeCompletion(
  *   - completion cascades to subtasks.
  * Then pokes connected web/iOS clients to sync. Returns the updated row, or
  * null if the todo doesn't exist or isn't owned by `userId`.
+ *
+ * `expectedDueDate` is the due day of the occurrence the caller showed (the
+ * Gmail card sends it for repeats). A completion then only writes while the
+ * stored row is still that occurrence, open: a second tick for it, or a tick
+ * on an old card after it was done or moved elsewhere, writes nothing, skips
+ * the cascade and the sync poke, and returns the row as it is.
  */
 export async function setTodoCompleted(
   db: Db,
@@ -175,6 +181,7 @@ export async function setTodoCompleted(
   userId: string,
   todoId: string,
   completed: boolean,
+  opts: { expectedDueDate?: Date } = {},
 ): Promise<typeof todos.$inferSelect | null> {
   const [existing] = await db
     .select()
@@ -187,6 +194,14 @@ export async function setTodoCompleted(
   const updates: Record<string, unknown> = { completed, updatedAt: now };
 
   const completingRow = completed === true && existing.completed === false;
+
+  // The occurrence the caller showed is no longer the stored one: it was
+  // already done (a repeat rolled on) or moved by hand. Nothing to complete.
+  const { expectedDueDate } = opts;
+  const guarded = completingRow && expectedDueDate !== undefined;
+  if (guarded && existing.dueDate?.getTime() !== expectedDueDate.getTime()) {
+    return existing;
+  }
 
   // A recurring todo being completed advances its dueDate to the next
   // occurrence rather than persisting the completion.
@@ -215,10 +230,28 @@ export async function setTodoCompleted(
   // Completing a pinned todo unpins it — it sorts as an ordinary done todo.
   if (completingRow && existing.pinned) updates.pinned = false;
 
-  await db
-    .update(todos)
-    .set(updates)
-    .where(and(eq(todos.id, todoId), eq(todos.userId, userId)));
+  const owned = and(eq(todos.id, todoId), eq(todos.userId, userId));
+  if (guarded) {
+    // Compare-and-set on the occurrence read above, so a request that moved
+    // it on between the read and this write wins and this one writes nothing.
+    const written = await db
+      .update(todos)
+      .set(updates)
+      .where(
+        and(
+          owned,
+          eq(todos.dueDate, expectedDueDate),
+          eq(todos.completed, false),
+        ),
+      )
+      .returning({ id: todos.id });
+    if (written.length === 0) {
+      const [current] = await db.select().from(todos).where(owned);
+      return current ?? null;
+    }
+  } else {
+    await db.update(todos).set(updates).where(owned);
+  }
 
   if (existing.parentId == null && completed !== existing.completed) {
     await cascadeCompletion(db, userId, todoId, completed, now);
