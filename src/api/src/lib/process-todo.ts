@@ -10,7 +10,7 @@ import { chunkForD1 } from "@nylon-impossible/shared/d1";
 import * as Sentry from "@sentry/cloudflare";
 import { getTableColumns } from "drizzle-orm";
 import { generateNKeysBetween } from "fractional-indexing";
-import { type Db, eq, inArray, todos, todoUrls } from "./db";
+import { and, type Db, eq, inArray, sql, todos, todoUrls } from "./db";
 import { notifySync } from "./notify-sync";
 import {
   extractUrlsFromText,
@@ -18,6 +18,21 @@ import {
   titleFromUrlMetadata,
 } from "./url-helpers";
 import { fetchUrlMetadataResult } from "./url-metadata";
+
+/**
+ * The stamp of a write made by link processing rather than by the user: the
+ * retitle, the bump that carries a link card to clients, and the sync's notes
+ * clean-up. It keeps the row's stamp from before the first of a run of link
+ * writes in `linkBaseUpdatedAt` (SQLite reads the old row on the right of a
+ * SET), so `/todos/sync` can still apply a device change made in between
+ * (#891). Any other write clears it through the column's `$onUpdate`.
+ */
+export function linkWriteStamp(updatedAt: Date) {
+  return {
+    updatedAt,
+    linkBaseUpdatedAt: sql<Date>`coalesce(${todos.linkBaseUpdatedAt}, ${todos.updatedAt})`,
+  };
+}
 
 /** A link row queued for fetching. */
 export interface TodoLinkRef {
@@ -188,6 +203,8 @@ export async function fetchTodoLinks(
  * Once the fetch says what's actually there, that placeholder is replaced: a
  * tweet becomes its opening line, a page becomes its title. A title the user
  * wrote is never touched, and neither is a placeholder we couldn't improve on.
+ * The title is marked as fetched (`titleSource: "link"`), so a rename the
+ * device sends later beats it whatever its stamp (`/todos/sync`).
  *
  * Returns the new title, or null when nothing changed.
  */
@@ -225,11 +242,14 @@ export async function applyLinkTitle(
   const derived = titleFromUrlMetadata(source.url, source);
   if (!derived || derived === todo.title) return null;
 
-  await db
+  // Only over the title read above: a rename that landed while the links were
+  // read is the user's, and stays.
+  const written = await db
     .update(todos)
-    .set({ title: derived, updatedAt: new Date() })
-    .where(eq(todos.id, todoId));
-  return derived;
+    .set({ title: derived, titleSource: "link", ...linkWriteStamp(new Date()) })
+    .where(and(eq(todos.id, todoId), eq(todos.title, todo.title)))
+    .returning({ id: todos.id });
+  return written.length > 0 ? derived : null;
 }
 
 /**
@@ -261,7 +281,7 @@ export async function finishTodoLinks(
       if (!retitled) {
         await db
           .update(todos)
-          .set({ updatedAt: now })
+          .set(linkWriteStamp(now))
           .where(eq(todos.id, todoId));
       }
     }),

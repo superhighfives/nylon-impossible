@@ -4,7 +4,7 @@ import {
   serializeUrl,
 } from "@nylon-impossible/shared/serialize";
 import { describe, expect, it } from "vitest";
-import type { Todo, TodoUrl } from "@/lib/schema";
+import { type Todo, type TodoUrl, userTitle } from "@/lib/schema";
 import type { TodoWithUrls } from "@/types/database";
 
 // getTodos answers with the shared serializers, the same shape the API sends:
@@ -31,6 +31,8 @@ const todo: Todo = {
   pinned: true,
   createdAt: at,
   updatedAt: at,
+  titleSource: "link",
+  linkBaseUpdatedAt: at,
 };
 
 const url: TodoUrl = {
@@ -104,5 +106,20 @@ describe("getTodos' todo shape", () => {
       },
     } as unknown as Parameters<typeof loadUrlsByTodoId>[0];
     expect((await loadUrlsByTodoId(db, [])).size).toBe(0);
+  });
+});
+
+describe("link processing's marks", () => {
+  it("aren't sent to clients", () => {
+    const shaped = serializeTodo(todo);
+    expect(shaped).not.toHaveProperty("titleSource");
+    expect(shaped).not.toHaveProperty("linkBaseUpdatedAt");
+  });
+
+  it("a title the user chose clears the fetched-title mark (updateTodo)", () => {
+    expect(userTitle("My title")).toEqual({
+      title: "My title",
+      titleSource: null,
+    });
   });
 });

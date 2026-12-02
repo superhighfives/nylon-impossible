@@ -112,6 +112,23 @@ export const todos = sqliteTable(
     // column is still called `sticky` (the old word) — renaming the property
     // in code avoids a table rebuild for a cosmetic change.
     pinned: integer("sticky", { mode: "boolean" }).notNull().default(false),
+    // "link" when the title was written by link processing (`applyLinkTitle`,
+    // the page's title in place of a "Check x.com" placeholder), null when the
+    // user chose it. A device's rename beats a fetched title whatever the
+    // timestamps, and a placeholder never undoes one (`/todos/sync`). Every
+    // write of a title the user chose sets it back to null: a new title writer
+    // should spread `userTitle()` rather than set `title` alone. Not sent to
+    // clients.
+    titleSource: text("title_source", { enum: ["link"] }),
+    // The row's `updatedAt` from before link processing last wrote it (the
+    // retitle, the bump that carries a link card, the notes clean-up). Non-null
+    // means the newest write was link processing, so `/todos/sync` still
+    // applies a device change made in between, even though its stamp is older.
+    // Any other write clears it through `$onUpdate`, which Drizzle applies to
+    // every update that doesn't set the column. Not sent to clients.
+    linkBaseUpdatedAt: integer("link_base_updated_at", {
+      mode: "timestamp",
+    }).$onUpdate(() => sql`null`),
   },
   (table) => [
     index("idx_todos_user_id").on(table.userId),
@@ -132,6 +149,14 @@ export const todos = sqliteTable(
     ),
   ],
 );
+
+/**
+ * The columns a title the user chose writes: the title, and no fetched-title
+ * mark, so link processing's title never comes back over it (#891).
+ */
+export function userTitle(title: string) {
+  return { title, titleSource: null };
+}
 
 // Links a Google identity (from the Gmail side-panel add-on) to a Nylon Clerk
 // user. The add-on runs as a Google identity; card actions need the matching

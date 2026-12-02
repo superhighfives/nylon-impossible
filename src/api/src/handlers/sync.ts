@@ -22,6 +22,7 @@ import { z } from "zod/v4";
 import {
   and,
   asc,
+  type Db,
   eq,
   getDb,
   gt,
@@ -30,18 +31,27 @@ import {
   type Todo,
   todos,
   todoUrls,
+  userTitle,
 } from "../lib/db";
 import { ensureUser } from "../lib/ensure-user";
 import { apiError, apiValidationError, readJsonBody } from "../lib/errors";
 import { listIdSchema } from "../lib/list-id";
 import { pinnedRequestFields, resolvePinned } from "../lib/pinned";
-import { finishTodoLinks, insertTodoUrls } from "../lib/process-todo";
+import {
+  finishTodoLinks,
+  insertTodoUrls,
+  linkWriteStamp,
+} from "../lib/process-todo";
 import {
   cascadeCompletion,
   effectiveRecurrence,
   rollForward,
 } from "../lib/todos-core";
-import { extractUrlsFromText, truncateTitle } from "../lib/url-helpers";
+import {
+  extractUrlsFromText,
+  isPlaceholderTitle,
+  truncateTitle,
+} from "../lib/url-helpers";
 import type { Env } from "../types";
 
 const recurrenceSchema = z.object({
@@ -117,6 +127,46 @@ function remoteWins(
     localUpdatedAt: change.updatedAt,
     remoteUpdatedAt: existing.updatedAt,
   };
+}
+
+/**
+ * Whether a change older than the stored todo was made while link processing
+ * wrote it: the row's newest write was the retitle, the link-card bump or the
+ * notes clean-up, and the change is no older than the write before those. The
+ * link write is the server's, so it never beats an edit made on the device
+ * (#891); the change applies as if it had won.
+ */
+function madeDuringLinkWrite(change: SyncChange, existing: Todo): boolean {
+  return (
+    existing.linkBaseUpdatedAt !== null &&
+    change.updatedAt >= existing.linkBaseUpdatedAt
+  );
+}
+
+/**
+ * What a change's title does to a title link processing fetched
+ * (`titleSource: "link"`), whatever the timestamps:
+ *   - "rename": it differs, and isn't a placeholder for any of the todo's
+ *     links, so the user typed it. It replaces the fetched title.
+ *   - "keep": it's a placeholder, sent by a device that hadn't pulled the
+ *     fetched title yet. The fetched title stays.
+ * Null when the stored title wasn't fetched, or the change doesn't alter it.
+ */
+async function fetchedTitleRule(
+  db: Db,
+  change: SyncChange,
+  existing: Todo,
+): Promise<"rename" | "keep" | null> {
+  if (existing.titleSource !== "link" || !change.title) return null;
+  if (truncateTitle(change.title) === existing.title) return null;
+  const links = await db
+    .select({ url: todoUrls.url })
+    .from(todoUrls)
+    .where(eq(todoUrls.todoId, existing.id));
+  const title = change.title;
+  return links.some((link) => isPlaceholderTitle(title, link.url))
+    ? "keep"
+    : "rename";
 }
 
 /** A todo whose links need storing. explicitUrls takes priority over regex extraction. */
@@ -203,8 +253,11 @@ export async function syncTodos(c: Context<Env>) {
     if (change.deleted) {
       // Delete if exists and owned by user
       if (existing) {
-        // Last write wins for deletes too
-        if (change.updatedAt >= existing.updatedAt) {
+        // Last write wins for deletes too, except over a link write
+        if (
+          change.updatedAt >= existing.updatedAt ||
+          madeDuringLinkWrite(change, existing)
+        ) {
           await db.delete(todos).where(eq(todos.id, normalizedId));
         } else {
           conflicts.push(remoteWins(normalizedId, change, existing));
@@ -212,8 +265,12 @@ export async function syncTodos(c: Context<Env>) {
       }
       // If doesn't exist, nothing to delete
     } else if (existing) {
-      // Update existing - last write wins
-      if (change.updatedAt >= existing.updatedAt) {
+      // Update existing - last write wins, except that link processing's
+      // write never beats the device, and a fetched title follows
+      // `fetchedTitleRule` whatever the timestamps.
+      const wins = change.updatedAt >= existing.updatedAt;
+      const titleRule = await fetchedTitleRule(db, change, existing);
+      if (wins || madeDuringLinkWrite(change, existing)) {
         const nextRecurrence = await effectiveRecurrence(
           db,
           userId,
@@ -274,10 +331,25 @@ export async function syncTodos(c: Context<Env>) {
         const listIdToWrite =
           ownedListId ?? recurrencePlacementListId ?? existing.listId;
         const listChanged = listIdToWrite !== existing.listId;
+        const titleToWrite =
+          change.title && titleRule !== "keep"
+            ? truncateTitle(change.title)
+            : existing.title;
+        // When the stored row differs from plain last write wins (an older
+        // change applied over a link write, or a fetched title kept), stamp
+        // the sync's own time, so the device applies the merged row and other
+        // clients pull it.
+        const merged = !wins || titleRule === "keep";
+        const stamp = merged
+          ? new Date(Math.max(syncedAt.getTime(), change.updatedAt.getTime()))
+          : change.updatedAt;
         await db
           .update(todos)
           .set({
-            title: change.title ? truncateTitle(change.title) : existing.title,
+            title: titleToWrite,
+            // A title the user chose isn't a fetched one any more.
+            titleSource:
+              titleToWrite === existing.title ? existing.titleSource : null,
             notes: change.notes !== undefined ? change.notes : existing.notes,
             completed: completedToWrite,
             completedAt: completedAtToWrite,
@@ -286,10 +358,8 @@ export async function syncTodos(c: Context<Env>) {
             recurrence: nextRecurrence,
             pinned: pinnedToWrite,
             listId: listIdToWrite,
-            listEnteredAt: listChanged
-              ? change.updatedAt
-              : existing.listEnteredAt,
-            updatedAt: change.updatedAt,
+            listEnteredAt: listChanged ? stamp : existing.listEnteredAt,
+            updatedAt: stamp,
           })
           .where(eq(todos.id, normalizedId));
         if (
@@ -302,10 +372,21 @@ export async function syncTodos(c: Context<Env>) {
             userId,
             normalizedId,
             change.completed,
-            change.updatedAt,
+            stamp,
           );
         }
         queueUrls(urlExtractionNeeded, normalizedId, change);
+      } else if (titleRule === "rename" && change.title) {
+        // The rest lost to a newer edit that wasn't link processing, but a
+        // rename still beats a fetched title. Not a conflict: the edit that
+        // beat the rest is the user's own.
+        await db
+          .update(todos)
+          .set({
+            ...userTitle(truncateTitle(change.title)),
+            updatedAt: syncedAt,
+          })
+          .where(eq(todos.id, normalizedId));
       } else {
         conflicts.push(remoteWins(normalizedId, change, existing));
       }
@@ -466,38 +547,45 @@ export async function syncTodos(c: Context<Env>) {
         lastPosition: null,
       };
       const newUrls = extractedUrls.filter((url) => !existing.urls.has(url));
-      if (newUrls.length === 0) continue;
 
-      // Generate positions after the last existing position to avoid collisions
-      const urlPositions = generateNKeysBetween(
-        existing.lastPosition,
-        null,
-        newUrls.length,
-      );
-      const urlRows = newUrls.map((url, i) => {
-        const id = crypto.randomUUID();
-        urlsToFetch.push({ id, todoId, url });
-        return {
-          id,
-          todoId,
-          url,
-          position: urlPositions[i],
-          fetchStatus: "pending" as const,
-          createdAt: now,
-          updatedAt: now,
-        };
-      });
-      await insertTodoUrls(db, urlRows);
+      if (newUrls.length > 0) {
+        // Generate positions after the last existing position to avoid collisions
+        const urlPositions = generateNKeysBetween(
+          existing.lastPosition,
+          null,
+          newUrls.length,
+        );
+        const urlRows = newUrls.map((url, i) => {
+          const id = crypto.randomUUID();
+          urlsToFetch.push({ id, todoId, url });
+          return {
+            id,
+            todoId,
+            url,
+            position: urlPositions[i],
+            fetchStatus: "pending" as const,
+            createdAt: now,
+            updatedAt: now,
+          };
+        });
+        await insertTodoUrls(db, urlRows);
+      }
 
+      // Strip the stored links out of the notes, including ones stored
+      // already: a device change made while the link was processed applies
+      // over the clean-up and can put the link back (#891).
       if (!explicitUrls && notes) {
-        const cleanedNotes = notes
-          .replace(NOTES_PREFIXED_URL_REGEX, "")
-          .replace(NOTES_URL_REGEX, "")
-          .trim();
-        await db
-          .update(todos)
-          .set({ notes: cleanedNotes || null, updatedAt: now })
-          .where(eq(todos.id, todoId));
+        const cleanedNotes =
+          notes
+            .replace(NOTES_PREFIXED_URL_REGEX, "")
+            .replace(NOTES_URL_REGEX, "")
+            .trim() || null;
+        if (newUrls.length > 0 || cleanedNotes !== notes) {
+          await db
+            .update(todos)
+            .set({ notes: cleanedNotes, ...linkWriteStamp(now) })
+            .where(eq(todos.id, todoId));
+        }
       }
     }
 
