@@ -977,3 +977,170 @@ struct SyncBatchTests {
         #expect([TodoChange]().syncBatches().map(\.count) == [0])
     }
 }
+
+/// A change for a todo whose list was deleted on another device (#889). The
+/// server drops it, reports it in `conflicts`, and answers 200 with the rest.
+@Suite("SyncService, changes for a deleted list")
+struct SyncDeletedListTests {
+    private static let userId = "user_test_123"
+    private static let todayListId = "fb56f07a1c4d4e0b9a2f7c8e5d3b1a09"
+    private static let deletedListId = "6c1d0e2f-4a3b-4c5d-8e6f-7a8b9c0d1e2f"
+
+    /// A stand-in for /todos/sync with #889's fix: a change naming the
+    /// deleted list is dropped and reported. A move into it keeps the todo in
+    /// Today, saves the rest, and stamps it a second past the change, as the
+    /// server does since `updated_at` is stored in whole seconds.
+    @MainActor
+    private final class FakeServer {
+        var todos: [String: APITodo] = [:]
+
+        func handle(_ changes: [TodoChange]) -> SyncResponse {
+            var conflicts: [SyncConflict] = []
+            for change in changes {
+                let existing = todos[change.id]
+                guard change.listId == SyncDeletedListTests.deletedListId else {
+                    todos[change.id] = APITodo(
+                        id: change.id, userId: SyncDeletedListTests.userId,
+                        listId: change.listId ?? existing?.listId ?? SyncDeletedListTests.todayListId,
+                        title: change.title ?? existing?.title ?? "", completed: false,
+                        position: change.position,
+                        createdAt: change.updatedAt, updatedAt: change.updatedAt
+                    )
+                    continue
+                }
+                if let existing {
+                    let stamped = Date(
+                        timeIntervalSince1970: (change.updatedAt.timeIntervalSince1970 + 1).rounded(.down)
+                    )
+                    todos[change.id] = APITodo(
+                        id: change.id, userId: SyncDeletedListTests.userId, listId: existing.listId,
+                        title: change.title ?? existing.title, completed: false,
+                        position: change.position,
+                        createdAt: existing.createdAt, updatedAt: stamped
+                    )
+                    conflicts.append(SyncConflict(
+                        id: change.id, resolution: "remote",
+                        localUpdatedAt: change.updatedAt, remoteUpdatedAt: stamped
+                    ))
+                } else {
+                    conflicts.append(SyncConflict(
+                        id: change.id, resolution: "remote",
+                        localUpdatedAt: change.updatedAt, remoteUpdatedAt: change.updatedAt
+                    ))
+                }
+            }
+            return SyncResponse(
+                todos: Array(todos.values),
+                syncedAt: "2026-12-01T00:00:00.000Z",
+                conflicts: conflicts
+            )
+        }
+    }
+
+    @MainActor
+    private func makeService(
+        _ server: FakeServer
+    ) throws -> (SyncService, ModelContainer, MockAPIService) {
+        let api = MockAPIService()
+        api.syncHandler = { server.handle($0) }
+        let past = Date(timeIntervalSince1970: 1_800_000_000)
+        api.listsToReturn = [
+            APIList(
+                id: Self.todayListId, userId: Self.userId, name: "Today", kind: "system",
+                systemKind: "today", position: "a0", createdAt: past, updatedAt: past
+            )
+        ]
+        let container = try ModelContainer(
+            for: TodoItem.self, TodoUrl.self, TodoListModel.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+        let context = container.mainContext
+        context.insert(TodoListModel(
+            id: Self.todayListId, userId: Self.userId, name: "Today", kind: "system",
+            systemKind: .today, isSynced: true
+        ))
+        context.insert(TodoListModel(
+            id: Self.deletedListId, userId: Self.userId, name: "Groceries", position: "b0", isSynced: true
+        ))
+        try context.save()
+        let service = SyncService(authService: MockAuthService(), apiService: api)
+        service.setModelContext(context)
+        return (service, container, api)
+    }
+
+    @MainActor
+    private func insert(
+        _ title: String, listId: String, synced: Bool, into context: ModelContext
+    ) throws -> TodoItem {
+        let todo = TodoItem(title: title, userId: Self.userId, position: "a0")
+        todo.listKey = listId
+        todo.isSynced = synced
+        context.insert(todo)
+        try context.save()
+        return todo
+    }
+
+    private func isSuccess(_ state: SyncState) -> Bool {
+        if case .success = state { return true }
+        return false
+    }
+
+    @Test("A todo edited in a list deleted elsewhere goes, with the list, and isn't sent again")
+    @MainActor
+    func editInDeletedList() async throws {
+        let server = FakeServer()
+        let (service, container, api) = try makeService(server)
+        let context = container.mainContext
+        // Edited offline; the server lost it with the list.
+        _ = try insert("Edited offline", listId: Self.deletedListId, synced: false, into: context)
+        // Added offline; the server never saw it.
+        _ = try insert("Added offline", listId: Self.deletedListId, synced: false, into: context)
+        let today = try insert("Today, edited", listId: Self.todayListId, synced: false, into: context)
+        let todayId = today.id.uuidString.lowercased()
+
+        await service.sync()
+
+        #expect(isSuccess(service.state))
+        #expect(server.todos[todayId]?.title == "Today, edited")
+        let remaining = try context.fetch(FetchDescriptor<TodoItem>())
+        #expect(remaining.map(\.title) == ["Today, edited"])
+        let lists = try context.fetch(FetchDescriptor<TodoListModel>())
+        #expect(lists.map(\.id) == [Self.todayListId])
+
+        await service.sync()
+        #expect(api.syncRequests.count == 2)
+        #expect(api.syncRequests[1].isEmpty)
+        #expect(isSuccess(service.state))
+    }
+
+    @Test("A todo moved into a list deleted elsewhere goes back to its old list, keeping the edit")
+    @MainActor
+    func moveIntoDeletedList() async throws {
+        let server = FakeServer()
+        let (service, container, api) = try makeService(server)
+        let context = container.mainContext
+        let todo = try insert("Old title", listId: Self.todayListId, synced: true, into: context)
+        let id = todo.id.uuidString.lowercased()
+        server.todos[id] = APITodo(
+            id: id, userId: Self.userId, listId: Self.todayListId, title: "Old title",
+            completed: false, position: "a0", createdAt: todo.createdAt, updatedAt: todo.updatedAt
+        )
+
+        // Offline: rename it and move it into the list that's then deleted.
+        todo.title = "New title"
+        todo.listKey = Self.deletedListId
+        todo.markModified()
+        try context.save()
+
+        await service.sync()
+
+        #expect(isSuccess(service.state))
+        #expect(todo.listKey == Self.todayListId)
+        #expect(todo.title == "New title")
+        #expect(todo.isSynced)
+
+        await service.sync()
+        #expect(api.syncRequests.count == 2)
+        #expect(api.syncRequests[1].isEmpty)
+    }
+}
