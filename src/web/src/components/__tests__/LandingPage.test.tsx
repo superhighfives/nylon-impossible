@@ -1,15 +1,12 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { LANDING_COPY, LandingPage } from "../LandingPage";
-
-const joinWaitlist = vi.fn();
 
 vi.mock("@clerk/tanstack-react-start", () => ({
   SignInButton: ({ children }: { children: ReactNode }) => (
     <div>{children}</div>
   ),
-  useClerk: () => ({ joinWaitlist }),
 }));
 
 vi.mock("@tanstack/react-router", () => ({
@@ -20,54 +17,15 @@ vi.mock("@tanstack/react-router", () => ({
   ),
 }));
 
-function submitEmail(email: string) {
-  fireEvent.change(screen.getByLabelText("Email"), {
-    target: { value: email },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Join the waitlist" }));
-}
-
 describe("LandingPage", () => {
-  beforeEach(() => {
-    joinWaitlist.mockReset();
-  });
-
-  it("offers the waitlist and one Sign in, but no sign-up", () => {
+  it("says coming soon, with one Sign in and no way to sign up or join a waitlist", () => {
     render(<LandingPage />);
     expect(screen.getByText(LANDING_COPY.eyebrow)).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Join the waitlist" }),
-    ).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Sign in" }).length).toBe(1);
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Create account" }),
     ).not.toBeInTheDocument();
-  });
-
-  it("joins the waitlist and confirms", async () => {
-    joinWaitlist.mockResolvedValue({});
-    render(<LandingPage />);
-    submitEmail(" sam@example.com ");
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      LANDING_COPY.joined,
-    );
-    expect(joinWaitlist).toHaveBeenCalledWith({
-      emailAddress: "sam@example.com",
-    });
-  });
-
-  it("shows Clerk's message when joining fails", async () => {
-    joinWaitlist.mockRejectedValue({
-      errors: [{ longMessage: "Enter a valid email address." }],
-    });
-    render(<LandingPage />);
-    submitEmail("sam@example.com");
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Enter a valid email address.",
-    );
-    expect(
-      screen.getByRole("button", { name: "Join the waitlist" }),
-    ).toBeEnabled();
   });
 
   it("leads with the headline and subhead", () => {

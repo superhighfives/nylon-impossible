@@ -165,10 +165,11 @@ The Mac release is already on: `ENABLE_MAC_RELEASE` has been `true` since
 
 ### Website
 
-- [ ] The landing page still says "Coming soon" and "You're on the list.
-      We'll email you when it's ready." (`LANDING_COPY` in
-      `src/web/src/components/LandingPage.tsx`). Prepare a PR that swaps the
-      waitlist for sign-up and App Store links, and merge it on launch day.
+- [ ] The landing page says "Coming soon", with no waitlist form
+      (`src/web/src/components/LandingPage.tsx`). The form was removed on
+      2026-12-02: Clerk's access mode is Open for App Review, and Clerk
+      refuses a waitlist join in that mode. Prepare a PR that adds sign-up
+      and App Store links, and merge it on launch day.
 
 ### Support
 
