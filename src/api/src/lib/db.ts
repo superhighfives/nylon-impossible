@@ -25,6 +25,7 @@ export {
   type Todo,
   type TodoUrl,
   todos,
+  todoTombstones,
   todoUrls,
   users,
   userTitle,

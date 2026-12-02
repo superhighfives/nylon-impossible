@@ -1,4 +1,5 @@
 import { serializeList as serializeSharedList } from "@nylon-impossible/shared/serialize";
+import { tombstoneTodos } from "@nylon-impossible/shared/tombstones";
 import type { Context } from "hono";
 import { z } from "zod/v4";
 import { and, count, type Db, eq, getDb, lists, todos } from "../lib/db";
@@ -157,7 +158,16 @@ export async function deleteList(c: Context<Env>) {
     .from(todos)
     .where(eq(todos.listId, listId));
 
-  await db.delete(lists).where(eq(lists.id, listId));
+  // Tombstone each todo in the list in the same batch; the FK cascade
+  // deletes them.
+  await db.batch([
+    tombstoneTodos(db, {
+      userId,
+      where: eq(todos.listId, listId),
+      deletedAt: new Date(),
+    }),
+    db.delete(lists).where(eq(lists.id, listId)),
+  ]);
 
   await notifySync(c.env, userId);
 

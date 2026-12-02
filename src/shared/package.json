@@ -17,7 +17,8 @@
     "./serialize": "./src/serialize.ts",
     "./queries": "./src/queries.ts",
     "./api-v1": "./src/api-v1.ts",
-    "./seed-account": "./src/seed-account.ts"
+    "./seed-account": "./src/seed-account.ts",
+    "./tombstones": "./src/tombstones.ts"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.2"

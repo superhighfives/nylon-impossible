@@ -1,8 +1,9 @@
 import { env, SELF } from "cloudflare:test";
 import { verifyToken } from "@clerk/backend";
-import { and, eq } from "drizzle-orm";
 import { SYNC_CHANGES_MAX, TODO_NOTES_MAX } from "@nylon-impossible/shared";
+import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
+import { writeTodoDelete, writeTodoUpdate } from "../../src/handlers/sync";
 import { getDb, lists, todos, todoUrls, userTitle } from "../../src/lib/db";
 import { applyLinkTitle, finishTodoLinks } from "../../src/lib/process-todo";
 import { setTodoCompleted } from "../../src/lib/todos-core";
@@ -10,7 +11,13 @@ import {
   mockFetchUrlMetadata,
   resetUrlMetadataMock,
 } from "../__mocks__/url-metadata";
-import { cleanDb, seedTodo, seedTodoUrl, seedUser } from "../helpers";
+import {
+  cleanDb,
+  getTombstone,
+  seedTodo,
+  seedTodoUrl,
+  seedUser,
+} from "../helpers";
 
 // @clerk/backend is aliased to our mock in vitest.config.ts
 const mockVerifyToken = verifyToken as ReturnType<
@@ -886,7 +893,10 @@ describe("Sync — changes for a deleted list or parent (#889)", () => {
   });
 
   it("drops a subtask whose parent was deleted", async () => {
-    await seedTodo(PARENT, "user_test_123", { title: "Parent", updatedAt: past });
+    await seedTodo(PARENT, "user_test_123", {
+      title: "Parent",
+      updatedAt: past,
+    });
     await getDb(env.DB).delete(todos).where(eq(todos.id, PARENT));
     const now = new Date().toISOString();
 
@@ -1703,5 +1713,269 @@ describe("Sync — edits made while a link is processed", () => {
     const stored = await getTodo(todo.id);
     expect(stored.title).toBe("Read later");
     expect(stored.titleSource).toBeNull();
+  });
+});
+
+// #890: a delete leaves a tombstone, so an offline edit older than the delete
+// can't bring the todo back, and the writes carry their own time check.
+describe("Sync tombstones", () => {
+  const USER = "user_test_123";
+  const TODO = "89000000-0000-4000-8000-000000000001";
+  const SUBTASK = "89000000-0000-4000-8000-000000000002";
+  const OTHER = "89000000-0000-4000-8000-000000000003";
+  const LIST = "89000000-0000-4000-8000-0000000000aa";
+  const EDITED_AT = new Date("2026-12-01T09:55:00.000Z");
+  const CREATED_AT = new Date("2026-12-01T09:00:00.000Z");
+  const DELETED_AT = new Date("2026-12-01T10:00:00.000Z");
+  const LATER = new Date("2026-12-01T10:05:00.000Z");
+
+  beforeEach(async () => {
+    await cleanDb();
+    mockVerifyToken.mockReset();
+    mockVerifyToken.mockResolvedValue({ sub: USER });
+    await seedUser();
+  });
+
+  async function rowsFor(id: string) {
+    return getDb(env.DB).select().from(todos).where(eq(todos.id, id));
+  }
+
+  async function syncDelete(id: string, at = DELETED_AT) {
+    const res = await syncRequest({
+      changes: [{ id, deleted: true, updatedAt: at.toISOString() }],
+    });
+    expect(res.status).toBe(200);
+  }
+
+  it("records a sync delete, and its subtasks, at the change's time", async () => {
+    await seedTodo(TODO, USER, { updatedAt: CREATED_AT });
+    await seedTodo(SUBTASK, USER, { parentId: TODO, updatedAt: CREATED_AT });
+
+    await syncDelete(TODO);
+
+    expect(await rowsFor(TODO)).toHaveLength(0);
+    expect(await rowsFor(SUBTASK)).toHaveLength(0);
+    expect((await getTombstone(TODO))?.deletedAt).toEqual(DELETED_AT);
+    expect((await getTombstone(SUBTASK))?.deletedAt).toEqual(DELETED_AT);
+  });
+
+  it("doesn't bring back a todo for an offline edit older than its delete", async () => {
+    await seedTodo(TODO, USER, { updatedAt: CREATED_AT });
+    await syncDelete(TODO);
+
+    const res = await syncRequest({
+      changes: [
+        {
+          id: TODO,
+          title: "Edited offline",
+          updatedAt: EDITED_AT.toISOString(),
+        },
+      ],
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json<any>();
+
+    expect(body.todos.find((t: any) => t.id === TODO)).toBeUndefined();
+    expect(body.conflicts).toEqual([
+      {
+        id: TODO,
+        resolution: "remote",
+        localUpdatedAt: EDITED_AT.toISOString(),
+        remoteUpdatedAt: DELETED_AT.toISOString(),
+      },
+    ]);
+    expect(await rowsFor(TODO)).toHaveLength(0);
+    expect(await getTombstone(TODO)).toBeDefined();
+  });
+
+  it("doesn't bring back a todo for an edit in the same second as its delete", async () => {
+    await seedTodo(TODO, USER, { updatedAt: CREATED_AT });
+    await syncDelete(TODO);
+
+    const res = await syncRequest({
+      changes: [
+        {
+          id: TODO,
+          title: "Same second",
+          updatedAt: new Date(DELETED_AT.getTime() + 500).toISOString(),
+        },
+      ],
+    });
+    const body = await res.json<any>();
+    expect(body.conflicts).toHaveLength(1);
+    expect(await rowsFor(TODO)).toHaveLength(0);
+  });
+
+  it("brings back a todo for an edit newer than its delete, and drops the tombstone", async () => {
+    await seedTodo(TODO, USER, { updatedAt: CREATED_AT });
+    await syncDelete(TODO);
+
+    const res = await syncRequest({
+      changes: [
+        { id: TODO, title: "Edited later", updatedAt: LATER.toISOString() },
+      ],
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json<any>();
+
+    const returned = body.todos.find((t: any) => t.id === TODO);
+    expect(returned?.title).toBe("Edited later");
+    expect(body.conflicts).toEqual([]);
+    expect(await getTombstone(TODO)).toBeUndefined();
+  });
+
+  it("keeps a todo gone when its list was deleted, and applies the rest of the sync", async () => {
+    await getDb(env.DB)
+      .insert(lists)
+      .values({ id: LIST, userId: USER, name: "Records", position: "b0" });
+    await seedTodo(TODO, USER, { listId: LIST, updatedAt: CREATED_AT });
+
+    const deleted = await SELF.fetch(`http://localhost/lists/${LIST}`, {
+      method: "DELETE",
+      headers: AUTH_HEADER,
+    });
+    expect(deleted.status).toBe(200);
+    const tombstone = await getTombstone(TODO);
+    expect(tombstone).toBeDefined();
+
+    // Edited after the list was deleted, by a device that hadn't heard.
+    const editedAt = new Date(Date.now() + 60_000);
+    const res = await syncRequest({
+      changes: [
+        {
+          id: TODO,
+          title: "Edited after",
+          listId: LIST,
+          updatedAt: editedAt.toISOString(),
+        },
+        { id: OTHER, title: "Unrelated", updatedAt: editedAt.toISOString() },
+      ],
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json<any>();
+
+    expect(body.conflicts).toEqual([
+      {
+        id: TODO,
+        resolution: "remote",
+        localUpdatedAt: editedAt.toISOString(),
+        remoteUpdatedAt: tombstone?.deletedAt.toISOString(),
+      },
+    ]);
+    expect(await rowsFor(TODO)).toHaveLength(0);
+    expect(await getTombstone(TODO)).toBeDefined();
+    expect(body.todos.map((t: any) => t.id)).toEqual([OTHER]);
+  });
+
+  it("keeps a subtask gone when its parent was deleted, and applies the rest of the sync", async () => {
+    await seedTodo(TODO, USER, { updatedAt: CREATED_AT });
+    await seedTodo(SUBTASK, USER, { parentId: TODO, updatedAt: CREATED_AT });
+    await syncDelete(TODO);
+
+    const res = await syncRequest({
+      changes: [
+        {
+          id: SUBTASK,
+          parentId: TODO,
+          title: "Subtask edited later",
+          updatedAt: LATER.toISOString(),
+        },
+        { id: OTHER, title: "Unrelated", updatedAt: LATER.toISOString() },
+      ],
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json<any>();
+
+    expect(body.conflicts).toEqual([
+      {
+        id: SUBTASK,
+        resolution: "remote",
+        localUpdatedAt: LATER.toISOString(),
+        remoteUpdatedAt: DELETED_AT.toISOString(),
+      },
+    ]);
+    expect(await rowsFor(SUBTASK)).toHaveLength(0);
+    expect(await getTombstone(SUBTASK)).toBeDefined();
+    expect(body.todos.map((t: any) => t.id)).toEqual([OTHER]);
+  });
+
+  it("brings back a subtask whose parent comes back in the same sync", async () => {
+    await seedTodo(TODO, USER, { updatedAt: CREATED_AT });
+    await seedTodo(SUBTASK, USER, { parentId: TODO, updatedAt: CREATED_AT });
+    await syncDelete(TODO);
+
+    const res = await syncRequest({
+      changes: [
+        // Subtask first: sync applies parents first anyway.
+        {
+          id: SUBTASK,
+          parentId: TODO,
+          title: "Subtask",
+          updatedAt: LATER.toISOString(),
+        },
+        { id: TODO, title: "Parent", updatedAt: LATER.toISOString() },
+      ],
+    });
+    const body = await res.json<any>();
+    expect(body.conflicts).toEqual([]);
+    expect(body.todos.map((t: any) => t.id).sort()).toEqual([TODO, SUBTASK]);
+    expect(await getTombstone(SUBTASK)).toBeUndefined();
+  });
+
+  // The Workers runtime can't pause a request between its read and its
+  // write, so these hand the guarded writes a stale snapshot's change
+  // against a row another request has since made newer.
+  describe("guarded writes", () => {
+    it("an update doesn't overwrite a newer row", async () => {
+      await seedTodo(TODO, USER, { title: "Newer", updatedAt: LATER });
+      const db = getDb(env.DB);
+
+      const lost = await writeTodoUpdate(
+        db,
+        USER,
+        TODO,
+        { updatedAt: EDITED_AT },
+        { title: "Stale" },
+      );
+
+      expect(lost).toEqual({
+        id: TODO,
+        resolution: "remote",
+        localUpdatedAt: EDITED_AT,
+        remoteUpdatedAt: LATER,
+      });
+      const [row] = await rowsFor(TODO);
+      expect(row.title).toBe("Newer");
+      expect(row.updatedAt).toEqual(LATER);
+    });
+
+    it("an update writes a row no newer than the change", async () => {
+      await seedTodo(TODO, USER, { title: "Older", updatedAt: CREATED_AT });
+
+      const lost = await writeTodoUpdate(
+        getDb(env.DB),
+        USER,
+        TODO,
+        { updatedAt: EDITED_AT },
+        { title: "Edited" },
+      );
+
+      expect(lost).toBeNull();
+      const [row] = await rowsFor(TODO);
+      expect(row.title).toBe("Edited");
+      expect(row.updatedAt).toEqual(EDITED_AT);
+    });
+
+    it("a delete doesn't remove a newer row, and leaves no tombstone", async () => {
+      await seedTodo(TODO, USER, { updatedAt: LATER });
+
+      const lost = await writeTodoDelete(getDb(env.DB), USER, TODO, {
+        updatedAt: DELETED_AT,
+      });
+
+      expect(lost?.remoteUpdatedAt).toEqual(LATER);
+      expect(await rowsFor(TODO)).toHaveLength(1);
+      expect(await getTombstone(TODO)).toBeUndefined();
+    });
   });
 });

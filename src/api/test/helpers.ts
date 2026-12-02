@@ -5,7 +5,16 @@ import {
 } from "cloudflare:test";
 import { expect } from "vitest";
 import worker from "../src";
-import { and, eq, getDb, lists, todos, todoUrls, users } from "../src/lib/db";
+import {
+  and,
+  eq,
+  getDb,
+  lists,
+  todos,
+  todoTombstones,
+  todoUrls,
+  users,
+} from "../src/lib/db";
 
 /** Stands in for a Clerk session JWT; the Clerk mock accepts it. */
 export const SESSION =
@@ -149,9 +158,19 @@ export async function seedTodo(
 export async function cleanDb() {
   await env.DB.exec("DELETE FROM api_tokens");
   await env.DB.exec("DELETE FROM ws_tickets");
+  await env.DB.exec("DELETE FROM todo_tombstones");
   await env.DB.exec("DELETE FROM todo_urls");
   await env.DB.exec("DELETE FROM todos");
   await env.DB.exec("DELETE FROM lists");
   await env.DB.exec("DELETE FROM gmail_addon_links");
   await env.DB.exec("DELETE FROM users");
+}
+
+/** A todo's tombstone row, or undefined if it has none. */
+export async function getTombstone(todoId: string) {
+  const [row] = await getDb(env.DB)
+    .select()
+    .from(todoTombstones)
+    .where(eq(todoTombstones.todoId, todoId));
+  return row;
 }

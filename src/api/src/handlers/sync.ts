@@ -16,6 +16,7 @@ import {
   serializeTodo,
   serializeUrl,
 } from "@nylon-impossible/shared/serialize";
+import { deleteTodos } from "@nylon-impossible/shared/tombstones";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import type { Context } from "hono";
 import { z } from "zod/v4";
@@ -29,8 +30,11 @@ import {
   inArray,
   isNotNull,
   lists,
+  lte,
+  or,
   type Todo,
   todos,
+  todoTombstones,
   todoUrls,
   userTitle,
 } from "../lib/db";
@@ -203,6 +207,90 @@ async function listExists(db: Db, listId: string): Promise<boolean> {
   return row !== undefined;
 }
 
+/**
+ * The conflict for a guarded write that changed no row: the row is newer than
+ * the change (or was deleted) by the time the write ran.
+ */
+async function lostWrite(
+  db: Db,
+  userId: string,
+  id: string,
+  change: Pick<SyncChange, "updatedAt">,
+): Promise<SyncConflict> {
+  const conflict = (remoteUpdatedAt: Date): SyncConflict => ({
+    id,
+    resolution: "remote",
+    localUpdatedAt: change.updatedAt,
+    remoteUpdatedAt,
+  });
+  const [row] = await db
+    .select({ updatedAt: todos.updatedAt })
+    .from(todos)
+    .where(and(eq(todos.id, id), eq(todos.userId, userId)));
+  if (row) return conflict(row.updatedAt);
+  // Deleted since the read: the delete is what won.
+  const [tombstone] = await db
+    .select({ deletedAt: todoTombstones.deletedAt })
+    .from(todoTombstones)
+    .where(
+      and(eq(todoTombstones.todoId, id), eq(todoTombstones.userId, userId)),
+    );
+  return conflict(tombstone?.deletedAt ?? change.updatedAt);
+}
+
+/**
+ * The time check in the write itself, the same rule the sync applies to the
+ * row it read: the change applies to a row no newer than it, or to one whose
+ * newest write was link processing's (`madeDuringLinkWrite`). So a request
+ * that read the row before another request wrote a newer change can't
+ * overwrite it. Any write but link processing's clears `linkBaseUpdatedAt`.
+ */
+function appliesOver(change: Pick<SyncChange, "updatedAt">) {
+  return or(
+    lte(todos.updatedAt, change.updatedAt),
+    lte(todos.linkBaseUpdatedAt, change.updatedAt),
+  );
+}
+
+/**
+ * Update a todo under `appliesOver`. `values` is built from the row read
+ * earlier, and stamps the change's time unless it sets `updatedAt` itself.
+ * Returns a conflict when no row changed.
+ */
+export async function writeTodoUpdate(
+  db: Db,
+  userId: string,
+  id: string,
+  change: Pick<SyncChange, "updatedAt">,
+  values: Partial<typeof todos.$inferInsert>,
+): Promise<SyncConflict | null> {
+  const updated = await db
+    .update(todos)
+    .set({ updatedAt: change.updatedAt, ...values })
+    .where(and(eq(todos.id, id), eq(todos.userId, userId), appliesOver(change)))
+    .returning({ id: todos.id });
+  return updated.length > 0 ? null : lostWrite(db, userId, id, change);
+}
+
+/**
+ * Delete a todo under `appliesOver`, as `writeTodoUpdate` does, and tombstone
+ * it (and its subtasks) at the change's time, so an older edit can't bring it
+ * back. A delete that loses writes no tombstone and returns a conflict.
+ */
+export async function writeTodoDelete(
+  db: Db,
+  userId: string,
+  id: string,
+  change: Pick<SyncChange, "updatedAt">,
+): Promise<SyncConflict | null> {
+  const deleted = await deleteTodos(db, {
+    userId,
+    where: and(eq(todos.id, id), appliesOver(change)),
+    deletedAt: change.updatedAt,
+  });
+  return deleted.length > 0 ? null : lostWrite(db, userId, id, change);
+}
+
 /** A todo whose links need storing. explicitUrls takes priority over regex extraction. */
 interface UrlExtraction {
   todoId: string;
@@ -287,12 +375,14 @@ export async function syncTodos(c: Context<Env>) {
     if (change.deleted) {
       // Delete if exists and owned by user
       if (existing) {
-        // Last write wins for deletes too, except over a link write
+        // Last write wins for deletes too, except over a link write, and the
+        // tombstone keeps an older edit from re-creating it later.
         if (
           change.updatedAt >= existing.updatedAt ||
           madeDuringLinkWrite(change, existing)
         ) {
-          await db.delete(todos).where(eq(todos.id, normalizedId));
+          const lost = await writeTodoDelete(db, userId, normalizedId, change);
+          if (lost) conflicts.push(lost);
         } else {
           conflicts.push(remoteWins(normalizedId, change, existing));
         }
@@ -387,25 +477,28 @@ export async function syncTodos(c: Context<Env>) {
           : merged
             ? new Date(Math.max(syncedAt.getTime(), change.updatedAt.getTime()))
             : change.updatedAt;
-        await db
-          .update(todos)
-          .set({
-            title: titleToWrite,
-            // A title the user chose isn't a fetched one any more.
-            titleSource:
-              titleToWrite === existing.title ? existing.titleSource : null,
-            notes: change.notes !== undefined ? change.notes : existing.notes,
-            completed: completedToWrite,
-            completedAt: completedAtToWrite,
-            position: change.position ?? existing.position,
-            dueDate: dueDateToWrite,
-            recurrence: nextRecurrence,
-            pinned: pinnedToWrite,
-            listId: listIdToWrite,
-            listEnteredAt: listChanged ? stamp : existing.listEnteredAt,
-            updatedAt: stamp,
-          })
-          .where(eq(todos.id, normalizedId));
+        const lost = await writeTodoUpdate(db, userId, normalizedId, change, {
+          title: titleToWrite,
+          // A title the user chose isn't a fetched one any more.
+          titleSource:
+            titleToWrite === existing.title ? existing.titleSource : null,
+          notes: change.notes !== undefined ? change.notes : existing.notes,
+          completed: completedToWrite,
+          completedAt: completedAtToWrite,
+          position: change.position ?? existing.position,
+          dueDate: dueDateToWrite,
+          recurrence: nextRecurrence,
+          pinned: pinnedToWrite,
+          listId: listIdToWrite,
+          listEnteredAt: listChanged ? stamp : existing.listEnteredAt,
+          updatedAt: stamp,
+        });
+        if (lost) {
+          // A newer change landed after the read above: it wins, and nothing
+          // below should act as if this one did.
+          conflicts.push(lost);
+          continue;
+        }
         if (moveDropped) {
           conflicts.push(droppedChange(normalizedId, change, stamp));
         }
@@ -441,6 +534,37 @@ export async function syncTodos(c: Context<Env>) {
       // Create new
       if (change.title) {
         const parentId = change.parentId?.toLowerCase() ?? null;
+        // A deleted todo leaves a tombstone. A change no newer than the delete
+        // can't bring it back, and neither can a newer one whose list (or
+        // parent) has gone since: the todo stays gone and the device that
+        // sent it drops it, because it isn't in the response.
+        const [tombstone] = await db
+          .select({ deletedAt: todoTombstones.deletedAt })
+          .from(todoTombstones)
+          .where(
+            and(
+              eq(todoTombstones.todoId, normalizedId),
+              eq(todoTombstones.userId, userId),
+            ),
+          );
+        const refused: SyncConflict | null = tombstone
+          ? {
+              id: normalizedId,
+              resolution: "remote",
+              localUpdatedAt: change.updatedAt,
+              remoteUpdatedAt: tombstone.deletedAt,
+            }
+          : null;
+        // Tombstones hold whole seconds, so compare the change's at that
+        // resolution: a change in the same second as the delete loses.
+        if (
+          refused &&
+          refused.remoteUpdatedAt.getTime() >=
+            Math.floor(change.updatedAt.getTime() / 1000) * 1000
+        ) {
+          conflicts.push(refused);
+          continue;
+        }
         let parentListId: string | null = null;
         if (parentId) {
           const [parentTodo] = await db
@@ -453,9 +577,12 @@ export async function syncTodos(c: Context<Env>) {
             .where(and(eq(todos.id, parentId), eq(todos.userId, userId)))
             .limit(1);
           // A parent deleted elsewhere (or another account's, which this
-          // per-user query can't see either) takes the subtask with it.
+          // per-user query can't see either) takes the subtask with it. A
+          // tombstoned subtask reports its own delete.
           if (!parentTodo) {
-            conflicts.push(droppedChange(normalizedId, change, syncedAt));
+            conflicts.push(
+              refused ?? droppedChange(normalizedId, change, syncedAt),
+            );
             continue;
           }
           if (parentTodo.parentId !== null) {
@@ -484,6 +611,10 @@ export async function syncTodos(c: Context<Env>) {
           ? await verifyListOwnership(db, userId, change.listId)
           : null;
         if (change.listId && !ownedCreateListId) {
+          if (refused) {
+            conflicts.push(refused);
+            continue;
+          }
           if (await listExists(db, change.listId)) {
             return apiError(c, "list_not_found");
           }
@@ -509,7 +640,7 @@ export async function syncTodos(c: Context<Env>) {
         if (!listId) {
           return apiError(c, "list_not_found");
         }
-        await db.insert(todos).values({
+        const insert = db.insert(todos).values({
           id: normalizedId,
           userId,
           parentId,
@@ -527,6 +658,18 @@ export async function syncTodos(c: Context<Env>) {
           createdAt: change.updatedAt,
           updatedAt: change.updatedAt,
         });
+        if (tombstone) {
+          // Newer than the delete: last write wins, and the tombstone goes
+          // with the re-create, so a later delete starts afresh.
+          await db.batch([
+            insert,
+            db
+              .delete(todoTombstones)
+              .where(eq(todoTombstones.todoId, normalizedId)),
+          ]);
+        } else {
+          await insert;
+        }
         // Adding a subtask to a recurring parent clears the parent's recurrence
         // (mutually exclusive; the explicit subtask wins). The isNotNull guard
         // means we only write — and bump updatedAt — when there's one to clear.

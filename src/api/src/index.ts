@@ -1,3 +1,4 @@
+import { deleteExpiredTombstones } from "@nylon-impossible/shared/tombstones";
 import * as Sentry from "@sentry/cloudflare";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
@@ -199,6 +200,14 @@ const handler: ExportedHandler<Env["Bindings"]> = {
     } catch (error) {
       Sentry.captureException(error, {
         tags: { area: "cron-list-sweep" },
+      });
+    }
+    // Its own try, so a failure here doesn't stop the sweep, or vice versa.
+    try {
+      await deleteExpiredTombstones(getDb(env.DB), now);
+    } catch (error) {
+      Sentry.captureException(error, {
+        tags: { area: "cron-tombstone-cleanup" },
       });
     }
   },
