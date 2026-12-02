@@ -396,7 +396,10 @@ export function useUpdateTodo() {
     onSettled: () => {
       // Refetch after the last save only: an earlier save's refetch reads the
       // server before the later one is written, and would put the older text
-      // back (#892). The count includes this save, which is still pending.
+      // back (#892). The count includes this save, which is still pending,
+      // and every other todo's save and any paused offline save, on purpose:
+      // until those settle the optimistic cache is newer than the server, and
+      // the last of them to settle (a paused one once it runs) refetches.
       if (
         queryClient.isMutating({ mutationKey: UPDATE_TODO_MUTATION_KEY }) === 1
       ) {
