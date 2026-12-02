@@ -320,8 +320,10 @@ describe("moving to a list that's still saving", () => {
   it("keeps the moved todo in the list once it has its real id", async () => {
     const create = deferred<SerializedList>();
     mockCreateList.mockReturnValue(create.promise);
-    // The move stays in flight after the list is saved.
-    mockUpdateTodo.mockReturnValue(new Promise(() => {}));
+    // The move stays in flight after the list is saved. It settles at the
+    // end, or the next test's save of this todo would wait behind it.
+    const move = deferred<TodoWithUrls>();
+    mockUpdateTodo.mockReturnValue(move.promise as never);
     const { queryClient, result } = setup([makeTodo()]);
     const tempId = await startList(queryClient, () =>
       result.current.createList.mutateAsync({ name: "Slow list" }),
@@ -343,6 +345,9 @@ describe("moving to a list that's still saving", () => {
     expect(
       queryClient.getQueryData<TodoWithUrls[]>(["todos"])?.[0]?.listId,
     ).toBe(REAL_ID);
+    await act(async () => {
+      move.resolve(makeTodo({ listId: REAL_ID }));
+    });
   });
 
   it("leaves the todo where it was if the create fails, and only the create toasts", async () => {

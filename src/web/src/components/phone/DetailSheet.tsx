@@ -467,7 +467,8 @@ function DetailBody({
         data-detail-title
         value={title.value}
         onChange={(e) => title.onChange(e.target.value)}
-        onBlur={title.flush}
+        onFocus={title.onFocus}
+        onBlur={title.onBlur}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault();
@@ -489,7 +490,8 @@ function DetailBody({
     <Notes
       value={notes.value}
       onChange={notes.onChange}
-      onBlur={notes.flush}
+      onFocus={notes.onFocus}
+      onBlur={notes.onBlur}
       label={label}
       rows={columnVariant ? 2 : 3}
       className={className}

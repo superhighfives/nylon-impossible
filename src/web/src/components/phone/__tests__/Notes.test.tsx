@@ -68,6 +68,7 @@ describe("the drawn notes", () => {
       <Notes
         value={"# Work\n```\nssh-ed25519 AAAA\n```"}
         onChange={vi.fn()}
+        onFocus={vi.fn()}
         onBlur={vi.fn()}
         label="label"
         rows={3}

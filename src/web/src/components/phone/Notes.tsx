@@ -289,6 +289,7 @@ function format(e: KeyboardEvent<HTMLTextAreaElement>): boolean {
 export function Notes({
   value,
   onChange,
+  onFocus,
   onBlur,
   label,
   rows,
@@ -296,7 +297,9 @@ export function Notes({
 }: {
   value: string;
   onChange: (value: string) => void;
-  /** Saves what's been typed. */
+  /** The editor has focus: the notes stop following the server. */
+  onFocus: () => void;
+  /** Saves what's been typed, and follows the server again. */
   onBlur: () => void;
   /** The "Notes" label's classes. */
   label: string;
@@ -351,7 +354,10 @@ export function Notes({
               }
               onChange(next);
             }}
-            onFocus={() => setEditing(true)}
+            onFocus={() => {
+              onFocus();
+              setEditing(true);
+            }}
             onBlur={() => {
               warned.current = false;
               onBlur();

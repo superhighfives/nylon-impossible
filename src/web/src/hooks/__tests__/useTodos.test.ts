@@ -262,6 +262,161 @@ describe("useUpdateTodo", () => {
 
     resolveUpdate(makeTodo({ completed: true }));
   });
+
+  describe("two saves in flight (#892)", () => {
+    function held() {
+      let resolve!: (value: TodoWithUrls) => void;
+      const promise = new Promise<TodoWithUrls>((res) => {
+        resolve = res;
+      });
+      return { promise, resolve };
+    }
+
+    async function setup(todos: TodoWithUrls[]) {
+      vi.clearAllMocks();
+      mockGetTodos.mockResolvedValue(todos);
+      const { queryClient, Wrapper } = createWrapper();
+      seedQueryClient(queryClient, todos);
+      const { result } = renderHook(
+        () => ({ todos: useTodos(), update: useUpdateTodo() }),
+        { wrapper: Wrapper },
+      );
+      // The mount's own refetch.
+      await waitFor(() => expect(result.current.todos.isFetching).toBe(false));
+      mockGetTodos.mockClear();
+      const title = (id = "todo-1") =>
+        queryClient
+          .getQueryData<TodoWithUrls[]>(TODO_QUERY_KEY)
+          ?.find((todo) => todo.id === id)?.title;
+      return { queryClient, result, title };
+    }
+
+    it("sends a todo's second save once its first settles, showing both straight away", async () => {
+      const first = held();
+      const second = held();
+      mockUpdateTodo
+        .mockReturnValueOnce(first.promise as never)
+        .mockReturnValueOnce(second.promise as never);
+      const { result, title } = await setup([makeTodo()]);
+
+      act(() => {
+        result.current.update.mutate({
+          id: "todo-1",
+          input: { title: "Hello" },
+        });
+      });
+      await waitFor(() => expect(title()).toBe("Hello"));
+      await waitFor(() => expect(mockUpdateTodo).toHaveBeenCalledTimes(1));
+
+      act(() => {
+        result.current.update.mutate({
+          id: "todo-1",
+          input: { title: "Hello world" },
+        });
+      });
+      await waitFor(() => expect(title()).toBe("Hello world"));
+      // Give the second save every chance to go out early.
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      expect(mockUpdateTodo).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        first.resolve(makeTodo({ title: "Hello" }));
+      });
+      await waitFor(() => expect(mockUpdateTodo).toHaveBeenCalledTimes(2));
+      expect(mockUpdateTodo.mock.calls[1][0]).toEqual({
+        data: { id: "todo-1", input: { title: "Hello world" } },
+      });
+      await act(async () => {
+        second.resolve(makeTodo({ title: "Hello world" }));
+      });
+    });
+
+    it("sends the next save even when the one before it fails", async () => {
+      const second = held();
+      mockUpdateTodo
+        .mockRejectedValueOnce(new Error("Server error"))
+        .mockReturnValueOnce(second.promise as never);
+      const { result } = await setup([makeTodo()]);
+
+      act(() => {
+        result.current.update.mutate({ id: "todo-1", input: { title: "A" } });
+        result.current.update.mutate({ id: "todo-1", input: { title: "B" } });
+      });
+      await waitFor(() => expect(mockUpdateTodo).toHaveBeenCalledTimes(2));
+      await act(async () => {
+        second.resolve(makeTodo({ title: "B" }));
+      });
+    });
+
+    it("doesn't hold another todo's save behind it", async () => {
+      const first = held();
+      const other = held();
+      mockUpdateTodo
+        .mockReturnValueOnce(first.promise as never)
+        .mockReturnValueOnce(other.promise as never);
+      const { result } = await setup([
+        makeTodo(),
+        makeTodo({ id: "todo-2", title: "Call mom" }),
+      ]);
+
+      act(() => {
+        result.current.update.mutate({ id: "todo-1", input: { title: "A" } });
+        result.current.update.mutate({ id: "todo-2", input: { title: "B" } });
+      });
+      await waitFor(() => expect(mockUpdateTodo).toHaveBeenCalledTimes(2));
+      expect(mockUpdateTodo.mock.calls[1][0]).toEqual({
+        data: { id: "todo-2", input: { title: "B" } },
+      });
+      await act(async () => {
+        first.resolve(makeTodo({ title: "A" }));
+        other.resolve(makeTodo({ id: "todo-2", title: "B" }));
+      });
+    });
+
+    it("refetches todos once, after the last save settles", async () => {
+      const first = held();
+      const second = held();
+      mockUpdateTodo
+        .mockReturnValueOnce(first.promise as never)
+        .mockReturnValueOnce(second.promise as never);
+      const { result, title } = await setup([makeTodo()]);
+
+      act(() => {
+        result.current.update.mutate({
+          id: "todo-1",
+          input: { title: "Hello" },
+        });
+        result.current.update.mutate({
+          id: "todo-1",
+          input: { title: "Hello world" },
+        });
+      });
+      await waitFor(() => expect(mockUpdateTodo).toHaveBeenCalledTimes(1));
+
+      // The server still has "Hello": a refetch now would put it back.
+      mockGetTodos.mockResolvedValue([makeTodo({ title: "Hello" })]);
+      await act(async () => {
+        first.resolve(makeTodo({ title: "Hello" }));
+      });
+      await waitFor(() => expect(mockUpdateTodo).toHaveBeenCalledTimes(2));
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      expect(mockGetTodos).not.toHaveBeenCalled();
+      expect(title()).toBe("Hello world");
+
+      mockGetTodos.mockResolvedValue([makeTodo({ title: "Hello world" })]);
+      await act(async () => {
+        second.resolve(makeTodo({ title: "Hello world" }));
+      });
+      await waitFor(() => expect(mockGetTodos).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(result.current.todos.isFetching).toBe(false));
+      expect(mockGetTodos).toHaveBeenCalledTimes(1);
+      expect(title()).toBe("Hello world");
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------
