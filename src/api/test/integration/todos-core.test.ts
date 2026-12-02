@@ -78,6 +78,53 @@ describe("todos-core (the Gmail add-on's reads and completions)", () => {
       expect(updated?.dueDate?.getTime()).toBeGreaterThan(due.getTime());
     });
 
+    it("writes nothing for an occurrence that's no longer the stored one", async () => {
+      const id = "99999999-9999-9999-9999-999999999999";
+      const child = "99999999-9999-9999-9999-999999999998";
+      const shown = new Date("2026-07-20T00:00:00.000Z");
+      const stored = new Date("2026-07-21T00:00:00.000Z");
+      await seedTodo(id, USER, {
+        title: "Water plants",
+        dueDate: stored,
+        recurrence: { frequency: "daily" },
+      });
+      await seedTodo(child, USER, { title: "Fill the can", parentId: id });
+      const db = getDb(env.DB);
+      const [before] = await db.select().from(todos).where(eq(todos.id, id));
+
+      const result = await setTodoCompleted(db, env, USER, id, true, {
+        expectedDueDate: shown,
+      });
+
+      expect(result).toEqual(before);
+      const [after] = await db.select().from(todos).where(eq(todos.id, id));
+      expect(after).toEqual(before);
+      const [childRow] = await db
+        .select()
+        .from(todos)
+        .where(eq(todos.id, child));
+      expect(childRow.completed).toBe(false);
+    });
+
+    it("moves a repeat on once for the occurrence it was shown", async () => {
+      const id = "aaaaaaaa-9999-9999-9999-999999999999";
+      const shown = new Date("2026-07-20T00:00:00.000Z");
+      await seedTodo(id, USER, {
+        title: "Water plants",
+        dueDate: shown,
+        recurrence: { frequency: "daily" },
+      });
+      const db = getDb(env.DB);
+      const tick = () =>
+        setTodoCompleted(db, env, USER, id, true, { expectedDueDate: shown });
+
+      const first = await tick();
+      const second = await tick();
+      expect(first?.dueDate?.getTime()).toBeGreaterThan(shown.getTime());
+      expect(second?.dueDate).toEqual(first?.dueDate);
+      expect(second?.completedAt).toEqual(first?.completedAt);
+    });
+
     it("cascades completion to subtasks and reopens them on uncheck", async () => {
       const parent = "77777777-7777-7777-7777-777777777777";
       const child = "88888888-8888-8888-8888-888888888888";

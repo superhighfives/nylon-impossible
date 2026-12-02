@@ -295,7 +295,14 @@ function todoRowWidget(
         controlType: "CHECKBOX",
         onChangeAction: {
           function: actionUrl(baseUrl, ADDON_ACTIONS.toggle),
-          parameters: [{ key: "todoId", value: todo.id }],
+          parameters: [
+            { key: "todoId", value: todo.id },
+            // A repeat says which occurrence this row shows, so ticking it
+            // twice moves it on once.
+            ...(todo.repeat && todo.dueDate
+              ? [{ key: "due", value: String(todo.dueDate.getTime()) }]
+              : []),
+          ],
         },
       },
     },

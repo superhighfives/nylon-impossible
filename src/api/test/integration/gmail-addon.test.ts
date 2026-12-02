@@ -1,5 +1,5 @@
 import { env, SELF } from "cloudflare:test";
-import type { Recurrence } from "@nylon-impossible/shared";
+import { dueLabel, type Recurrence } from "@nylon-impossible/shared";
 import { and, eq } from "drizzle-orm";
 import { generateKeyPair, type JWTVerifyGetKey, SignJWT } from "jose";
 import {
@@ -436,6 +436,23 @@ describe("Gmail add-on", () => {
         "Pinned, no due": "Pinned",
         "Weekly, due today": "Today · Weekly",
       });
+
+      // A repeat's row says which occurrence it shows; a plain row doesn't.
+      const params = Object.fromEntries(
+        section(card, "Today")
+          .widgets.filter((w: any) => w.decoratedText?.switchControl)
+          .map((w: any) => [
+            w.decoratedText.text,
+            w.decoratedText.switchControl.onChangeAction.parameters,
+          ]),
+      );
+      expect(params["Weekly, due today"]).toEqual([
+        { key: "todoId", value: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb4" },
+        { key: "due", value: String(dueIn(0).getTime()) },
+      ]);
+      expect(params["Due today"]).toEqual([
+        { key: "todoId", value: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb1" },
+      ]);
     });
 
     it("writes the empty lines instead of leaving sections blank", async () => {
@@ -1039,6 +1056,98 @@ describe("Gmail add-on", () => {
       expect(body.renderActions.action.notification.text).toMatch(
         /^Done · next .+, in this week$/,
       );
+    });
+
+    describe("ticking a repeat for the occurrence its card showed", () => {
+      const todoId = "e0e0e0e0-e0e0-e0e0-e0e0-e0e0e0e0e0e0";
+      const DAY = 24 * 60 * 60 * 1000;
+
+      const tick = async (due: Date) =>
+        (
+          await post("/gmail-addon/actions/toggle", await idToken(), {
+            commonEventObject: {
+              parameters: { todoId, due: String(due.getTime()) },
+              formInputs: {
+                [`done_${todoId}`]: { stringInputs: { value: ["done"] } },
+              },
+            },
+          })
+        ).json<any>();
+
+      const storedDue = async () => {
+        const [row] = await getDb(env.DB)
+          .select()
+          .from(todos)
+          .where(eq(todos.id, todoId));
+        return row.dueDate;
+      };
+
+      const seedRepeat = (dueDate: Date) =>
+        seedTodo(todoId, "user_test_123", {
+          title: "Water plants",
+          dueDate,
+          recurrence: { frequency: "daily" },
+        });
+
+      it("moves it on once when ticked twice", async () => {
+        await linkUser();
+        await seedRepeat(dueIn(0));
+
+        for (let i = 0; i < 2; i++) {
+          const body = await tick(dueIn(0));
+          expect(body.renderActions.action.notification.text).toBe(
+            "Done · next Tomorrow",
+          );
+        }
+        expect(await storedDue()).toEqual(dueIn(1));
+      });
+
+      it("leaves an occurrence already done elsewhere, and says when it's next", async () => {
+        await linkUser();
+        // Done on web or iOS: it rolled on to tomorrow. This card shows today.
+        await seedRepeat(dueIn(1));
+
+        const body = await tick(dueIn(0));
+        expect(body.renderActions.action.notification.text).toBe(
+          "Done · next Tomorrow",
+        );
+        expect(await storedDue()).toEqual(dueIn(1));
+      });
+
+      it("leaves a repeat moved by hand elsewhere, and names its day", async () => {
+        await linkUser();
+        await seedRepeat(dueIn(3));
+
+        const body = await tick(dueIn(0));
+        const day = dueLabel(dueIn(3), new Date(), "UTC").text;
+        expect(body.renderActions.action.notification.text).toBe(
+          `Done · next ${day}`,
+        );
+        expect(await storedDue()).toEqual(dueIn(3));
+      });
+
+      it("moves on again from the refreshed card's occurrence", async () => {
+        await linkUser();
+        await seedRepeat(dueIn(0));
+
+        const body = await tick(dueIn(0));
+        const card = body.renderActions.action.navigations[0].updateCard;
+        const row = card.sections
+          .flatMap((s: any) => s.widgets)
+          .find(
+            (w: any) =>
+              w.decoratedText?.switchControl?.onChangeAction.parameters[0]
+                .value === todoId,
+          );
+        const due =
+          row.decoratedText.switchControl.onChangeAction.parameters.find(
+            (p: any) => p.key === "due",
+          ).value;
+        expect(Number(due)).toBe(dueIn(0).getTime() + DAY);
+
+        await tick(new Date(Number(due)));
+        expect(await storedDue()).toEqual(dueIn(2));
+      });
     });
 
     it("keeps a ticked todo on the card, struck through, until unticked", async () => {
