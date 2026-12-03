@@ -28,6 +28,7 @@ import {
   gt,
   inArray,
   isNotNull,
+  lists,
   type Todo,
   todos,
   todoUrls,
@@ -167,6 +168,39 @@ async function fetchedTitleRule(
   return links.some((link) => isPlaceholderTitle(title, link.url))
     ? "keep"
     : "rename";
+}
+
+/**
+ * A change, or the move in it, that names a list or parent the server no
+ * longer has: deleted on another device, its todos gone with it (#889). It's
+ * dropped and reported rather than failing the request, so one stale change
+ * can't stop a device syncing. With no row to take a time from, the caller
+ * passes the sync time.
+ */
+function droppedChange(
+  id: string,
+  change: SyncChange,
+  remoteUpdatedAt: Date,
+): SyncConflict {
+  return {
+    id,
+    resolution: "remote",
+    localUpdatedAt: change.updatedAt,
+    remoteUpdatedAt,
+  };
+}
+
+/**
+ * Whether a list id exists in any account. Tells a deleted list (a stale
+ * change, dropped) from another account's (refused with list_not_found).
+ */
+async function listExists(db: Db, listId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: lists.id })
+    .from(lists)
+    .where(eq(lists.id, listId))
+    .limit(1);
+  return row !== undefined;
 }
 
 /** A todo whose links need storing. explicitUrls takes priority over regex extraction. */
@@ -325,8 +359,14 @@ export async function syncTodos(c: Context<Env>) {
           change.listId !== undefined
             ? await verifyListOwnership(db, userId, change.listId)
             : undefined;
+        // A move into a list deleted elsewhere is dropped; the rest of the
+        // change saves. The delete only took what was in the list then.
+        let moveDropped = false;
         if (change.listId !== undefined && !ownedListId) {
-          return apiError(c, "list_not_found");
+          if (await listExists(db, change.listId)) {
+            return apiError(c, "list_not_found");
+          }
+          moveDropped = true;
         }
         const listIdToWrite =
           ownedListId ?? recurrencePlacementListId ?? existing.listId;
@@ -340,9 +380,13 @@ export async function syncTodos(c: Context<Env>) {
         // the sync's own time, so the device applies the merged row and other
         // clients pull it.
         const merged = !wins || titleRule === "keep";
-        const stamp = merged
-          ? new Date(Math.max(syncedAt.getTime(), change.updatedAt.getTime()))
-          : change.updatedAt;
+        const stamp = moveDropped
+          ? new Date(
+              Math.max(syncedAt.getTime(), change.updatedAt.getTime() + 1000),
+            )
+          : merged
+            ? new Date(Math.max(syncedAt.getTime(), change.updatedAt.getTime()))
+            : change.updatedAt;
         await db
           .update(todos)
           .set({
@@ -362,6 +406,9 @@ export async function syncTodos(c: Context<Env>) {
             updatedAt: stamp,
           })
           .where(eq(todos.id, normalizedId));
+        if (moveDropped) {
+          conflicts.push(droppedChange(normalizedId, change, stamp));
+        }
         if (
           !existing.parentId &&
           change.completed !== undefined &&
@@ -405,7 +452,13 @@ export async function syncTodos(c: Context<Env>) {
             .from(todos)
             .where(and(eq(todos.id, parentId), eq(todos.userId, userId)))
             .limit(1);
-          if (!parentTodo || parentTodo.parentId !== null) {
+          // A parent deleted elsewhere (or another account's, which this
+          // per-user query can't see either) takes the subtask with it.
+          if (!parentTodo) {
+            conflicts.push(droppedChange(normalizedId, change, syncedAt));
+            continue;
+          }
+          if (parentTodo.parentId !== null) {
             return apiError(c, "validation_failed", {
               message:
                 "parentId must reference one of the user's top-level todos",
@@ -431,7 +484,12 @@ export async function syncTodos(c: Context<Env>) {
           ? await verifyListOwnership(db, userId, change.listId)
           : null;
         if (change.listId && !ownedCreateListId) {
-          return apiError(c, "list_not_found");
+          if (await listExists(db, change.listId)) {
+            return apiError(c, "list_not_found");
+          }
+          // Added offline to a list deleted elsewhere: it goes with the list.
+          conflicts.push(droppedChange(normalizedId, change, syncedAt));
+          continue;
         }
         const listId =
           parentListId ??

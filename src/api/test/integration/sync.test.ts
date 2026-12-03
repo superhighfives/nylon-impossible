@@ -758,6 +758,191 @@ describe("Sync endpoint", () => {
   });
 });
 
+describe("Sync — changes for a deleted list or parent (#889)", () => {
+  const LIST = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  const IN_LIST = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  const IN_TODAY = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+  const NEW_TODO = "11111111-1111-4111-8111-111111111111";
+  const PARENT = "22222222-2222-4222-8222-222222222222";
+  const SUBTASK = "33333333-3333-4333-8333-333333333333";
+  const past = new Date("2026-01-01T00:00:00Z");
+
+  beforeEach(async () => {
+    await cleanDb();
+    mockVerifyToken.mockReset();
+    mockVerifyToken.mockResolvedValue({ sub: "user_test_123" });
+    await seedUser();
+    await getDb(env.DB).insert(lists).values({
+      id: LIST,
+      userId: "user_test_123",
+      name: "Groceries",
+      kind: "custom",
+      position: "b0",
+    });
+    await seedTodo(IN_LIST, "user_test_123", {
+      title: "In the list",
+      listId: LIST,
+      updatedAt: past,
+    });
+    await seedTodo(IN_TODAY, "user_test_123", {
+      title: "In Today",
+      updatedAt: past,
+    });
+  });
+
+  async function deleteList(id: string) {
+    const res = await SELF.fetch(`http://localhost/lists/${id}`, {
+      method: "DELETE",
+      headers: AUTH_HEADER,
+    });
+    expect(res.status).toBe(200);
+  }
+
+  async function storedTodo(id: string) {
+    const [row] = await getDb(env.DB)
+      .select()
+      .from(todos)
+      .where(eq(todos.id, id));
+    return row;
+  }
+
+  it("drops an update for a todo whose list was deleted, and saves the rest", async () => {
+    await deleteList(LIST);
+    const now = new Date().toISOString();
+
+    const res = await syncRequest({
+      changes: [
+        { id: IN_LIST, title: "Edited offline", listId: LIST, updatedAt: now },
+        { id: IN_TODAY, title: "Today, edited", updatedAt: now },
+      ],
+    });
+    expect(res.status).toBe(200);
+
+    const body = await res.json<any>();
+    expect(body.todos.map((t: any) => t.id)).not.toContain(IN_LIST);
+    expect(body.todos.find((t: any) => t.id === IN_TODAY)?.title).toBe(
+      "Today, edited",
+    );
+    expect(body.conflicts).toEqual([
+      expect.objectContaining({ id: IN_LIST, resolution: "remote" }),
+    ]);
+    expect(await storedTodo(IN_LIST)).toBeUndefined();
+    expect((await storedTodo(IN_TODAY))?.title).toBe("Today, edited");
+  });
+
+  it("drops a new todo added to a list that was deleted", async () => {
+    await deleteList(LIST);
+    const now = new Date().toISOString();
+
+    const res = await syncRequest({
+      changes: [
+        { id: NEW_TODO, title: "Added offline", listId: LIST, updatedAt: now },
+        { id: IN_TODAY, title: "Today, edited", updatedAt: now },
+      ],
+    });
+    expect(res.status).toBe(200);
+
+    const body = await res.json<any>();
+    expect(body.todos.map((t: any) => t.id)).not.toContain(NEW_TODO);
+    expect(body.conflicts).toEqual([
+      expect.objectContaining({
+        id: NEW_TODO,
+        resolution: "remote",
+        remoteUpdatedAt: body.syncedAt,
+      }),
+    ]);
+    expect(await storedTodo(NEW_TODO)).toBeUndefined();
+    expect((await storedTodo(IN_TODAY))?.title).toBe("Today, edited");
+  });
+
+  it("drops a subtask whose parent went with its list", async () => {
+    await seedTodo(PARENT, "user_test_123", {
+      title: "Parent",
+      listId: LIST,
+      updatedAt: past,
+    });
+    await deleteList(LIST);
+    const now = new Date().toISOString();
+
+    const res = await syncRequest({
+      changes: [
+        {
+          id: SUBTASK,
+          parentId: PARENT,
+          title: "Subtask",
+          listId: LIST,
+          updatedAt: now,
+        },
+        { id: IN_TODAY, title: "Today, edited", updatedAt: now },
+      ],
+    });
+    expect(res.status).toBe(200);
+
+    const body = await res.json<any>();
+    expect(body.todos.map((t: any) => t.id)).not.toContain(SUBTASK);
+    expect(body.conflicts.map((c: any) => c.id)).toEqual([SUBTASK]);
+    expect(await storedTodo(SUBTASK)).toBeUndefined();
+    expect((await storedTodo(IN_TODAY))?.title).toBe("Today, edited");
+  });
+
+  it("drops a subtask whose parent was deleted", async () => {
+    await seedTodo(PARENT, "user_test_123", { title: "Parent", updatedAt: past });
+    await getDb(env.DB).delete(todos).where(eq(todos.id, PARENT));
+    const now = new Date().toISOString();
+
+    const res = await syncRequest({
+      changes: [
+        { id: SUBTASK, parentId: PARENT, title: "Subtask", updatedAt: now },
+        { id: IN_TODAY, title: "Today, edited", updatedAt: now },
+      ],
+    });
+    expect(res.status).toBe(200);
+
+    const body = await res.json<any>();
+    expect(body.todos.map((t: any) => t.id)).not.toContain(SUBTASK);
+    expect(body.conflicts.map((c: any) => c.id)).toEqual([SUBTASK]);
+    expect(await storedTodo(SUBTASK)).toBeUndefined();
+    expect((await storedTodo(IN_TODAY))?.title).toBe("Today, edited");
+  });
+
+  it("keeps a todo moved into a deleted list where it was, and saves the rest of the change", async () => {
+    const todayListId = (await storedTodo(IN_TODAY))?.listId;
+    await deleteList(LIST);
+    const changedAt = new Date();
+
+    const res = await syncRequest({
+      changes: [
+        {
+          id: IN_TODAY,
+          title: "Renamed and moved",
+          notes: "Offline notes",
+          listId: LIST,
+          updatedAt: changedAt.toISOString(),
+        },
+      ],
+    });
+    expect(res.status).toBe(200);
+
+    const body = await res.json<any>();
+    const returned = body.todos.find((t: any) => t.id === IN_TODAY);
+    expect(returned.listId).toBe(todayListId);
+    expect(returned.title).toBe("Renamed and moved");
+    expect(returned.notes).toBe("Offline notes");
+    // Later than the change, even with updated_at stored in whole seconds,
+    // so the sender takes this copy over its own.
+    expect(new Date(returned.updatedAt).getTime()).toBeGreaterThan(
+      changedAt.getTime(),
+    );
+    expect(body.conflicts).toEqual([
+      expect.objectContaining({ id: IN_TODAY, resolution: "remote" }),
+    ]);
+
+    const stored = await storedTodo(IN_TODAY);
+    expect(stored?.listId).toBe(todayListId);
+    expect(stored?.title).toBe("Renamed and moved");
+  });
+});
+
 describe("Sync — subtasks", () => {
   const PARENT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const CHILD_A = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -814,7 +999,7 @@ describe("Sync — subtasks", () => {
     expect(rows.find((row) => row.id === CHILD_A)?.parentId).toBe(PARENT);
   });
 
-  it("rejects parentId that points at another user's todo", async () => {
+  it("drops a subtask whose parentId points at another user's todo, writing nothing", async () => {
     await seedUser("user_other", "other@example.com");
     await seedTodo(PARENT, "user_other", {
       title: "Other parent",
@@ -832,10 +1017,12 @@ describe("Sync — subtasks", () => {
         },
       ],
     });
-    expect(res.status).toBe(400);
+    // Another account's todo looks missing to this user's query, so the
+    // change is dropped like one whose parent was deleted (#889).
+    expect(res.status).toBe(200);
 
     const body = await res.json<any>();
-    expect(body.code).toBe("validation_failed");
+    expect(body.conflicts.map((c: any) => c.id)).toEqual([CHILD_A]);
 
     const db = getDb(env.DB);
     const [otherParent] = await db
