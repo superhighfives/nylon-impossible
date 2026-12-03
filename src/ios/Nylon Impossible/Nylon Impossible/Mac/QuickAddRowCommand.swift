@@ -24,9 +24,8 @@ enum QuickAddRowCommand: Equatable {
     case done
     /// O: open its first link.
     case openLink
-    /// ?: bring back the keys hint after it was dismissed, as ? opens
-    /// Keyboard shortcuts on the web.
-    case showKeys
+    /// ?: open or close Keyboard shortcuts, as on the web.
+    case showShortcuts
 
     init?(key: KeyEquivalent, characters: String, modifiers: EventModifiers) {
         // ⌘ and ⌃ combinations belong to the system and the Edit menu.
@@ -44,31 +43,38 @@ enum QuickAddRowCommand: Equatable {
         case "n": self = .backToField
         case "x": self = .done
         case "o": self = .openLink
-        case "?": self = .showKeys
+        case "?": self = .showShortcuts
         default: return nil
         }
     }
 }
 
-/// The line of keys above the popover's footer: only the ones that aren't
-/// obvious. ↵, Esc and the arrows are left out.
-enum QuickAddKeysHint {
-    static let keys = "⇧↵ open on the web · X done · O link"
-    /// `UserDefaults`, per Mac: the × hides it until ? brings it back.
-    static let dismissedKey = "quickAddKeysHintDismissed"
+/// The popover's Keyboard shortcuts list, which the footer's keyboard button
+/// and ? open, as ? opens Keyboard shortcuts on the web.
+enum QuickAddShortcuts {
+    static let title = "Keyboard shortcuts"
 
-    /// Whether its line is there. It doesn't follow the keyboard, so the
-    /// popover keeps its height as ↓ and ↑ move between the field and the
-    /// list (principle 8).
-    static func shows(hasTodos: Bool, dismissed: Bool) -> Bool {
-        hasTodos && !dismissed
+    /// A key on a keycap: an SF Symbol for ⇧, ↵ and the arrows, text for the
+    /// rest.
+    enum Key: Hashable {
+        case symbol(String)
+        case text(String)
     }
 
-    /// Its text, or nil while a title is edited: ↵ saves and Esc keeps the
-    /// old title, which needn't be said. The line stays, empty.
-    static func text(editing: Bool) -> String? {
-        editing ? nil : keys
+    struct Entry: Hashable {
+        let label: String
+        let keys: [Key]
     }
+
+    static let entries = [
+        Entry(label: "Move between todos", keys: [.symbol("arrow.up"), .symbol("arrow.down")]),
+        Entry(label: "Edit the title", keys: [.symbol("return")]),
+        Entry(label: "Open on the web", keys: [.symbol("shift"), .symbol("return")]),
+        Entry(label: "Mark done", keys: [.text("X")]),
+        Entry(label: "Open link", keys: [.text("O")]),
+        Entry(label: "Back to the field", keys: [.text("Esc")]),
+        Entry(label: QuickAddHeaderItem.webLinkTitle, keys: [.symbol("command"), .text("O")])
+    ]
 }
 
 /// A title being edited in place in the popover.
