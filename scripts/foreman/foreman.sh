@@ -3292,37 +3292,44 @@ paused() {
   [ "$(gh variable get FOREMAN_PAUSED -R "$OWNER/$REPO" 2>/dev/null || true)" = 1 ]
 }
 
-# The tick lock: $LOCK, with its holder's pid. One tick, or one manual build,
-# triage, shots or routine, holds it at a time.
-lock_busy() { # pid-read-from-the-lock -> 0 while that pid is alive, or the lock was taken under a minute ago and its pid isn't written yet
-  if [ -n "$1" ]; then kill -0 "$1" 2>/dev/null; return; fi
-  [ -n "$(find "$LOCK" -maxdepth 0 -mmin -1 2>/dev/null)" ]
+# The tick lock: $LOCK, a symlink to its holder's pid. One tick, or one manual
+# build, triage, shots or routine, holds it at a time. symlink() makes the link
+# and its pid in one step and fails if anything is there, so there's never a
+# lock without a pid to judge it by. $LOCK.break, made the same way, is held
+# while a stale lock is broken.
+pid_link() { # pid path -> 0 if this made path, a link to pid
+  perl -e 'symlink($ARGV[0], $ARGV[1]) or exit 1' "$1" "$2"
 }
 
+lock_pid() { # path -> its holder's pid, or nothing. A directory with a pid file is a lock from before the link.
+  readlink "$1" 2>/dev/null || cat "$1/pid" 2>/dev/null || true
+}
+
+pid_alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
+
 take_lock() { # -> 0 if this process now holds the tick lock
-  local seen now held=1
-  if mkdir "$LOCK" 2>/dev/null; then echo $$ > "$LOCK/pid"; return 0; fi
-  seen=$(cat "$LOCK/pid" 2>/dev/null || true)
-  lock_busy "$seen" && return 1
+  local seen held=1
+  pid_link $$ "$LOCK" && return 0
+  seen=$(lock_pid "$LOCK")
+  pid_alive "$seen" && return 1
   # Left by a crash. It's broken under a second lock, so two takers that both
   # judged it stale can't both take it: the second finds the first's pid
   # there, not the one it judged.
-  if ! mkdir "$LOCK.break" 2>/dev/null; then
-    # Held for a moment at most; one older than a minute was left by a crash.
-    [ -n "$(find "$LOCK.break" -maxdepth 0 -mmin -1 2>/dev/null)" ] || rm -rf "$LOCK.break"
+  if ! pid_link $$ "$LOCK.break"; then
+    # One whose breaker died is removed, for the next taker.
+    pid_alive "$(lock_pid "$LOCK.break")" || rm -rf "$LOCK.break"
     return 1
   fi
-  now=$(cat "$LOCK/pid" 2>/dev/null || true)
-  if [ "$now" = "$seen" ] && ! lock_busy "$now"; then
-    # If a plain taker makes $LOCK after the rm, this mkdir fails and it's theirs.
-    rm -rf "$LOCK"; mkdir "$LOCK" 2>/dev/null && echo $$ > "$LOCK/pid" && held=0
+  if [ "$(lock_pid "$LOCK")" = "$seen" ]; then
+    # If a plain taker links $LOCK after the rm, this link fails and it's theirs.
+    rm -rf "$LOCK"; pid_link $$ "$LOCK" && held=0
   fi
-  rm -rf "$LOCK.break"
+  rm -f "$LOCK.break"
   return "$held"
 }
 
 release_lock() { # the EXIT trap: removes the tick lock only if this process holds it
-  [ "$(cat "$LOCK/pid" 2>/dev/null)" != "$$" ] || rm -rf "$LOCK"
+  [ "$(lock_pid "$LOCK")" != "$$" ] || rm -rf "$LOCK"
 }
 
 ensure_clone() {
@@ -3879,7 +3886,8 @@ cmd_status() {
   power_check
   helper_status
   mac_vm_status
-  [ -d "$LOCK" ] && echo "tick running: pid $(cat "$LOCK/pid" 2>/dev/null)"
+  local holder; holder=$(lock_pid "$LOCK")
+  [ -z "$holder" ] || echo "tick running: pid $holder"
   echo "agent PRs open: $(agent_pr_count)/$MAX_AGENT_PRS"
   stalled_prs
   if lane_busy; then echo "iOS lane: $(cat "$LANE/what" 2>/dev/null) (pid $(cat "$LANE/pid" 2>/dev/null))"; else echo "iOS lane: idle"; fi

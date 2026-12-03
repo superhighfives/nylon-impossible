@@ -2684,39 +2684,52 @@ rm -rf "$HELPER" "$src" "$OPEN_CALLS" "$tmp/bin/open"
 echo "the tick lock"
 
 # Each taker is its own bash process, with its own $$, and stays alive a
-# while so the other sees a live pid. mkdir sleeps for a second after making
-# $LOCK: the gap between the mkdir and the pid write, where the race was.
-taker() { # start-delay -> "held" or "busy"
+# while so the other sees a live pid. Making $LOCK takes a second, so the two
+# overlap: one is still taking it while the other looks.
+taker() { # start-delay [slow] -> "held" or "busy". A slow taker stalls after judging the lock.
   bash -c 'source "$1"; set +e
-    mkdir() { command mkdir "$@" || return; [ "$1" != "$LOCK" ] || sleep 1; }
-    sleep "$2"; if take_lock; then echo held; else echo busy; fi; sleep 3' _ "$here/foreman.sh" "$1"
+    eval "real_$(declare -f pid_link)"
+    pid_link() { real_pid_link "$@" || return; [ "$2" != "$LOCK" ] || sleep 1; }
+    if [ "$3" = slow ]; then
+      eval "real_$(declare -f pid_alive)"
+      pid_alive() { real_pid_alive "$@"; local r=$?; sleep 1.5; return "$r"; }
+    fi
+    sleep "$2"; if take_lock; then echo held; else echo busy; fi; sleep 3' _ "$here/foreman.sh" "$1" "${2:-}"
 }
-two_takers() { # start-delay-of-the-second -> both outcomes, sorted
+two_takers() { # start-delay-of-the-second [slow] -> both outcomes, sorted
   taker 0 > "$tmp/taker-a" & local a=$!
-  taker "$1" > "$tmp/taker-b" & local b=$!
+  taker "$1" "${2:-}" > "$tmp/taker-b" & local b=$!
   wait "$a" "$b"
   sort "$tmp/taker-a" "$tmp/taker-b" | paste -sd' ' -
 }
+dead_lock() { rm -rf "$LOCK" "$LOCK.break"; ln -s "$DEAD" "$LOCK"; }
 rm -rf "$LOCK" "$LOCK.break"
 expect "two takers at once: one holds the lock"                 "busy held"  "$(two_takers 0.3)"
+expect "the lock is a link to the holder's pid"                 "yes"        "$([ -L "$LOCK" ] && [ -n "$(lock_pid "$LOCK")" ] && echo yes)"
 true & DEAD=$!; wait "$DEAD"
-rm -rf "$LOCK"; mkdir -p "$LOCK"; echo "$DEAD" > "$LOCK/pid"
+dead_lock
 expect "from a crashed tick's lock, together: one holds it"     "busy held"  "$(two_takers 0)"
-rm -rf "$LOCK"; mkdir -p "$LOCK"; echo "$DEAD" > "$LOCK/pid"
+dead_lock
 expect "and a moment apart: one holds it"                       "busy held"  "$(two_takers 0.3)"
-expect "the break lock is gone after"                           "no"         "$([ -d "$LOCK.break" ] && echo yes || echo no)"
-rm -rf "$LOCK"; mkdir -p "$LOCK"; echo "$DEAD" > "$LOCK/pid"
-expect "one taker breaks a crashed tick's lock"                 "0 $$"       "$(take_lock; echo "$? $(cat "$LOCK/pid")")"
-rm -rf "$LOCK"; mkdir -p "$LOCK"; touch -t 202601010000 "$LOCK"
-expect "an empty lock under a minute old is busy, older is stale" "1 0"      "$(touch "$LOCK"; take_lock; a=$?; touch -t 202601010000 "$LOCK"; take_lock; echo "$a $?")"
-rm -rf "$LOCK"; mkdir -p "$LOCK" "$LOCK.break"; echo "$DEAD" > "$LOCK/pid"; touch -t 202601010000 "$LOCK.break"
-expect "a crashed breaker's lock is cleared, for the next taker" "1 0"       "$(take_lock; a=$?; take_lock; echo "$a $?")"
+dead_lock
+expect "one that judged it stale, then breaks after the other took it, leaves it" "busy held" "$(two_takers 0 slow)"
+expect "the break lock is gone after"                           "no"         "$([ -e "$LOCK.break" ] || [ -L "$LOCK.break" ] && echo yes || echo no)"
+dead_lock
+expect "one taker breaks a crashed tick's lock"                 "0 $$"       "$(take_lock; echo "$? $(lock_pid "$LOCK")")"
 sleep 60 & LIVE=$!
 rm -rf "$LOCK"; mkdir -p "$LOCK"; echo "$LIVE" > "$LOCK/pid"
+expect "a lock from before the link: busy while its pid lives"  "1"          "$(take_lock; echo $?)"
+echo "$DEAD" > "$LOCK/pid"
+expect "and broken once it's gone"                              "0 $$"       "$(take_lock; echo "$? $(lock_pid "$LOCK")")"
+dead_lock; ln -s "$DEAD" "$LOCK.break"
+expect "a crashed breaker's lock is cleared, for the next taker" "1 0"       "$(take_lock; a=$?; take_lock; echo "$a $?")"
+rm -rf "$LOCK" "$LOCK.break"; ln -s "$LIVE" "$LOCK.break"; ln -s "$DEAD" "$LOCK"
+expect "a live breaker's lock is left alone"                    "1 $LIVE"    "$(take_lock; echo "$? $(lock_pid "$LOCK.break")")"
+rm -rf "$LOCK" "$LOCK.break"; ln -s "$LIVE" "$LOCK"
 release_lock
-expect "an exit leaves a lock another process holds"            "$LIVE"      "$(cat "$LOCK/pid" 2>/dev/null)"
-echo $$ > "$LOCK/pid"; release_lock
-expect "and removes its own"                                    "no"         "$([ -d "$LOCK" ] && echo yes || echo no)"
+expect "an exit leaves a lock another process holds"            "$LIVE"      "$(lock_pid "$LOCK")"
+rm -rf "$LOCK"; ln -s $$ "$LOCK"; release_lock
+expect "and removes its own"                                    "no"         "$([ -L "$LOCK" ] && echo yes || echo no)"
 
 # ---- the shots worktree and killed jobs (#899) ----
 echo "shots and killed jobs"

@@ -80,11 +80,12 @@ background and returns.
 - **Shots.** Before/after shots hold `~/.foreman/jobs/shots-<pr>/` while
   they run, so a tick's tidy leaves their worktree alone. They run inside a
   build, a triage or a tick, so they don't count as a job.
-- **The tick lock.** `~/.foreman/lock` holds the pid of the tick, or of the
-  manual build, triage, shots or routine, that's running. It's busy while
-  that pid is alive, or for a minute while it's empty (just taken). A stale
-  one is broken under `~/.foreman/lock.break`, so two takers can't both
-  break it, and an exit removes the lock only if it's the exiting process's.
+- **The tick lock.** `~/.foreman/lock` is a symlink to the pid of the tick,
+  or of the manual build, triage, shots or routine, that's running. It's made
+  with its pid in one step, so it's never there without one, and it's busy
+  while that pid is alive. A stale one is broken under `~/.foreman/lock.break`
+  (a link to the breaker's pid), so two takers can't both break it, and an
+  exit removes the lock only if it's the exiting process's.
 - **Process group.** Each job runs in its own process group. When a tick
   exits, launchd kills what's left in the tick's group, and the job has to
   outlive it.
