@@ -287,6 +287,9 @@ enum Theme {
         static let delete = "trash" // lucide: Trash2
         static let more = "ellipsis" // lucide: Ellipsis
         static let settings = "gear" // lucide: Settings
+        static let keyboard = "keyboard" // lucide: Keyboard
+        static let feedback = "bubble.left" // lucide: MessageSquare
+        static let quit = "power" // lucide: Power
         static let retry = "arrow.clockwise" // lucide: RefreshCw
         static let error = "exclamationmark.circle" // lucide: AlertCircle
         static let chevronDown = "chevron.down" // lucide: ChevronDown

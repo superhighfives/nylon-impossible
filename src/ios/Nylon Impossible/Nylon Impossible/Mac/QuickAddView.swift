@@ -44,10 +44,10 @@ struct QuickAddView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.screenRoute) private var screenRoute
     @Environment(\.openURL) var openURL
-    @Environment(\.openSettings) private var openSettings
+    @Environment(\.openSettings) var openSettings
     @Environment(AuthService.self) private var authService
     @Environment(SyncService.self) private var syncService
-    @Environment(FeedbackService.self) private var feedback: FeedbackService?
+    @Environment(FeedbackService.self) var feedback: FeedbackService?
     @Query(sort: \TodoItem.createdAt, order: .reverse) var todos: [TodoItem]
     @Query(sort: \TodoListModel.position) private var lists: [TodoListModel]
 
@@ -61,7 +61,8 @@ struct QuickAddView: View {
     /// The row whose title is being edited in place.
     @State var editing: QuickAddTitleEdit?
     @FocusState var listFocused: Bool
-    @AppStorage(QuickAddKeysHint.dismissedKey) var keysHintDismissed = false
+    /// Keyboard shortcuts, open from the footer's keyboard button or ?.
+    @State var showsShortcuts = false
     @FocusState var editorFocused: Bool
 
     /// How many of today's todos the list shows before "+N more".
@@ -214,33 +215,8 @@ struct QuickAddView: View {
                 }
             }
             Hairline()
-            if QuickAddKeysHint.shows(hasTodos: !shown.isEmpty, dismissed: keysHintDismissed) {
-                keysHint
-            }
             footer
         }
-    }
-
-    /// The row keys that aren't obvious, on their own line above the footer,
-    /// with × to dismiss them. VoiceOver reads each row's actions instead.
-    private var keysHint: some View {
-        let text = QuickAddKeysHint.text(editing: editing != nil)
-        return HStack(spacing: Theme.Space.s2) {
-            Text(text ?? QuickAddKeysHint.keys)
-                .lineLimit(1)
-                .opacity(text == nil ? 0 : 1)
-            Spacer()
-            Button { keysHintDismissed = true } label: {
-                Image(systemName: "xmark")
-            }
-            .buttonStyle(.borderless)
-            .help("Hide these keys. ? brings them back.")
-        }
-        .textStyle(Theme.Fonts.Role.meta)
-        .foregroundStyle(Theme.Colors.inkMuted)
-        .padding(.horizontal, Theme.Space.s4)
-        .padding(.top, Theme.Space.s2)
-        .accessibilityHidden(true)
     }
 
     private var signedOut: some View {
@@ -279,67 +255,6 @@ struct QuickAddView: View {
     static func add(_ draft: String, with actions: TodoActions, lists: [TodoListModel], userId: String?) -> [TodoItem] {
         let todayId = lists.first { $0.systemKind == .today }?.id
         return actions.add(draft: draft, to: todayId, parseDates: false, userId: userId)
-    }
-}
-// MARK: - Footer
-
-extension QuickAddView {
-    private var footer: some View {
-        HStack(spacing: Theme.Space.s4) {
-            ForEach(QuickAddFooterItem.items(showsFeedback: onFeedback != nil), id: \.self) { item in
-                if item == .quit { Spacer() }
-                footerButton(item)
-            }
-        }
-        .buttonStyle(.borderless)
-        .textStyle(Theme.Fonts.Role.meta)
-        .foregroundStyle(Theme.Colors.inkMuted)
-        .padding(.horizontal, Theme.Space.s4)
-        .padding(.vertical, Theme.Space.s2)
-    }
-
-    @ViewBuilder
-    private func footerButton(_ item: QuickAddFooterItem) -> some View {
-        switch item {
-        case .settings:
-            Button(item.title) {
-                MacServices.shared.showSettings { openSettings() }
-                onDismiss()
-            }
-        case .feedback:
-            Button(item.title) { onFeedback?() }
-                .keyboardShortcut(FeedbackService.shortcut.key, modifiers: FeedbackService.shortcut.modifiers)
-        case .quit:
-            Button(item.title) { NSApp.terminate(nil) }
-                .keyboardShortcut("q")
-        }
-    }
-
-    /// "Filed #N" once the feedback form has sent, as on the iPhone.
-    private func showFiled() {
-        guard let feedback, let filed = feedback.lastFiled else { return }
-        feedback.lastFiled = nil
-        actions.toasts.show("Filed #\(filed.issueNumber)", actionLabel: "View", action: {
-            openURL(filed.issueUrl)
-        })
-    }
-}
-
-/// The popover's footer, in order: Quit Nylon sits on the right.
-enum QuickAddFooterItem: Hashable {
-    case settings, feedback, quit
-
-    var title: String {
-        switch self {
-        case .settings: return "Settings…"
-        case .feedback: return "Send feedback…"
-        case .quit: return "Quit Nylon"
-        }
-    }
-
-    /// Send feedback… is there only for an admin.
-    static func items(showsFeedback: Bool) -> [QuickAddFooterItem] {
-        showsFeedback ? [.settings, .feedback, .quit] : [.settings, .quit]
     }
 }
 #endif
