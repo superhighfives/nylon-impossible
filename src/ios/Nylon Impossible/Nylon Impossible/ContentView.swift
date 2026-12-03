@@ -55,8 +55,11 @@ struct ContentView: View {
     @State var showsAccount = false
     /// Sign-out couldn't send every change: ask before losing them.
     @State var confirmsSignOut = false
-    @State var accountPath: [AccountRoute] = []
-    @State var accountDetent: PresentationDetent = .medium
+    /// Settings, in its own full-height sheet (#907).
+    @State var showsSettings = false
+    /// Settings was tapped in the account sheet: open its sheet once that
+    /// one has gone.
+    @State var settingsAfterAccount = false
     /// Send feedback was tapped in the account sheet: open the feedback
     /// sheet once that one has gone.
     @State var feedbackAfterAccount = false
@@ -159,7 +162,10 @@ struct ContentView: View {
             .presentationBackground(Theme.Colors.canvas)
         }
         .sheet(isPresented: $showsAccount, onDismiss: {
-            accountPath = []
+            if settingsAfterAccount {
+                settingsAfterAccount = false
+                showsSettings = true
+            }
             if feedbackAfterAccount {
                 feedbackAfterAccount = false
                 feedback?.present()
@@ -171,15 +177,27 @@ struct ContentView: View {
                 imageURL: screenRoute == nil ? authService.userImageURL : nil,
                 actions: actions,
                 onSignOut: signOut,
+                onSettings: {
+                    settingsAfterAccount = true
+                    showsAccount = false
+                },
                 onFeedback: showsFeedback ? {
                     feedbackAfterAccount = true
                     showsAccount = false
-                } : nil,
-                onAccountDeleted: { showsAccount = false },
-                path: $accountPath,
-                detent: $accountDetent
+                } : nil
             )
-            .presentationDetents([.medium, .large], selection: $accountDetent)
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+            .presentationBackground(Theme.Colors.canvas)
+        }
+        .sheet(isPresented: $showsSettings) {
+            // Its own stack, so the Timezone push stays a push. Settings
+            // keeps the system bar, with Done in it: hiding it made that
+            // push jump 16pt when it ended (#907).
+            NavigationStack {
+                SettingsView(close: { showsSettings = false })
+            }
+            .presentationDetents([.large])
             .presentationDragIndicator(.visible)
             .presentationBackground(Theme.Colors.canvas)
         }
@@ -355,7 +373,8 @@ extension ContentView {
             parts.append(list.name)
         }
         if detailTodo != nil { parts.append("detail") }
-        if showsAccount { parts.append(accountPath.isEmpty ? "account" : "settings") }
+        if showsAccount { parts.append("account") }
+        if showsSettings { parts.append("settings") }
         return parts.joined(separator: " › ")
     }
 

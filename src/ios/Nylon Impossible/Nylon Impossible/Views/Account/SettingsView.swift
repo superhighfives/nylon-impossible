@@ -18,9 +18,9 @@ struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    /// Closes the account sheet once the account is gone, so the way back to
-    /// sign-in is one movement (#884).
-    var onAccountDeleted: () -> Void = {}
+    /// Closes the Settings sheet, back to the board: Done, and once the
+    /// account is gone, so the way back to sign-in is one movement (#884).
+    var close: () -> Void = {}
 
     @State private var confirmsDelete = false
     @State private var isDeleting = false
@@ -46,6 +46,15 @@ struct SettingsView: View {
         }
         .background(Theme.Colors.canvas)
         .inlineNavigationBar()
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done", action: close)
+                    .disabled(isDeleting)
+            }
+        }
+        // Closing mid-delete would leave it running with nothing on screen
+        // to report a failure.
+        .interactiveDismissDisabled(isDeleting)
         .alert("Delete your account?", isPresented: $confirmsDelete) {
             Button("Cancel", role: .cancel) {}
             Button("Delete", role: .destructive) { Task { await performDelete() } }
@@ -181,7 +190,7 @@ struct SettingsView: View {
                     clearLocalData()
                     syncService.reset()
                 },
-                closeSheet: onAccountDeleted,
+                closeSheet: close,
                 signOut: { await authService.signOut() }
             )
         } catch {
@@ -204,8 +213,8 @@ struct SettingsView: View {
 /// The steps after "Delete" is confirmed, in order. The server removes the
 /// Clerk user too, so all that's left is local state and the session. The
 /// local data goes while the full-height sheet still covers the board; then
-/// the whole account sheet closes before signing out, as Sign out does. It
-/// never pops back to the account page: that slid Settings away and dropped
+/// the Settings sheet closes before signing out, as Sign out does. It never
+/// goes back through the account page: that slid Settings away and dropped
 /// the sheet to half height on the way to sign-in (#884).
 @MainActor
 enum AccountDeletion {

@@ -160,7 +160,7 @@ extension ContentView {
     /// Follow a route from outside — `nylon://add?list=…`, the "New todo"
     /// quick action, the widget's "+" or the Control Center control: the
     /// named list, with the composer focused. Anything covering the composer
-    /// (the detail sheet, the account sheet) is put away first.
+    /// (the detail sheet, the account or Settings sheet) is put away first.
     func performPendingRoute() {
         guard let link = QuickActionService.shared.take() else { return }
         switch link {
@@ -172,6 +172,7 @@ extension ContentView {
     func openComposer(_ destination: DeepLinkDestination) {
         detailTodo = nil
         showsAccount = false
+        showsSettings = false
         chosenListId = nil
         viewModel.openCollectionId = destination.collectionId
         viewModel.page = destination.page
@@ -228,9 +229,7 @@ extension ContentView {
                 case .done:
                     viewModel.page = .done
                 default:
-                    accountDetent = .large
-                    accountPath = [.settings]
-                    showsAccount = true
+                    showsSettings = true
                 }
             }
         }

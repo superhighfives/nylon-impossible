@@ -89,15 +89,6 @@ extension View {
         #endif
     }
 
-    /// No navigation bar at all (the account sheet's root).
-    func hidesNavigationBar() -> some View {
-        #if os(iOS)
-        toolbar(.hidden, for: .navigationBar)
-        #else
-        self
-        #endif
-    }
-
     /// A search field that's always showing: in the navigation bar's drawer
     /// on iOS, in the toolbar on a Mac.
     func alwaysSearchable(text: Binding<String>, prompt: String) -> some View {

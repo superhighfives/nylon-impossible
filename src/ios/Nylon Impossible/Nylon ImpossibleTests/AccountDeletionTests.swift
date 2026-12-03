@@ -2,7 +2,7 @@ import Testing
 @testable import Nylon_Impossible
 
 /// Deleting your account on iPhone goes back to sign-in in one movement: the
-/// account sheet closes, then the session ends. It used to pop Settings
+/// Settings sheet closes, then the session ends. It used to pop Settings
 /// after signing out, which slid back to the account page and dropped the
 /// sheet to half height on the way (#884).
 @Suite("Account deletion")

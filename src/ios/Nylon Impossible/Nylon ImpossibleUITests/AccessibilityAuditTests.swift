@@ -144,6 +144,15 @@ enum AuditAllowance {
             return true
         }
 
+        // Settings' Done is the system navigation bar's own button (#907),
+        // which UIKit stops growing at a cap and shows in the Large Content
+        // Viewer on long press, like every bar button. The switcher's Done
+        // is behind the sheet on this route.
+        if issue.auditType == .dynamicType, route == "settings", label == "Done",
+           detail.contains("partially") || issue.compactDescription.contains("partially") {
+            return true
+        }
+
         // At AX sizes the switcher's titles don't all fit beside Done's check
         // and the avatar, so they scroll sideways (keeping the current one in
         // view), and "Lists" sits past the edge. The audit samples the
