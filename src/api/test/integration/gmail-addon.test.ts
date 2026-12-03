@@ -26,7 +26,13 @@ import {
   mockFetchUrlMetadata,
   resetUrlMetadataMock,
 } from "../__mocks__/url-metadata";
-import { cleanDb, getTodayListId, seedTodo, seedUser } from "../helpers";
+import {
+  cleanDb,
+  getTodayListId,
+  getTombstone,
+  seedTodo,
+  seedUser,
+} from "../helpers";
 
 async function getTimeListId(
   kind: "thisWeek" | "someday",
@@ -1334,6 +1340,8 @@ describe("Gmail add-on", () => {
       const db = getDb(env.DB);
       const rows = await db.select().from(todos).where(eq(todos.id, todoId));
       expect(rows).toHaveLength(0);
+      // A tombstone, so a device's older edit can't bring it back (#890).
+      expect((await getTombstone(todoId))?.userId).toBe("user_test_123");
     });
 
     it("undo-add of a todo that's already gone leaves cached cards alone", async () => {
@@ -1359,6 +1367,7 @@ describe("Gmail add-on", () => {
       const db = getDb(env.DB);
       const rows = await db.select().from(todos).where(eq(todos.id, todoId));
       expect(rows).toHaveLength(1);
+      expect(await getTombstone(todoId)).toBeUndefined();
     });
 
     it("refresh re-shows the connect card when still unlinked", async () => {

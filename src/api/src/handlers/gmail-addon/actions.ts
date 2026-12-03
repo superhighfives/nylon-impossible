@@ -6,6 +6,7 @@ import {
   listNameInSentence,
 } from "@nylon-impossible/shared";
 import { verifyListOwnership } from "@nylon-impossible/shared/queries";
+import { deleteTodos } from "@nylon-impossible/shared/tombstones";
 import type { Context } from "hono";
 import {
   ADDON_DONE_VALUE,
@@ -217,10 +218,11 @@ export async function gmailAddonUndoAdd(c: Context<Env>) {
   const todoId = readParameter(event, "todoId");
   let removed = false;
   if (todoId) {
-    const deleted = await db
-      .delete(todos)
-      .where(and(eq(todos.id, todoId), eq(todos.userId, userId)))
-      .returning({ id: todos.id });
+    const deleted = await deleteTodos(db, {
+      userId,
+      where: eq(todos.id, todoId),
+      deletedAt: new Date(),
+    });
     removed = deleted.length > 0;
     if (removed) await notifySync(c.env, userId);
   }

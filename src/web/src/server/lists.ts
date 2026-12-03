@@ -5,6 +5,7 @@
  */
 
 import { serializeList } from "@nylon-impossible/shared/serialize";
+import { tombstoneTodos } from "@nylon-impossible/shared/tombstones";
 import { createServerFn } from "@tanstack/react-start";
 import { and, count, eq } from "drizzle-orm";
 import { Effect } from "effect";
@@ -173,7 +174,17 @@ export const deleteList = createServerFn({ method: "POST" })
         });
 
         yield* Effect.tryPromise({
-          try: () => db.delete(lists).where(eq(lists.id, id)),
+          // Tombstone each todo in the list in the same batch; the FK
+          // cascade deletes them.
+          try: () =>
+            db.batch([
+              tombstoneTodos(db, {
+                userId: user.id,
+                where: eq(todos.listId, id),
+                deletedAt: new Date(),
+              }),
+              db.delete(lists).where(eq(lists.id, id)),
+            ]),
           catch: (error) =>
             new DatabaseError({ operation: "deleteList", cause: error }),
         });

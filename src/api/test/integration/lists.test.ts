@@ -2,7 +2,13 @@ import { env, SELF } from "cloudflare:test";
 import { verifyToken } from "@clerk/backend";
 import { beforeEach, describe, expect, it } from "vitest";
 import { eq, getDb, lists, todos } from "../../src/lib/db";
-import { cleanDb, getTodayListId, seedTodo, seedUser } from "../helpers";
+import {
+  cleanDb,
+  getTodayListId,
+  getTombstone,
+  seedTodo,
+  seedUser,
+} from "../helpers";
 
 const mockVerifyToken = verifyToken as ReturnType<
   typeof import("vitest")["vi"]["fn"]
@@ -135,6 +141,7 @@ describe("PATCH and DELETE /lists/:id", () => {
       await seedTodo("dddddddd-0000-4000-8000-000000000794", USER, {
         listId: OWN,
       });
+      const before = Date.now();
       const res = await send("DELETE", OWN);
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ success: true, deletedTodoCount: 1 });
@@ -144,6 +151,27 @@ describe("PATCH and DELETE /lists/:id", () => {
         .from(todos)
         .where(eq(todos.listId, OWN));
       expect(left).toHaveLength(0);
+      // Each todo leaves a tombstone at the server's time (#890).
+      const tombstone = await getTombstone(
+        "dddddddd-0000-4000-8000-000000000794",
+      );
+      expect(tombstone?.userId).toBe(USER);
+      expect(tombstone?.deletedAt.getTime()).toBeGreaterThanOrEqual(
+        Math.floor(before / 1000) * 1000,
+      );
+    });
+
+    it("tombstones a deleted list's subtasks, and no one else's todos", async () => {
+      const parent = "dddddddd-0000-4000-8000-000000000890";
+      const subtask = "eeeeeeee-0000-4000-8000-000000000890";
+      const elsewhere = "ffffffff-0000-4000-8000-000000000890";
+      await seedTodo(parent, USER, { listId: OWN });
+      await seedTodo(subtask, USER, { listId: OWN, parentId: parent });
+      await seedTodo(elsewhere, USER);
+      expect((await send("DELETE", OWN)).status).toBe(200);
+      expect(await getTombstone(parent)).toBeDefined();
+      expect(await getTombstone(subtask)).toBeDefined();
+      expect(await getTombstone(elsewhere)).toBeUndefined();
     });
   });
 });

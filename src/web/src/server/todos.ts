@@ -17,6 +17,7 @@ import {
   serializeTodo,
   serializeUrl,
 } from "@nylon-impossible/shared/serialize";
+import { deleteTodos } from "@nylon-impossible/shared/tombstones";
 import { createServerFn } from "@tanstack/react-start";
 import { and, asc, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { Effect } from "effect";
@@ -551,9 +552,15 @@ export const deleteTodo = createServerFn({ method: "POST" })
           return yield* new TodoNotFoundError({ id });
         }
 
-        // Delete the todo
+        // Delete the todo, leaving a tombstone so a device's older offline
+        // edit can't bring it back through sync.
         yield* Effect.tryPromise({
-          try: () => db.delete(todos).where(eq(todos.id, id)),
+          try: () =>
+            deleteTodos(db, {
+              userId: user.id,
+              where: eq(todos.id, id),
+              deletedAt: new Date(),
+            }),
           catch: (error) =>
             new DatabaseError({
               operation: "deleteTodo",

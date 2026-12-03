@@ -299,6 +299,24 @@ export const wsTickets = sqliteTable(
   (table) => [index("idx_ws_tickets_expires_at").on(table.expiresAt)],
 );
 
+// One row per deleted todo, so a stale edit from a device that was offline
+// when it was deleted can't bring it back through /todos/sync's create path.
+// `deleted_at` is compared against a change's `updatedAt`: a change at or
+// before it is refused, a newer one re-creates the todo and removes the row.
+// Not a foreign key to `todos`, since the todo is gone. Rows older than 90
+// days are swept by the API's hourly cron (`tombstones.ts`).
+export const todoTombstones = sqliteTable(
+  "todo_tombstones",
+  {
+    todoId: text("todo_id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    deletedAt: integer("deleted_at", { mode: "timestamp" }).notNull(),
+  },
+  (table) => [index("idx_todo_tombstones_deleted_at").on(table.deletedAt)],
+);
+
 // Relations (for relational query API)
 export const usersRelations = relations(users, ({ many }) => ({
   todos: many(todos),
@@ -345,3 +363,4 @@ export type List = typeof lists.$inferSelect;
 export type TodoUrl = typeof todoUrls.$inferSelect;
 export type ApiToken = typeof apiTokens.$inferSelect;
 export type WsTicket = typeof wsTickets.$inferSelect;
+export type TodoTombstone = typeof todoTombstones.$inferSelect;
