@@ -26,6 +26,15 @@ import { NOTES_SHORTCUTS, toggleMarker } from "./notesFormat";
  */
 const GAP = "mt-[1lh]";
 
+/**
+ * The detail's free-text fields (the title, and the notes both drawn and
+ * edited): padded 8 on each side so the focus tint clears the text, and
+ * widened and pulled back by the same 8, so the text stays where it was,
+ * lined up with the label above and wrapping at the same width (#919, as
+ * Add subtask does since #824).
+ */
+export const FIELD_INSET = "-mx-2 w-[calc(100%+1rem)] px-2";
+
 /** Notes this long or longer show their count while you edit them. */
 const NOTES_COUNT_FROM = TODO_NOTES_MAX * 0.9;
 
@@ -379,7 +388,7 @@ export function Notes({
             }}
             placeholder="Add notes"
             rows={rows}
-            className={`field-sizing-content block w-full resize-none rounded-n-chip bg-transparent p-0 text-n-ink n-focus placeholder:text-n-ink-muted ${className}`}
+            className={`field-sizing-content block ${FIELD_INSET} resize-none rounded-n-chip bg-transparent py-0 text-n-ink n-focus placeholder:text-n-ink-muted ${className}`}
           />
         </>
       ) : (
@@ -414,7 +423,7 @@ export function Notes({
               e.stopPropagation();
               edit();
             }}
-            className={`block w-full cursor-text rounded-n-chip p-0 break-words text-n-ink n-focus ${className}`}
+            className={`block ${FIELD_INSET} cursor-text rounded-n-chip py-0 break-words text-n-ink n-focus ${className}`}
           >
             <NotesMarkdown text={value} />
           </div>

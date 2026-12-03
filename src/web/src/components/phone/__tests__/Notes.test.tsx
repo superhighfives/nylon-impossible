@@ -86,3 +86,37 @@ describe("the drawn notes", () => {
     expect(wrapper?.className ?? "").not.toMatch(/\b(bg-|border)/);
   });
 });
+
+// The focus tint used to start at the first letter (#919): the notes are
+// padded inside it and pulled back by the same amount, so the text doesn't
+// move between drawn and edited.
+describe("the notes' focus tint", () => {
+  const notes = (value: string) =>
+    render(
+      <Notes
+        value={value}
+        onChange={vi.fn()}
+        onFocus={vi.fn()}
+        onBlur={vi.fn()}
+        label="label"
+        rows={3}
+        className="text-n-phone-note-body"
+      />,
+    );
+  const inset = ["px-2", "-mx-2", "w-[calc(100%+1rem)]"];
+
+  it("clears the text while you edit them", () => {
+    notes("");
+    const field = screen.getByRole("textbox", { name: "Notes" });
+    expect(field.tagName).toBe("TEXTAREA");
+    expect(field).toHaveClass("n-focus", ...inset);
+    expect(field).not.toHaveClass("p-0", "w-full");
+  });
+
+  it("clears the text when they're drawn, at the same inset", () => {
+    notes("Music theory");
+    const drawn = document.querySelector("[data-notes-rendered]");
+    expect(drawn).toHaveClass("n-focus", ...inset);
+    expect(drawn).not.toHaveClass("p-0", "w-full");
+  });
+});

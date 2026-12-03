@@ -47,7 +47,7 @@ import {
   linkDomain,
   repeatLabel,
 } from "./model";
-import { Notes } from "./Notes";
+import { FIELD_INSET, Notes } from "./Notes";
 import { useAutosaveField } from "./useAutosaveField";
 import type { TodoActions } from "./useTodoActions";
 
@@ -481,7 +481,7 @@ function DetailBody({
           }
         }}
         rows={1}
-        className={`field-sizing-content block w-full resize-none rounded-n-chip bg-transparent p-0 font-n-display text-n-ink n-focus ${className}`}
+        className={`field-sizing-content block ${FIELD_INSET} resize-none rounded-n-chip bg-transparent py-0 font-n-display text-n-ink n-focus ${className}`}
       />
     </label>
   );
