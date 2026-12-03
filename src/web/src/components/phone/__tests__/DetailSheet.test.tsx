@@ -359,6 +359,42 @@ describe("DetailSheet", () => {
     },
   );
 
+  it.each([
+    ["phone", undefined],
+    ["column", "column"],
+  ] as const)(
+    "pads the title inside its focus tint without moving it, %s (#919)",
+    (_, variant) => {
+      const container = document.createElement("div");
+      document.body.appendChild(container);
+      render(
+        <DetailSheet
+          todo={makeTodo()}
+          subtasks={[]}
+          listTargets={[]}
+          listName={() => "Today"}
+          listInSentence={() => "today"}
+          timeZone="UTC"
+          actions={
+            { save: vi.fn(), destroy: vi.fn() } as unknown as TodoActions
+          }
+          onClose={vi.fn()}
+          variant={variant}
+          container={variant ? container : undefined}
+          animated={false}
+        />,
+      );
+      const title = document.querySelector("[data-detail-title]");
+      expect(title).toHaveClass(
+        "n-focus",
+        "px-2",
+        "-mx-2",
+        "w-[calc(100%+1rem)]",
+      );
+      expect(title).not.toHaveClass("p-0", "w-full");
+    },
+  );
+
   it("shows Couldn’t show this in place of a todo that fails to draw", () => {
     // React logs the caught error; the test is that it's caught.
     const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
