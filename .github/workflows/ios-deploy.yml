@@ -163,7 +163,7 @@ jobs:
           SENTRY_PROJECT: ${{ secrets.SENTRY_IOS_PROJECT }}
         if: ${{ env.SENTRY_AUTH_TOKEN != '' }}
         run: |
-          brew install getsentry/tools/sentry-cli
+          brew install --cask sentry-cli
           ARCHIVE_PATH=""
           for SEARCH_DIR in "${TMPDIR:-/tmp}" /tmp; do
             if [ -d "$SEARCH_DIR" ]; then
@@ -273,7 +273,7 @@ jobs:
           SENTRY_PROJECT: ${{ secrets.SENTRY_IOS_PROJECT }}
         if: ${{ env.SENTRY_AUTH_TOKEN != '' }}
         run: |
-          brew install getsentry/tools/sentry-cli
+          brew install --cask sentry-cli
           ARCHIVE_PATH=""
           for SEARCH_DIR in "${TMPDIR:-/tmp}" /tmp; do
             if [ -d "$SEARCH_DIR" ]; then
