@@ -14,9 +14,6 @@ on:
   schedule:
     - cron: "0 10 * * *"
   workflow_dispatch:
-  # TEMPORARY (#922 proof run): reverted before review.
-  push:
-    branches: [foreman/922-scheduled-export-of-production-d1]
 
 permissions:
   contents: read
@@ -50,8 +47,7 @@ jobs:
         working-directory: src/api
         run: |
           echo "KEY=d1/$(date -u +%Y/%m/%Y-%m-%dT%H%MZ).sql.gz" >> "$GITHUB_ENV"
-          # TEMPORARY (#922 proof run): an empty export instead of production.
-          : > "$RUNNER_TEMP/nylon-db.sql"
+          bunx wrangler d1 export DB --remote --output "$RUNNER_TEMP/nylon-db.sql"
 
       - name: Check the export
         run: |
