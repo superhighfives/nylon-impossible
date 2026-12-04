@@ -1003,8 +1003,9 @@ describe("Gmail add-on", () => {
       await linkUser();
       const thisWeekId = await getTimeListId("thisWeek");
       const token = await idToken();
+      const headers: string[] = [];
       for (const text of ["Reply to Sam tomorrow", "Ask about Sunday lunch"]) {
-        await post("/gmail-addon/actions/add-from-message", token, {
+        const res = await post("/gmail-addon/actions/add-from-message", token, {
           commonEventObject: {
             formInputs: {
               todoText: { stringInputs: { value: [text] } },
@@ -1012,7 +1013,17 @@ describe("Gmail add-on", () => {
             },
           },
         });
+        const body = await res.json<any>();
+        headers.push(
+          body.renderActions.action.navigations[0].updateCard.sections[0]
+            .header,
+        );
       }
+      // The card confirms the typed date in quick add's words.
+      expect(headers).toEqual([
+        "Added to this week · due tomorrow",
+        "Added to this week",
+      ]);
 
       const rows = await getDb(env.DB)
         .select()
