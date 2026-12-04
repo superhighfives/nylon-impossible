@@ -332,7 +332,7 @@ final class FeedbackService {
         let draft = draft
         guard canAddImages else { return }
         guard let encoded = await Self.encode(data: data) else {
-            if draft == self.draft { errorMessage = "That image couldn’t be read." }
+            if draft == self.draft { errorMessage = "Couldn’t read that image" }
             return
         }
         append(encoded, to: draft)

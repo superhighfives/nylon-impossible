@@ -722,17 +722,17 @@ export function useProcessTodo() {
 
       return response.json() as Promise<{ status: string; links: number }>;
     },
-    onSuccess: (result) => {
+    // No toast when there were no links to fetch: that only happens when
+    // the link was removed after its menu opened, and the refetch drops it
+    // from the card.
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: TODOS_QUERY_KEY });
       notifyChanged();
-      if (result.links === 0) {
-        toast.info("No links to process on this todo");
-      }
     },
     onError: (err) => {
       if (err instanceof TodoNotSavedError) return;
       Sentry.captureException(err, { tags: { mutation: "processTodo" } });
-      toast.error(messageFromError(err, "Couldn’t process the todo"));
+      toast.error(messageFromError(err, "Couldn’t retry the link"));
     },
   });
 }

@@ -628,7 +628,7 @@ describe("useSmartCreate", () => {
 // ---------------------------------------------------------------------------
 
 describe("useProcessTodo", () => {
-  it("says a todo, not a task, when there are no links", async () => {
+  it("says nothing when there are no links, and still refetches", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
@@ -636,13 +636,21 @@ describe("useProcessTodo", () => {
       ),
     );
     const info = vi.spyOn(toast, "info");
-    const { Wrapper } = createWrapper();
+    const error = vi.spyOn(toast, "error");
+    const success = vi.spyOn(toast, "success");
+    const { queryClient, Wrapper } = createWrapper();
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
     const { result } = renderHook(() => useProcessTodo(), {
       wrapper: Wrapper,
     });
     await act(() => result.current.mutateAsync("todo-1"));
-    expect(info).toHaveBeenCalledWith("No links to process on this todo");
+    expect(info).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+    expect(success).not.toHaveBeenCalled();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["todos"] });
     info.mockRestore();
+    error.mockRestore();
+    success.mockRestore();
     vi.unstubAllGlobals();
   });
 });
@@ -759,7 +767,7 @@ describe("failure toasts", () => {
     vi.unstubAllGlobals();
   });
 
-  it("processing a todo, when the browser can't reach the API", async () => {
+  it("retrying a link, when the browser can't reach the API", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => {
@@ -771,12 +779,12 @@ describe("failure toasts", () => {
       wrapper: Wrapper,
     });
     expect(await failWith(() => result.current.mutateAsync("todo-1"))).toEqual([
-      "Couldn’t process the todo",
+      "Couldn’t retry the link",
     ]);
     vi.unstubAllGlobals();
   });
 
-  it("processing a todo too often shows rate_limited's own message", async () => {
+  it("retrying a link too often shows rate_limited's own message", async () => {
     apiFails(
       {
         error: "Too many requests. Try again in a minute.",
