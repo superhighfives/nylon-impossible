@@ -691,7 +691,12 @@ function DetailBody({
         {panel && choices(panel, PANEL_CLASS)}
 
         <hr className="mt-[1.375rem] mb-4 border-0 border-t border-n-hairline" />
-        {notesField(SECTION_LABEL, "min-h-[3.9375rem] text-n-phone-note-body")}
+        {/* Empty, the notes keep three lines inside their 8 of padding, a
+            bigger tap target than the wide sheet's one (#951). */}
+        {notesField(
+          SECTION_LABEL,
+          "min-h-[calc(3lh+1rem)] text-n-phone-note-body",
+        )}
 
         {canSubtask && <Subtasks parent={todo} subtasks={subtasks} />}
 

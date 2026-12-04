@@ -419,6 +419,26 @@ describe("DetailSheet", () => {
     expect(field).not.toHaveClass("min-h-[2.25rem]");
   });
 
+  it("keeps the phone's empty notes three lines tall inside their padding (#951)", () => {
+    render(
+      <DetailSheet
+        todo={makeTodo()}
+        subtasks={[]}
+        listTargets={[]}
+        listName={() => "Today"}
+        listInSentence={() => "today"}
+        timeZone="UTC"
+        actions={{ save: vi.fn(), destroy: vi.fn() } as unknown as TodoActions}
+        onClose={vi.fn()}
+        animated={false}
+      />,
+    );
+    const field = document.querySelector("textarea[placeholder='Add notes']");
+    // min-height is border-box, so a bare 3 lines would lose one to py-2.
+    expect(field).toHaveClass("py-2", "min-h-[calc(3lh+1rem)]");
+    expect(field).not.toHaveClass("min-h-[3.9375rem]");
+  });
+
   it("shows Couldn’t show this in place of a todo that fails to draw", () => {
     // React logs the caught error; the test is that it's caught.
     const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
