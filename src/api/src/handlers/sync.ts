@@ -16,6 +16,11 @@ import {
   serializeTodo,
   serializeUrl,
 } from "@nylon-impossible/shared/serialize";
+import {
+  cascadeCompletion,
+  effectiveRecurrence,
+  rollForward,
+} from "@nylon-impossible/shared/todo-rules";
 import { deleteTodos } from "@nylon-impossible/shared/tombstones";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import type { Context } from "hono";
@@ -47,11 +52,6 @@ import {
   insertTodoUrls,
   linkWriteStamp,
 } from "../lib/process-todo";
-import {
-  cascadeCompletion,
-  effectiveRecurrence,
-  rollForward,
-} from "../lib/todos-core";
 import {
   extractUrlsFromText,
   isPlaceholderTitle,

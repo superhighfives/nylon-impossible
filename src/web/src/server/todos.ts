@@ -2,21 +2,22 @@
  * Server functions for todos using Effect for type-safe error handling
  */
 
-import { toDueDay } from "@nylon-impossible/shared";
 import {
   getSystemListId,
   getUserTimezone,
   verifyListOwnership,
 } from "@nylon-impossible/shared/queries";
-import {
-  nextDueDate,
-  placementForDueDate,
-} from "@nylon-impossible/shared/recurrence";
+import { placementForDueDate } from "@nylon-impossible/shared/recurrence";
 import {
   loadUrlsByTodoId,
   serializeTodo,
   serializeUrl,
 } from "@nylon-impossible/shared/serialize";
+import {
+  cascadeCompletion,
+  effectiveRecurrence,
+  rollForward,
+} from "@nylon-impossible/shared/todo-rules";
 import { deleteTodos } from "@nylon-impossible/shared/tombstones";
 import { createServerFn } from "@tanstack/react-start";
 import { and, asc, desc, eq, isNotNull, isNull } from "drizzle-orm";
@@ -394,35 +395,23 @@ export const updateTodo = createServerFn({ method: "POST" })
         }
 
         // Recurrence and subtasks are mutually exclusive (server-side source of
-        // truth). A subtask never recurs, and a todo with children can't recur.
-        let recurrence =
-          validated.recurrence !== undefined
-            ? validated.recurrence
-            : existing.recurrence;
-        if (recurrence) {
-          const isSubtask = existing.parentId != null;
-          const hasChildren = isSubtask
-            ? false
-            : !!(yield* Effect.tryPromise({
-                try: () =>
-                  db
-                    .select({ id: todos.id })
-                    .from(todos)
-                    .where(
-                      and(eq(todos.parentId, id), eq(todos.userId, user.id)),
-                    )
-                    .limit(1)
-                    .get(),
-                catch: (error) =>
-                  new DatabaseError({
-                    operation: "checkSubtasks",
-                    cause: error,
-                  }),
-              }));
-          if (isSubtask || hasChildren) recurrence = null;
-        }
+        // truth). A patch without `recurrence` keeps the stored one.
+        const recurrence = yield* Effect.tryPromise({
+          try: () =>
+            effectiveRecurrence(
+              db,
+              user.id,
+              existing,
+              validated.recurrence !== undefined
+                ? validated.recurrence
+                : existing.recurrence,
+            ),
+          catch: (error) =>
+            new DatabaseError({ operation: "checkSubtasks", cause: error }),
+        });
         if (validated.recurrence !== undefined) updates.recurrence = recurrence;
 
+        const now = new Date();
         const becameComplete =
           validated.completed === true && existing.completed === false;
         const anchor =
@@ -432,39 +421,38 @@ export const updateTodo = createServerFn({ method: "POST" })
         // Completing a repeat doesn't persist as done: roll dueDate forward and
         // stamp completedAt so it reads as done (and can be undone) until local midnight.
         if (becameComplete && recurrence && anchor) {
-          const now = new Date();
           const timeZone = yield* Effect.tryPromise({
             try: () => getUserTimezone(db, user.id),
             catch: (error) =>
               new DatabaseError({ operation: "getUserTimezone", cause: error }),
           });
-          const nextDue = toDueDay(
-            nextDueDate(recurrence, anchor, now, timeZone),
-          );
+          const next = yield* Effect.tryPromise({
+            try: () =>
+              rollForward(db, user.id, {
+                recurrence,
+                dueDate: anchor,
+                now,
+                timeZone,
+              }),
+            catch: (error) =>
+              new DatabaseError({
+                operation: "getPlacementList",
+                cause: error,
+              }),
+          });
           updates.completed = false;
-          updates.completedAt = now;
-          updates.dueDate = nextDue;
+          updates.completedAt = next.completedAt;
+          updates.dueDate = next.dueDate;
           // The new occurrence is placed by its due date's distance, per the
           // settled recurrence heuristic — unless the caller also explicitly
           // moved it in this same patch, which wins.
-          if (validated.listId === undefined) {
-            const placementListId = yield* Effect.tryPromise({
-              try: () =>
-                getSystemListId(
-                  db,
-                  user.id,
-                  placementForDueDate(nextDue, now, timeZone),
-                ),
-              catch: (error) =>
-                new DatabaseError({
-                  operation: "getPlacementList",
-                  cause: error,
-                }),
-            });
-            if (placementListId && placementListId !== existing.listId) {
-              updates.listId = placementListId;
-              updates.listEnteredAt = now;
-            }
+          if (
+            validated.listId === undefined &&
+            next.listId &&
+            next.listId !== existing.listId
+          ) {
+            updates.listId = next.listId;
+            updates.listEnteredAt = now;
           }
         }
 
@@ -491,21 +479,16 @@ export const updateTodo = createServerFn({ method: "POST" })
           return yield* new TodoNotFoundError({ id });
         }
 
-        // Completion cascade: toggling a top-level todo's completed flag cascades
-        // to its subtasks (checking completes them; unchecking reopens them).
-        // Subtasks never recur, so completedAt stays null like ordinary
-        // completions ($onUpdate bumps updatedAt so they re-sync).
+        // Checking a top-level todo completes its subtasks; unchecking
+        // reopens them.
         if (
           existing.parentId == null &&
           validated.completed !== undefined &&
           validated.completed !== existing.completed
         ) {
+          const completed = validated.completed;
           yield* Effect.tryPromise({
-            try: () =>
-              db
-                .update(todos)
-                .set({ completed: validated.completed })
-                .where(and(eq(todos.parentId, id), eq(todos.userId, user.id))),
+            try: () => cascadeCompletion(db, user.id, id, completed, now),
             catch: (error) =>
               new DatabaseError({
                 operation: "cascadeSubtaskCompletion",
