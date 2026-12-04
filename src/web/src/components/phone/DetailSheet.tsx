@@ -602,8 +602,13 @@ function DetailBody({
             {todo.pinned ? "Pinned" : "Pin"}
           </PropertyRow>
 
+          {/* Empty, the notes are one line high inside their 8 of padding,
+              so the focus tint is even above and below "Add notes" (#951). */}
           <div className="pt-4">
-            {notesField(COLUMN_LABEL, "min-h-[2.25rem] text-n-wide-note-body")}
+            {notesField(
+              COLUMN_LABEL,
+              "min-h-[calc(1lh+1rem)] text-n-wide-note-body",
+            )}
           </div>
 
           {canSubtask && <Subtasks parent={todo} subtasks={subtasks} column />}

@@ -120,3 +120,34 @@ describe("the notes' focus tint", () => {
     expect(drawn).not.toHaveClass("p-0", "w-full");
   });
 });
+
+// The tint had 8 either side but nothing above or below the text (#951), so
+// it looked lopsided, and tight once a Return added a line.
+describe("the notes' focus tint, above and below", () => {
+  const notes = (value: string) =>
+    render(
+      <Notes
+        value={value}
+        onChange={vi.fn()}
+        onFocus={vi.fn()}
+        onBlur={vi.fn()}
+        label="label"
+        rows={2}
+        className="text-n-wide-note-body"
+      />,
+    );
+
+  it("pads the editor 8 above and below, as at the sides", () => {
+    notes("");
+    const field = screen.getByRole("textbox", { name: "Notes" });
+    expect(field).toHaveClass("px-2", "py-2");
+    expect(field).not.toHaveClass("py-0");
+  });
+
+  it("pads the drawn notes the same, so nothing moves on Return", () => {
+    notes("Music theory");
+    const drawn = document.querySelector("[data-notes-rendered]");
+    expect(drawn).toHaveClass("px-2", "py-2");
+    expect(drawn).not.toHaveClass("py-0");
+  });
+});
