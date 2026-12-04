@@ -213,12 +213,14 @@ export function draftDueDay(
   return parseTodoDate(firstLine, options).dueDay;
 }
 
-/** Label after "Due" on the composer chip: "Today", "Fri", "Oct 30". */
+/**
+ * Label after "Due" on the composer chip: "Today", "Fri", "Oct 30",
+ * "Jan 5, 2027". The row's `dueLabel`, except a past day reads as its date.
+ */
 export function dueChipText(dueDay: Date, now: Date, timeZone: string): string {
-  const diff = daysUntil(dueDay, now, timeZone);
-  if (diff === 0) return "Today";
-  if (diff === 1) return "Tomorrow";
-  if (diff > 1 && diff < 7) return formatDay(dueDay, { weekday: "short" });
+  if (daysUntil(dueDay, now, timeZone) >= 0) {
+    return dueLabel(dueDay, now, timeZone).text;
+  }
   return formatDay(dueDay, { month: "short", day: "numeric" });
 }
 

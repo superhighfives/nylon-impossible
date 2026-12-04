@@ -74,7 +74,9 @@ export interface DueLabel {
 
 /**
  * The row's due label: "Today", "Tomorrow", a weekday within the week
- * ("Fri"), otherwise "Oct 30"; past days read "3 days overdue".
+ * ("Fri"), otherwise "Oct 30", or "Jan 5, 2027" when the due day isn't in
+ * today's calendar year (in `timeZone`); past days read "3 days overdue".
+ * Mirrors Swift's `DueLabel.text`.
  */
 export function dueLabel(
   dueDate: string | Date,
@@ -93,8 +95,14 @@ export function dueLabel(
       text: formatDueDay(dueDate, { weekday: "short" }),
       overdue: false,
     };
+  const sameYear =
+    dueDayKey(dueDate).slice(0, 4) === dayKeyIn(now, timeZone).slice(0, 4);
   return {
-    text: formatDueDay(dueDate, { month: "short", day: "numeric" }),
+    text: formatDueDay(dueDate, {
+      month: "short",
+      day: "numeric",
+      year: sameYear ? undefined : "numeric",
+    }),
     overdue: false,
   };
 }
