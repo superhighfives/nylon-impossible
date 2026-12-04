@@ -65,9 +65,28 @@ background and returns.
 
 - **Room.** At most 3 jobs run at once (`FOREMAN_MAX_JOBS`), and a running
   job counts toward the limit of 5 agent PRs, since it will open one.
-- **Locks.** A job holds `~/.foreman/jobs/<n>/`, with its pid, and removes it
-  when it ends. A tick clears the lock of a job whose process has gone, skips
-  an issue whose job is still running, and leaves that job's worktree alone.
+- **Locks.** A job holds `~/.foreman/jobs/<n>/`, with its pid and its kind
+  (`build` or `triage`), and removes it when it ends. A manual `foreman
+  build` or `triage` holds one too. A tick skips an issue whose job is still
+  running, and leaves that job's worktree alone.
+- **Killed jobs.** A job removes its folder on every exit but a signal's, so
+  one whose process has gone was killed (a reboot, out of memory, SIGTERM or
+  SIGKILL) before its failure branch ran. A folder with no pid yet counts as
+  running for a minute, while its job starts. The tick runs it then, once
+  (#899). With an open PR, the issue goes to In review. Without one, a build
+  gets `needs-decision`, a comment and an alert and goes to Define. A triage
+  gets the same and goes to Ideas, and its marker is cleared. An item In
+  progress with no job folder is left alone: the owner's own sessions put
+  items there too.
+- **Shots.** Before/after shots hold `~/.foreman/jobs/shots-<pr>/` while
+  they run, so a tick's tidy leaves their worktree alone. They run inside a
+  build, a triage or a tick, so they don't count as a job.
+- **The tick lock.** `~/.foreman/lock` is a symlink to the pid of the tick,
+  or of the manual build, triage, shots or routine, that's running. It's made
+  with its pid in one step, so it's never there without one, and it's busy
+  while that pid is alive. A stale one is broken under `~/.foreman/lock.break`
+  (a link to the breaker's pid), so two takers can't both break it, and an
+  exit removes the lock only if it's the exiting process's.
 - **Process group.** Each job runs in its own process group. When a tick
   exits, launchd kills what's left in the tick's group, and the job has to
   outlive it.

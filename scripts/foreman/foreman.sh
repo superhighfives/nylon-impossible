@@ -1823,7 +1823,11 @@ Not taken: $why. \`foreman shots $1\` on the Mac mini takes them.
 <!-- fix-shots:plan $(jq -c . "$4" 2>/dev/null | sed 's/</\\u003c/g; s/>/\\u003e/g') -->" <<<"$body")" >/dev/null || true
     return 0
   fi
+  # So a tick's cleanup_worktrees leaves shots-<pr> alone while it's in use.
+  # Here rather than inside fix_shots_run, whose early returns would leave it.
+  mkdir -p "$JOBS/shots-$1"; echo $$ > "$JOBS/shots-$1/pid"
   fix_shots_run "$@" || true
+  rm -rf "${JOBS:?}/shots-$1"
   ios_tidy
   lane_release
 }
@@ -3288,11 +3292,47 @@ paused() {
   [ "$(gh variable get FOREMAN_PAUSED -R "$OWNER/$REPO" 2>/dev/null || true)" = 1 ]
 }
 
-take_lock() {
-  if mkdir "$LOCK" 2>/dev/null; then echo $$ > "$LOCK/pid"; return 0; fi
-  local pid; pid=$(cat "$LOCK/pid" 2>/dev/null || true)
-  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then return 1; fi
-  rm -rf "$LOCK"; mkdir "$LOCK" && echo $$ > "$LOCK/pid"
+# The tick lock: $LOCK, a symlink to its holder's pid. One tick, or one manual
+# build, triage, shots or routine, holds it at a time. symlink() makes the link
+# and its pid in one step and fails if anything is there, so there's never a
+# lock without a pid to judge it by. $LOCK.break, made the same way, is held
+# while a stale lock is broken.
+pid_link() { # pid path -> 0 if this made path, a link to pid
+  perl -e 'symlink($ARGV[0], $ARGV[1]) or exit 1' "$1" "$2"
+}
+
+lock_pid() { # path -> its holder's pid, or nothing
+  # A directory with a pid file is the previous version's lock. self_update
+  # swaps the script mid-tick, so a tick or manual run on the old script can
+  # still hold one; without its pid, the new code would break a live lock.
+  readlink "$1" 2>/dev/null || cat "$1/pid" 2>/dev/null || true
+}
+
+pid_alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
+
+take_lock() { # -> 0 if this process now holds the tick lock
+  local seen held=1
+  pid_link $$ "$LOCK" && return 0
+  seen=$(lock_pid "$LOCK")
+  pid_alive "$seen" && return 1
+  # Left by a crash. It's broken under a second lock, so two takers that both
+  # judged it stale can't both take it: the second finds the first's pid
+  # there, not the one it judged.
+  if ! pid_link $$ "$LOCK.break"; then
+    # One whose breaker died is removed, for the next taker.
+    pid_alive "$(lock_pid "$LOCK.break")" || rm -rf "$LOCK.break"
+    return 1
+  fi
+  if [ "$(lock_pid "$LOCK")" = "$seen" ]; then
+    # If a plain taker links $LOCK after the rm, this link fails and it's theirs.
+    rm -rf "$LOCK"; pid_link $$ "$LOCK" && held=0
+  fi
+  rm -f "$LOCK.break"
+  return "$held"
+}
+
+release_lock() { # the EXIT trap: removes the tick lock only if this process holds it
+  [ "$(lock_pid "$LOCK")" != "$$" ] || rm -rf "$LOCK"
 }
 
 ensure_clone() {
@@ -3334,21 +3374,80 @@ self_update() { # run the merged foreman next tick (atomic: this process keeps i
 # A build or triage runs for up to $BUILD_TIMEOUT, so the tick starts each one
 # in the background (`foreman job`) and returns: the next tick can merge, run
 # review rounds and specs, and start more, up to $MAX_JOBS. Each job holds
-# $JOBS/<issue>, with its pid; one whose process has gone is cleared.
+# $JOBS/<issue>, with its pid and its kind (build or triage), and removes it
+# on every exit but a signal's. So one whose process has gone was killed (a
+# reboot, out of memory, SIGTERM or SIGKILL) before its failure branch could
+# run: job_died runs it. A manual `foreman build` or `triage` holds one too.
 
-job_running() { # issue -> 0 if a background job for it is alive
-  local pid; pid=$(cat "$JOBS/$1/pid" 2>/dev/null) || return 1
-  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+job_running() { # issue -> 0 if a background job for it is alive, or its folder was made under a minute ago and has no pid yet
+  local pid; pid=$(cat "$JOBS/$1/pid" 2>/dev/null || true)
+  if [ -n "$pid" ]; then kill -0 "$pid" 2>/dev/null; return; fi
+  # start_job writes the pid after the launch, so a tick killed in between
+  # leaves none, though the job may be alive (it writes its own, job_traps).
+  [ -n "$(find "$JOBS/$1" -maxdepth 0 -mmin -1 2>/dev/null)" ]
 }
 
-running_jobs() { # -> the issues with a live job, one a line; clears the locks of jobs that have gone
+running_jobs() { # board_json -> the issues with a live job, one a line; handles and clears the jobs that were killed
   local d n
   for d in "$JOBS"/*; do
     [ -d "$d" ] || continue
     n=$(basename "$d")
     [ "$d" != "$LANE" ] || continue # the iOS lane isn't a build, and doesn't count toward $MAX_JOBS
-    if job_running "$n"; then echo "$n"; else rm -rf "$d"; fi
+    # Nor are a PR's before/after shots: they run inside its build or triage, or a tick.
+    case "$n" in shots-*) job_running "$n" || rm -rf "$d"; continue ;; esac
+    if job_running "$n"; then echo "$n"; continue; fi
+    # Its log lines go to the log, not into this list. Kept for the next tick
+    # if GitHub can't be asked (or on a dry run), so it's handled once.
+    job_died "$(cat "$d/kind" 2>/dev/null)" "$n" "${1:-}" >&2 && rm -rf "$d"
   done
+}
+
+hold_job() { # kind issue -> this process holds $JOBS/<issue>, as a background job does; 1 if a live one holds it
+  mkdir -p "$JOBS"
+  if ! mkdir "$JOBS/$2" 2>/dev/null; then
+    job_running "$2" && return 1
+    # Killed, and now run again by hand: nothing to report.
+    rm -rf "${JOBS:?}/$2"; mkdir "$JOBS/$2" || return 1
+  fi
+  echo $$ > "$JOBS/$2/pid"; echo "$1" > "$JOBS/$2/kind"
+}
+
+job_died() { # kind issue board_json -> a killed job's issue gets what its failure branch would have given it; 1 to try again next tick
+  local kind="$1" n="$2" board="$3" pr status logs
+  if dry; then log "would handle #$n's $kind job, which was killed"; return 1; fi
+  pr=$(gh pr list -R "$OWNER/$REPO" --state open --json number,headRefName \
+    --jq "[.[] | select(.headRefName | startswith(\"foreman/$n-\") or . == \"feedback/$n\")][0].number // empty") || return 1
+  if [ -n "$pr" ]; then
+    # Killed after opening it, so opened_pr may not have moved the issue on.
+    # The worktree stays: the PR's operator works in it.
+    log "#$n's $kind job was killed after it opened #$pr"; event job_killed "$n" "$pr" "$kind"
+    status=$(jq -r --argjson n "$n" '[.items.nodes[] | select(.content.number == $n) | .status.name][0] // empty' <<<"$board" 2>/dev/null)
+    [ "$status" = "In review" ] || set_status "$board" "$n" "In review" || true
+    return 0
+  fi
+  rm_worktree "$n"
+  logs=$(find "$LOGS" -maxdepth 1 -name "$kind-$n-*.log" 2>/dev/null | sort | tail -n 1)
+  logs=${logs:+ Logs on the Mac mini: $logs.}
+  case "$kind" in
+    build)
+      log "#$n: its build's job was killed, with no PR"; event failed "$n" "" "job killed"
+      gh issue edit "$n" -R "$OWNER/$REPO" --add-label needs-decision >/dev/null || true
+      gh issue comment "$n" -R "$OWNER/$REPO" --body "The foreman's build stopped without a PR or a question (its job was killed).$logs Remove \`needs-decision\` and move it back to Ready to retry." >/dev/null || true
+      set_status "$board" "$n" "$SPEC_COL" || true
+      alert "build of #$n failed (its job was killed)"
+      ;;
+    triage)
+      log "#$n: its triage's job was killed, with no PR"; event failed "$n" "" "triage, job killed"
+      if gh issue edit "$n" -R "$OWNER/$REPO" --add-label needs-decision >/dev/null; then rm -f "${FEEDBACK:?}/${n:?}"; fi
+      gh issue comment "$n" -R "$OWNER/$REPO" --body "The foreman's triage stopped without a PR or a spec (its job was killed).$logs Remove \`needs-decision\` to triage it again." >/dev/null || true
+      set_status "$board" "$n" Ideas || true
+      alert "triage of feedback #$n stopped without a PR or a spec (its job was killed)"
+      ;;
+    *)
+      # Started before jobs recorded their kind, so which failure branch is unknown.
+      log "#$n: a job was killed"; alert "a job for #$n was killed; check it: https://github.com/$OWNER/$REPO/issues/$n"
+      ;;
+  esac
 }
 
 start_job() { # kind issue -> `foreman job <kind> <issue>` in the background, holding the issue's lock
@@ -3356,6 +3455,7 @@ start_job() { # kind issue -> `foreman job <kind> <issue>` in the background, ho
   if dry; then log "would start a $1 of #$2"; return 0; fi
   mkdir -p "$JOBS"
   mkdir "$JOBS/$2" 2>/dev/null || { log "#$2 already has a job"; return 1; }
+  echo "$1" > "$JOBS/$2/kind"
   # Its own process group (set -m): when the tick exits, launchd kills what's
   # left in the tick's group, and the job has to outlive it.
   set -m
@@ -3368,7 +3468,7 @@ start_job() { # kind issue -> `foreman job <kind> <issue>` in the background, ho
 
 start_pass() { # board_json open-agent-prs -> starts triages and builds in the background while there's room
   local board="$1" open="$2" running busy room n
-  running=$(running_jobs); busy=$(grep -c . <<<"$running" || true)
+  running=$(running_jobs "$board"); busy=$(grep -c . <<<"$running" || true)
   # A running job will open a PR, so it counts toward the PR limit too.
   room=$((MAX_AGENT_PRS - open - busy))
   [ $((MAX_JOBS - busy)) -lt "$room" ] && room=$((MAX_JOBS - busy))
@@ -3515,7 +3615,7 @@ cmd_tick() {
   # foreman paused, still ran.
   heartbeat
   take_lock || { log "another tick is running"; return 0; }
-  trap 'rm -rf "$LOCK"' EXIT
+  trap release_lock EXIT
   if paused; then log "paused"; return 0; fi
   ensure_clone
   dry || self_update
@@ -3559,7 +3659,10 @@ cmd_build() {
   esac
   mkdir -p "$HOME_DIR"
   take_lock || die "a tick is running; try again when it's done"
-  trap 'rm -rf "$LOCK"' EXIT
+  trap release_lock EXIT
+  hold_job build "$n" || die "#$n already has a build or triage running"
+  # shellcheck disable=SC2064 # expanded now: n is local
+  trap "release_lock; rm -rf '$JOBS/$n'" EXIT
   ensure_clone
   local board; board=$(board_json)
   spec_column "$board"
@@ -3567,13 +3670,21 @@ cmd_build() {
   build "$board" "$n"
 }
 
+job_traps() { # issue -> a background job writes its own pid, and removes its folder on exit, but not when a signal stops it
+  [ ! -d "$JOBS/$1" ] || echo $$ > "$JOBS/$1/pid"
+  # Expanded now: the issue is gone by the time EXIT runs under set -u.
+  # shellcheck disable=SC2064
+  trap "rm -rf '$JOBS/$1'" EXIT
+  # bash runs EXIT on SIGTERM too (launchd at shutdown, a plain kill). The
+  # failure branch hasn't run then, so the folder stays for job_died.
+  trap 'trap - EXIT; exit 143' TERM
+}
+
 cmd_job() { # build|triage issue: one the tick started; it reads the board itself, since the tick's is old by now
   if [ "${1:-}" = ios ]; then shift; cmd_ios_job "$@"; return; fi
   local kind="${1:?build or triage}" n="${2:?issue number}" board
   mkdir -p "$HOME_DIR"
-  # Expanded now: n is local, and gone by the time EXIT runs under set -u.
-  # shellcheck disable=SC2064
-  trap "rm -rf '$JOBS/$n'" EXIT
+  job_traps "$n"
   use_token
   board=$(board_json) || die "#$n: couldn't read the board"
   spec_column "$board"
@@ -3603,7 +3714,10 @@ cmd_triage() {
   fi
   mkdir -p "$HOME_DIR"
   take_lock || die "a tick is running; try again when it's done"
-  trap 'rm -rf "$LOCK"' EXIT
+  trap release_lock EXIT
+  hold_job triage "$n" || die "#$n already has a build or triage running"
+  # shellcheck disable=SC2064 # expanded now: n is local
+  trap "release_lock; rm -rf '$JOBS/$n'" EXIT
   ensure_clone
   local board; board=$(board_json)
   spec_column "$board"
@@ -3617,7 +3731,7 @@ cmd_shots() {
   case "$branch" in foreman/*) ;; *) die "#$pr isn't a foreman/* PR" ;; esac
   mkdir -p "$HOME_DIR"
   take_lock || die "a tick is running; try again when it's done"
-  trap 'rm -rf "$LOCK"' EXIT
+  trap release_lock EXIT
   ensure_clone
   retake_shots "$pr" "$(sed -E 's#^foreman/([0-9]+).*#\1#' <<<"$branch")" "$branch"
 }
@@ -3693,7 +3807,7 @@ cmd_routine() {
   use_token
   mkdir -p "$HOME_DIR"
   take_lock || die "a tick is running; try again when it's done"
-  trap 'rm -rf "$LOCK"' EXIT
+  trap release_lock EXIT
   ensure_clone
   if opens_pr "$name"; then
     open=$(agent_pr_count) || die "couldn't count the open agent PRs"
@@ -3775,7 +3889,8 @@ cmd_status() {
   power_check
   helper_status
   mac_vm_status
-  [ -d "$LOCK" ] && echo "tick running: pid $(cat "$LOCK/pid" 2>/dev/null)"
+  local holder; holder=$(lock_pid "$LOCK")
+  [ -z "$holder" ] || echo "tick running: pid $holder"
   echo "agent PRs open: $(agent_pr_count)/$MAX_AGENT_PRS"
   stalled_prs
   if lane_busy; then echo "iOS lane: $(cat "$LANE/what" 2>/dev/null) (pid $(cat "$LANE/pid" 2>/dev/null))"; else echo "iOS lane: idle"; fi
