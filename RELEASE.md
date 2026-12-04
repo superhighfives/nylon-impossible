@@ -160,8 +160,38 @@ The Mac release is already on: `ENABLE_MAC_RELEASE` has been `true` since
 
 - [ ] Scheduled export of production D1 (board item).
 - [ ] Rate limits on the signed-in API and web routes (board item).
-- [ ] Sentry alert rules for new issues, and an uptime check on
-      `api.nylonimpossible.com/health` and `nylonimpossible.com`.
+- [x] Sentry alerts for new and regressed production issues, and an uptime
+      check on `api.nylonimpossible.com/health` (2026-12-04). The website
+      isn't monitored: the plan includes one uptime monitor, and the owner
+      ruled out paid ones. The monitor records a check every 60 seconds,
+      each a 200 from several regions.
+
+#### Alerts
+
+Change these in Sentry, then update this note.
+
+- **Nylon: new or regressed issue in production** (alert `6456890`,
+  [link](https://superhighfives.sentry.io/monitors/alerts/6456890/)).
+  Issue streams of `nylon-impossible-api`, `nylon-impossible-web` and
+  `nylon-impossible-apple`; fires on a new issue, a regression or a
+  reappeared (escalating) issue, environment `production` only; emails
+  issue owners, falling back to active members; 30-minute action interval.
+- **Nylon API health** (uptime monitor `11162354`,
+  [link](https://superhighfives.sentry.io/monitors/11162354/)).
+  `GET https://api.nylonimpossible.com/health` every 60 seconds, 5-second
+  timeout, down after 3 failed checks and up after 1 good one; project
+  `nylon-impossible-api`, environment `production`.
+- **Nylon: API down** (alert `6456893`,
+  [link](https://superhighfives.sentry.io/monitors/alerts/6456893/)).
+  Source: the "Nylon API health" monitor; fires when its downtime issue
+  opens or comes back; emails issue owners, falling back to active members.
+- The `records.charliegleason.com` uptime monitor (`8081891`,
+  [link](https://superhighfives.sentry.io/monitors/8081891/)) is disabled,
+  not deleted, to free the plan's one included uptime slot. Its settings
+  are kept, so re-enabling it is one click (and would need the slot back).
+- The old "Send a notification for high priority issues" alert on the
+  three Nylon projects (`3275126`) was deleted, since the new alert covers
+  it.
 
 ### Website
 
