@@ -89,26 +89,15 @@ func socialUrlInfo(for urlString: String) -> SocialUrlInfo? {
 
 // MARK: - Email link detection
 
-enum EmailProvider {
-    case gmail
-}
-
-struct EmailUrlInfo {
-    let provider: EmailProvider
-}
-
 private let gmailHosts: Set<String> = ["mail.google.com"]
 
-/// Detect whether a URL points at a webmail thread (currently Gmail) so we can
-/// render it as an email — the subject as the label — rather than a bare host.
+/// Whether a URL points at a webmail thread (currently Gmail), so it renders
+/// as an email — the subject as the label — rather than a bare host.
 /// Populated by the Gmail add-on, which attaches the thread permalink with the
 /// subject as its title.
-func emailUrlInfo(for urlString: String) -> EmailUrlInfo? {
+func isEmailLink(_ urlString: String) -> Bool {
     guard let host = URL(string: urlString)?.host?.lowercased() else {
-        return nil
+        return false
     }
-    if gmailHosts.contains(host) {
-        return EmailUrlInfo(provider: .gmail)
-    }
-    return nil
+    return gmailHosts.contains(host)
 }

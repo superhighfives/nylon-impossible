@@ -49,7 +49,7 @@ enum TaskCreationService {
         // Generate position before the first incomplete todo *in the target
         // list* so the new task appears at the top of its own list —
         // positions are only meaningfully ordered within a list
-        // (`TodoViewModel.sortedTodos` scopes by `listId`), so comparing
+        // (`TodoViewModel.pageTodos` scopes by `listId`), so comparing
         // against another list's items here could land it anywhere once
         // that list is sorted.
         let firstPosition = allTodos
@@ -302,7 +302,7 @@ enum TaskCreationService {
     /// Fetch all todos for the current user, ordered by position.
     ///
     /// Sorted in memory with the same raw `<` used everywhere else fractional
-    /// positions are compared (TodoViewModel.sortedTodos, moveTodo, etc.),
+    /// positions are compared (TodoViewModel.pageTodos, moveTodo, etc.),
     /// rather than `FetchDescriptor`'s `SortDescriptor`. `SortDescriptor`'s
     /// default String comparator is not a plain codepoint comparison — it
     /// reorders mixed-case keys (e.g. it places "a0" ahead of

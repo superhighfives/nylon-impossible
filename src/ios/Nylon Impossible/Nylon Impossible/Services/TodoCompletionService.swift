@@ -65,7 +65,7 @@ enum TodoCompletionService {
             // siblings in the *same list* — positions are only meaningfully
             // ordered within a list, so pulling in another list's siblings
             // here would land the todo at some arbitrary spot relative to its
-            // own list once re-sorted (`sortedTodos` scopes by `listId`).
+            // own list once re-sorted (`pageTodos` scopes by `listId`).
             let incompleteTodos = allTodos
                 .filter {
                     !$0.isSoftDeleted && !$0.isEffectivelyCompleted && $0.parentId == nil
