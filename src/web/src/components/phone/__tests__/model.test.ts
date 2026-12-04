@@ -36,7 +36,7 @@ describe("dueLabel", () => {
     expect(dueLabel(dueIn(0), lateEvening, TZ).text).toBe("Today");
   });
 
-  // Mirrored in the Apple app's TodoMetaTests.otherYear: Monday 28 Dec 2026.
+  // Mirrored in the Apple app's TodoMetaTests.newYear: Monday 28 Dec 2026.
   const LATE_DECEMBER = new Date("2026-12-28T20:00:00.000Z");
 
   it("adds the year when the due day is in another year", () => {
