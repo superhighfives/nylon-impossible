@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   boardViewKey,
   displayTitle,
+  draftDueDay,
   dueChipText,
   dueChoices,
   dueLabel,
@@ -33,6 +34,35 @@ describe("dueLabel", () => {
     // 01:00 UTC on the 19th is still the 18th in Los Angeles.
     const lateEvening = new Date("2026-10-19T01:00:00.000Z");
     expect(dueLabel(dueIn(0), lateEvening, TZ).text).toBe("Today");
+  });
+
+  // Mirrored in the Apple app's TodoMetaTests.otherYear: Monday 28 Dec 2026.
+  const LATE_DECEMBER = new Date("2026-12-28T20:00:00.000Z");
+
+  it("adds the year when the due day is in another year", () => {
+    expect(dueLabel("2027-01-05T00:00:00.000Z", LATE_DECEMBER, TZ)).toEqual({
+      text: "Jan 5, 2027",
+      overdue: false,
+    });
+    expect(dueLabel("2026-12-31T00:00:00.000Z", NOW, TZ).text).toBe("Dec 31");
+  });
+
+  it("never adds a year to Today, Tomorrow or a weekday", () => {
+    expect(dueLabel("2027-01-01T00:00:00.000Z", LATE_DECEMBER, TZ).text).toBe(
+      "Fri",
+    );
+    const newYearsEve = new Date("2026-12-31T20:00:00.000Z");
+    expect(dueLabel("2027-01-01T00:00:00.000Z", newYearsEve, TZ).text).toBe(
+      "Tomorrow",
+    );
+  });
+
+  it("takes this year from the user's zone, not UTC", () => {
+    // 05:00 UTC on 1 Jan 2027 is still 31 Dec 2026 in Los Angeles.
+    const lastEvening = new Date("2027-01-01T05:00:00.000Z");
+    expect(dueLabel("2027-01-09T00:00:00.000Z", lastEvening, TZ).text).toBe(
+      "Jan 9, 2027",
+    );
   });
 });
 
@@ -256,6 +286,13 @@ describe("dueChipText", () => {
     expect(dueChipText(new Date(dueIn(0)), NOW, TZ)).toBe("Today");
     expect(dueChipText(new Date(dueIn(5)), NOW, TZ)).toBe("Fri");
     expect(dueChipText(new Date(dueIn(12)), NOW, TZ)).toBe("Oct 30");
+  });
+
+  it("adds the year when the typed day is in another year", () => {
+    const now = new Date("2026-12-04T20:00:00.000Z");
+    const dueDay = draftDueDay("Renew passport jan 5", { now, timeZone: TZ });
+    expect(dueDay).not.toBeNull();
+    expect(dueChipText(dueDay as Date, now, TZ)).toBe("Jan 5, 2027");
   });
 });
 

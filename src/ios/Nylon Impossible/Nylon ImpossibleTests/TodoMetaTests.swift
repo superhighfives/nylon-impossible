@@ -52,6 +52,22 @@ struct TodoMetaTests {
         #expect(label(90).text == "Jan 16, 2027")
     }
 
+    /// Mirrors the web's `dueLabel` cases in model.test.ts.
+    @Test("across New Year: the year on dates, never on relative days")
+    func newYear() {
+        // Monday 28 December 2026, 20:00 UTC.
+        let lateDecember = Date(timeIntervalSince1970: 1_798_488_000)
+        let newYearsEve = Date(timeIntervalSince1970: 1_798_747_200)
+        func text(_ key: String, now: Date) -> String {
+            let due = ISO8601DateFormatter().date(from: "\(key)T00:00:00Z")!
+            return DueLabel.text(for: due, now: now, calendar: Self.calendar, locale: Self.locale).text
+        }
+        #expect(text("2027-01-05", now: lateDecember) == "Jan 5, 2027")
+        #expect(text("2027-01-01", now: lateDecember) == "Fri")
+        #expect(text("2027-01-01", now: newYearsEve) == "Tomorrow")
+        #expect(text("2026-12-31", now: Self.now) == "Dec 31")
+    }
+
     @Test("composer chip copy")
     func chip() {
         #expect(DueLabel.chip(for: day(5), now: Self.now, calendar: Self.calendar) == "Due Fri")
