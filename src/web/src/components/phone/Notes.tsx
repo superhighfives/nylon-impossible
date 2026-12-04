@@ -31,7 +31,8 @@ const GAP = "mt-[1lh]";
  * edited): padded 8 on each side so the focus tint clears the text, and
  * widened and pulled back by the same 8, so the text stays where it was,
  * lined up with the label above and wrapping at the same width (#919, as
- * Add subtask does since #824).
+ * Add subtask does since #824). The notes also take 8 above and below
+ * (`py-2` at each use), so their tint is even on every side (#951).
  */
 export const FIELD_INSET = "-mx-2 w-[calc(100%+1rem)] px-2";
 
@@ -388,7 +389,7 @@ export function Notes({
             }}
             placeholder="Add notes"
             rows={rows}
-            className={`field-sizing-content block ${FIELD_INSET} resize-none rounded-n-chip bg-transparent py-0 text-n-ink n-focus placeholder:text-n-ink-muted ${className}`}
+            className={`field-sizing-content block ${FIELD_INSET} resize-none rounded-n-chip bg-transparent py-2 text-n-ink n-focus placeholder:text-n-ink-muted ${className}`}
           />
         </>
       ) : (
@@ -423,7 +424,7 @@ export function Notes({
               e.stopPropagation();
               edit();
             }}
-            className={`block ${FIELD_INSET} cursor-text rounded-n-chip py-0 break-words text-n-ink n-focus ${className}`}
+            className={`block ${FIELD_INSET} cursor-text rounded-n-chip py-2 break-words text-n-ink n-focus ${className}`}
           >
             <NotesMarkdown text={value} />
           </div>
