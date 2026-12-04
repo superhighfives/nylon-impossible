@@ -9,6 +9,11 @@ name: Back up D1
 # The repo is public: the dump never leaves $RUNNER_TEMP except for R2, is
 # never uploaded as an artifact, and no row contents reach the log, the step
 # summary or the alert issue.
+#
+# `wrangler d1 export --remote` blocks other queries on the database while it
+# runs (Cloudflare documents this). At today's size that's seconds, so 10:00
+# UTC is just a quiet hour (#922, Decisions). If exports start taking minutes,
+# revisit the slot and the 15-minute timeout.
 
 on:
   schedule:
