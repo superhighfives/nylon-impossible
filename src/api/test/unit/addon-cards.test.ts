@@ -305,6 +305,32 @@ describe("buildContextualCard", () => {
   });
 });
 
+describe("buildContextualCard after Add", () => {
+  const header = (due?: string | null) =>
+    buildContextualCard(
+      BASE,
+      { subject: "Q3 planning", permalink: "https://mail.google.com/x" },
+      LISTS,
+      {
+        todoId: "t1",
+        title: "Reply to Sam",
+        listName: "this week",
+        url: "https://web.example.com/this-week",
+        due,
+      },
+    ).sections[0].header;
+
+  it("leads with the list and the due day, in quick add's words", () => {
+    expect(header("Fri")).toBe("Added to this week · due Fri");
+    expect(header("Tomorrow")).toBe("Added to this week · due tomorrow");
+  });
+
+  it("names only the list without a due day", () => {
+    expect(header()).toBe("Added to this week");
+    expect(header(null)).toBe("Added to this week");
+  });
+});
+
 describe("buildContextualCard's email row", () => {
   const row = (message: Parameters<typeof buildContextualCard>[1]) =>
     buildContextualCard(BASE, message, LISTS).sections[0].widgets[2]

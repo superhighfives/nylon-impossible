@@ -11,6 +11,7 @@
  */
 
 import {
+  addedToast,
   BOARD_TIME_KINDS,
   type BoardTimeKind,
   type BoardView,
@@ -529,6 +530,8 @@ export interface AddonAdded {
   listName: string;
   /** Where Open in Nylon goes: the list it went into. */
   url: string;
+  /** The typed date's label ("Tomorrow", "Fri"), when there was one. */
+  due?: string | null;
 }
 
 /**
@@ -570,7 +573,8 @@ function emailRow(message: AddonMessage): Widget {
  * as a row ("Attached as a link" over its subject), and the thread permalink
  * rides along as a hidden parameter so the todo gets the email as a link.
  *
- * After Add, an "Added to <list>" section leads the card, with Open in Nylon
+ * After Add, an "Added to <list>" section (with "· due Fri" when a date was
+ * typed, worded as quick add's toast) leads the card, with Open in Nylon
  * and Undo (which deletes the todo it just made); the composer stays below
  * it for another.
  */
@@ -583,7 +587,7 @@ export function buildContextualCard(
   const sections: Section[] = [];
   if (added) {
     sections.push({
-      header: `Added to ${escapeCardText(added.listName)}`,
+      header: escapeCardText(addedToast(1, added.listName, added.due)),
       widgets: [
         {
           decoratedText: { text: escapeCardText(added.title), wrapText: true },

@@ -5,7 +5,10 @@ import {
   dueLabel,
   listNameInSentence,
 } from "@nylon-impossible/shared";
-import { verifyListOwnership } from "@nylon-impossible/shared/queries";
+import {
+  getUserTimezone,
+  verifyListOwnership,
+} from "@nylon-impossible/shared/queries";
 import { deleteTodos } from "@nylon-impossible/shared/tombstones";
 import type { Context } from "hono";
 import {
@@ -159,7 +162,8 @@ export async function gmailAddonQuickAdd(c: Context<Env>) {
 }
 
 // POST /gmail-addon/actions/add-from-message — add the open message as a todo.
-// The card stays on the message and leads with "Added to <list>", with Open in
+// The card stays on the message and leads with "Added to <list>" (and "· due
+// Fri" for a typed date, as quick add's toast says it), with Open in
 // Nylon and Undo, rather than only flashing a toast.
 export async function gmailAddonAddFromMessage(c: Context<Env>) {
   const linked = await withLinkedUser(c, { asAction: true });
@@ -194,13 +198,17 @@ export async function gmailAddonAddFromMessage(c: Context<Env>) {
     waitUntil: (p) => c.executionCtx.waitUntil(p),
   });
 
-  const lists = await listListsForUser(db, userId);
+  const [lists, timeZone] = await Promise.all([
+    listListsForUser(db, userId),
+    getUserTimezone(db, userId),
+  ]);
   const list = lists.find((l) => l.id === todo.listId);
   const card = buildContextualCard(requestBaseUrl(c), message, lists, {
     todoId: todo.id,
     title: todo.title,
     listName: list ? listNameInSentence(list) : "Nylon",
     url: boardUrl(webBaseUrl(c), listView(list, todo.listId)),
+    due: todo.dueDate && dueLabel(todo.dueDate, new Date(), timeZone).text,
   });
   // The homepage behind this card now lacks the todo; have Gmail refetch it.
   return cardResponse(c, card, { asAction: true, stateChanged: true });
