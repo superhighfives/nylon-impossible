@@ -129,9 +129,20 @@ export const todos = sqliteTable(
     linkBaseUpdatedAt: integer("link_base_updated_at", {
       mode: "timestamp",
     }).$onUpdate(() => sql`null`),
+    // When the server last wrote the row, in whole seconds: the delta pull's
+    // cursor (`/todos/sync`, `lastSyncedAt`). Set by the database, not by
+    // code: triggers on `todos` (migration 0010) stamp `unixepoch()` on every
+    // insert and update, so every write path is covered, old workers mid-deploy
+    // included. `updatedAt` stays the client's edit time, which last write
+    // wins compares; this is the server's commit time, which the pull needs.
+    // Nullable only because Drizzle has to know about it; every row has one.
+    // Not sent to clients.
+    changedAt: integer("changed_at", { mode: "timestamp" }),
   },
   (table) => [
     index("idx_todos_user_id").on(table.userId),
+    // The delta pull: a user's todos changed at or after a cursor.
+    index("idx_todos_user_changed_at").on(table.userId, table.changedAt),
     index("idx_todos_user_position").on(table.userId, table.position),
     // Sibling lookups/ordering for subtasks, scoped per user to match the
     // (user_id, parent_id) grouping.
