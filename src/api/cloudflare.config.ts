@@ -20,8 +20,10 @@ import { bindings, defineConfig, exports, triggers } from "cf/config";
 const PRODUCTION_DB_ID = "8a5277a7-a021-4281-a643-1511d3b941f8";
 // Previews get their OWN D1 (not prod's) so preview code can't touch real
 // data and preview/dev-instance user rows stay isolated. CI migrates it with
-// `cf d1 migrations apply 52fb439f-… --dir src/api/migrations` before the
-// preview deploys (web-deploy.yml).
+// `cf d1 migrations apply` before the preview deploys (web-deploy.yml).
+// web-deploy.yml repeats both ids (NYLON_DB_ID, NYLON_PREVIEW_DB_ID), as does
+// src/web/cloudflare.config.ts; `bun run lint` fails if they drift
+// (scripts/check-d1-ids.mjs).
 const PREVIEW_DB_ID = "52fb439f-042d-4aea-9450-8667524ce6fd";
 
 // Target audience(s) for the Gmail add-on's Google-signed ID tokens. For the
