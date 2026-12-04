@@ -31,12 +31,13 @@ import {
   type Db,
   eq,
   getDb,
-  gt,
+  gte,
   inArray,
   isNotNull,
   lists,
   lte,
   or,
+  sql,
   type Todo,
   todos,
   todoTombstones,
@@ -345,7 +346,9 @@ export async function syncTodos(c: Context<Env>) {
   const userId = c.get("userId");
   const db = getDb(c.env.DB);
   const conflicts: SyncConflict[] = [];
-  const syncedAt = new Date();
+  // The sync's own time, for the rows it stamps itself (a merged change, a
+  // dropped one). Not the next pull's cutoff, which is read with the pull.
+  const startedAt = new Date();
   // Looked up at most once per batch — only repeating todos need it.
   let userTimeZone: string | undefined;
   const timeZoneForUser = async () =>
@@ -472,10 +475,12 @@ export async function syncTodos(c: Context<Env>) {
         const merged = !wins || titleRule === "keep";
         const stamp = moveDropped
           ? new Date(
-              Math.max(syncedAt.getTime(), change.updatedAt.getTime() + 1000),
+              Math.max(startedAt.getTime(), change.updatedAt.getTime() + 1000),
             )
           : merged
-            ? new Date(Math.max(syncedAt.getTime(), change.updatedAt.getTime()))
+            ? new Date(
+                Math.max(startedAt.getTime(), change.updatedAt.getTime()),
+              )
             : change.updatedAt;
         const lost = await writeTodoUpdate(db, userId, normalizedId, change, {
           title: titleToWrite,
@@ -524,7 +529,7 @@ export async function syncTodos(c: Context<Env>) {
           .update(todos)
           .set({
             ...userTitle(truncateTitle(change.title)),
-            updatedAt: syncedAt,
+            updatedAt: startedAt,
           })
           .where(eq(todos.id, normalizedId));
       } else {
@@ -581,7 +586,7 @@ export async function syncTodos(c: Context<Env>) {
           // tombstoned subtask reports its own delete.
           if (!parentTodo) {
             conflicts.push(
-              refused ?? droppedChange(normalizedId, change, syncedAt),
+              refused ?? droppedChange(normalizedId, change, startedAt),
             );
             continue;
           }
@@ -619,7 +624,7 @@ export async function syncTodos(c: Context<Env>) {
             return apiError(c, "list_not_found");
           }
           // Added offline to a list deleted elsewhere: it goes with the list.
-          conflicts.push(droppedChange(normalizedId, change, syncedAt));
+          conflicts.push(droppedChange(normalizedId, change, startedAt));
           continue;
         }
         const listId =
@@ -799,21 +804,29 @@ export async function syncTodos(c: Context<Env>) {
     }
   }
 
-  // 2. Fetch all todos updated since lastSyncedAt (or all if first sync)
-  let serverTodos: Todo[];
-  if (lastSyncedAt) {
-    serverTodos = await db
+  // 2. Fetch the todos the server has written since lastSyncedAt (or all of
+  // them on a first sync), and the cutoff for the next pull. The cutoff is the
+  // database's own second, read in the same batch (one transaction) as the
+  // todos: D1 runs one write at a time, and triggers stamp `changedAt` with
+  // the same clock, so anything committed after this read is stamped at or
+  // after it. `>=` because stamps are whole seconds: a row written in the
+  // cutoff's own second comes back again next time rather than never.
+  const [[cutoff], serverTodos] = await db.batch([
+    db.all<{ now: number }>(sql`select unixepoch() as now`),
+    db
       .select()
       .from(todos)
-      .where(and(eq(todos.userId, userId), gt(todos.updatedAt, lastSyncedAt)))
-      .orderBy(todos.createdAt);
-  } else {
-    serverTodos = await db
-      .select()
-      .from(todos)
-      .where(eq(todos.userId, userId))
-      .orderBy(todos.createdAt);
-  }
+      .where(
+        and(
+          eq(todos.userId, userId),
+          // Drizzle binds a timestamp column's Date as whole seconds, so the
+          // cursor is floored to match the stamps.
+          lastSyncedAt ? gte(todos.changedAt, lastSyncedAt) : undefined,
+        ),
+      )
+      .orderBy(todos.createdAt),
+  ]);
+  const syncedAt = new Date(cutoff.now * 1000);
 
   // 3. Fetch all URLs for the returned todos
   const urlsByTodoId = await loadUrlsByTodoId(

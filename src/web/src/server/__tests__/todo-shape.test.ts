@@ -33,6 +33,7 @@ const todo: Todo = {
   updatedAt: at,
   titleSource: "link",
   linkBaseUpdatedAt: at,
+  changedAt: at,
 };
 
 const url: TodoUrl = {

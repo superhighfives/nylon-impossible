@@ -26,6 +26,18 @@ const mockVerifyToken = verifyToken as ReturnType<
 
 const AUTH_HEADER = { Authorization: "Bearer test-token" };
 
+/**
+ * A row the sync stamped itself carries the time the request started, and the
+ * response's `syncedAt` is the database's second at the pull, at the end. So
+ * the stamp is in `syncedAt`'s second or a little before it, never after.
+ */
+function expectStampedDuringSync(stamp: Date | string, syncedAt: string) {
+  const stampSeconds = Math.floor(new Date(stamp).getTime() / 1000);
+  const cutoffSeconds = new Date(syncedAt).getTime() / 1000;
+  expect(stampSeconds).toBeLessThanOrEqual(cutoffSeconds);
+  expect(stampSeconds).toBeGreaterThan(cutoffSeconds - 5);
+}
+
 async function syncRequest(body: object) {
   return SELF.fetch("http://localhost/todos/sync", {
     method: "POST",
@@ -765,6 +777,207 @@ describe("Sync endpoint", () => {
   });
 });
 
+describe("Sync — the delta pull's cutoff (#931)", () => {
+  const USER = "user_test_123";
+  const ROW = "93100000-0000-4000-8000-000000000001";
+  const OTHER = "93100000-0000-4000-8000-000000000002";
+  const LINK = "https://example.com/article";
+  const hoursAgo = (h: number) =>
+    new Date((Math.floor(Date.now() / 1000) - h * 3600) * 1000);
+
+  beforeEach(async () => {
+    await cleanDb();
+    resetUrlMetadataMock();
+    mockVerifyToken.mockReset();
+    mockVerifyToken.mockResolvedValue({ sub: USER });
+    await seedUser();
+  });
+
+  /** A device's sync with no changes: its pull, and the cursor it keeps. */
+  async function pull(lastSyncedAt?: string) {
+    const res = await syncRequest({ lastSyncedAt, changes: [] });
+    expect(res.status).toBe(200);
+    const body = await res.json<any>();
+    return {
+      ids: body.todos.map((t: any) => t.id) as string[],
+      syncedAt: body.syncedAt as string,
+    };
+  }
+
+  async function storedChangedAt(id: string) {
+    const row = await env.DB.prepare(
+      "SELECT changed_at AS changedAt, updated_at AS updatedAt FROM todos WHERE id = ?",
+    )
+      .bind(id)
+      .first<{ changedAt: number | null; updatedAt: number }>();
+    return row;
+  }
+
+  /** Hold a row's stamps at one second, as if both were written in it. */
+  async function stampAt(id: string, seconds: number) {
+    await env.DB.prepare(
+      "UPDATE todos SET changed_at = ?, updated_at = ? WHERE id = ?",
+    )
+      .bind(seconds, seconds, id)
+      .run();
+  }
+
+  /** An old row whose stamps are both well before any cursor. */
+  async function seedOldTodo(id: string) {
+    await seedTodo(id, USER, { updatedAt: hoursAgo(2) });
+    await stampAt(id, hoursAgo(2).getTime() / 1000);
+  }
+
+  it("hands back the database's second at the read as syncedAt", async () => {
+    const before = Math.floor(Date.now() / 1000) * 1000;
+    const { syncedAt } = await pull();
+    const after = Date.now();
+
+    expect(syncedAt).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.000Z$/);
+    const at = new Date(syncedAt).getTime();
+    expect(at).toBeGreaterThanOrEqual(before);
+    expect(at).toBeLessThanOrEqual(after);
+  });
+
+  it("returns a row written after the read in the cutoff's own second", async () => {
+    await seedOldTodo(ROW);
+    const first = await pull();
+    expect(first.ids).toEqual([ROW]);
+
+    // Written after the pull, in the same second as the cursor it handed out.
+    const cutoff = new Date(first.syncedAt).getTime() / 1000;
+    await env.DB.prepare("UPDATE todos SET title = ? WHERE id = ?")
+      .bind("Edited in the same second", ROW)
+      .run();
+    await stampAt(ROW, cutoff);
+
+    const next = await pull(first.syncedAt);
+    expect(next.ids).toEqual([ROW]);
+  });
+
+  it("returns another device's change stamped before the cursor", async () => {
+    await seedOldTodo(ROW);
+    const deviceA = await pull();
+
+    // Device B was offline: it made both changes an hour ago, before A's
+    // cursor, and syncs them now.
+    const editedAt = hoursAgo(1).toISOString();
+    const res = await syncRequest({
+      changes: [
+        { id: ROW, title: "Edited offline", updatedAt: editedAt },
+        { id: OTHER, title: "Added offline", updatedAt: editedAt },
+      ],
+    });
+    expect((await res.json<any>()).conflicts).toEqual([]);
+
+    const next = await pull(deviceA.syncedAt);
+    expect(next.ids.sort()).toEqual([ROW, OTHER].sort());
+  });
+
+  it("leaves out a row nothing has written since the cursor", async () => {
+    await seedOldTodo(ROW);
+    const first = await pull();
+    const next = await pull(first.syncedAt);
+    const cutoff = new Date(first.syncedAt).getTime() / 1000;
+    expect((await storedChangedAt(ROW))?.changedAt).toBeLessThan(cutoff);
+    expect(next.ids).toEqual([]);
+  });
+
+  describe("a write from outside /todos/sync", () => {
+    /**
+     * After the cursor, a write the trigger has to stamp: the row starts
+     * with an old `changed_at`, and no handler sets the column.
+     */
+    async function expectInNextPull(write: () => Promise<void>) {
+      const first = await pull();
+      expect(first.ids).toContain(ROW);
+      const cutoff = new Date(first.syncedAt).getTime() / 1000;
+
+      await write();
+
+      const stored = await storedChangedAt(ROW);
+      expect(stored?.changedAt).toBeGreaterThanOrEqual(cutoff);
+      const next = await pull(first.syncedAt);
+      expect(next.ids).toEqual([ROW]);
+    }
+
+    it("is stamped by the trigger: a link's Show as URL (PATCH /todos/:id/urls/:urlId)", async () => {
+      await seedOldTodo(ROW);
+      const url = await seedTodoUrl(ROW, LINK);
+
+      await expectInNextPull(async () => {
+        const res = await SELF.fetch(
+          `http://localhost/todos/${ROW}/urls/${url.id}`,
+          {
+            method: "PATCH",
+            headers: { ...AUTH_HEADER, "Content-Type": "application/json" },
+            body: JSON.stringify({ showPreview: false }),
+          },
+        );
+        expect(res.status).toBe(200);
+      });
+    });
+
+    it("is stamped by the trigger: Gmail's tick (setTodoCompleted)", async () => {
+      await seedOldTodo(ROW);
+      await expectInNextPull(async () => {
+        await setTodoCompleted(getDb(env.DB), env, USER, ROW, true);
+      });
+    });
+
+    it("is stamped by the trigger: link processing's bump (finishTodoLinks)", async () => {
+      await seedOldTodo(ROW);
+      const url = await seedTodoUrl(ROW, LINK);
+
+      await expectInNextPull(async () => {
+        mockFetchUrlMetadata({});
+        await finishTodoLinks(getDb(env.DB), env, USER, [
+          { id: url.id, todoId: ROW, url: LINK },
+        ]);
+      });
+    });
+  });
+
+  describe("migration 0010", () => {
+    const migration = () => {
+      const found = env.TEST_MIGRATIONS.find((m) => m.name.startsWith("0010_"));
+      if (!found) throw new Error("migration 0010 is missing");
+      return found;
+    };
+
+    it("stamps a new row when it's inserted", async () => {
+      await seedTodo(ROW, USER, { updatedAt: hoursAgo(2) });
+      const stored = await storedChangedAt(ROW);
+      expect(stored?.changedAt).toBeGreaterThan(Date.now() / 1000 - 60);
+    });
+
+    it("backfills changed_at from updated_at, before the triggers exist", async () => {
+      const { queries } = migration();
+      const backfill = queries.findIndex((q) =>
+        q.includes("SET `changed_at` = `updated_at`"),
+      );
+      const firstTrigger = queries.findIndex((q) =>
+        q.includes("CREATE TRIGGER"),
+      );
+      expect(backfill).toBeGreaterThan(-1);
+      expect(backfill).toBeLessThan(firstTrigger);
+
+      // A row from before the migration: no stamp yet.
+      await seedTodo(ROW, USER, { updatedAt: hoursAgo(2) });
+      await env.DB.prepare("UPDATE todos SET changed_at = NULL WHERE id = ?")
+        .bind(ROW)
+        .run();
+      expect((await storedChangedAt(ROW))?.changedAt).toBeNull();
+
+      await env.DB.prepare(queries[backfill]).run();
+
+      const stored = await storedChangedAt(ROW);
+      expect(stored?.changedAt).toBe(stored?.updatedAt);
+      expect(stored?.changedAt).toBe(hoursAgo(2).getTime() / 1000);
+    });
+  });
+});
+
 describe("Sync — changes for a deleted list or parent (#889)", () => {
   const LIST = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
   const IN_LIST = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
@@ -852,12 +1065,9 @@ describe("Sync — changes for a deleted list or parent (#889)", () => {
     const body = await res.json<any>();
     expect(body.todos.map((t: any) => t.id)).not.toContain(NEW_TODO);
     expect(body.conflicts).toEqual([
-      expect.objectContaining({
-        id: NEW_TODO,
-        resolution: "remote",
-        remoteUpdatedAt: body.syncedAt,
-      }),
+      expect.objectContaining({ id: NEW_TODO, resolution: "remote" }),
     ]);
+    expectStampedDuringSync(body.conflicts[0].remoteUpdatedAt, body.syncedAt);
     expect(await storedTodo(NEW_TODO)).toBeUndefined();
     expect((await storedTodo(IN_TODAY))?.title).toBe("Today, edited");
   });
@@ -1359,8 +1569,6 @@ describe("Sync — edits made while a link is processed", () => {
   // (now).
   const secondsAgo = (s: number) =>
     new Date((Math.floor(Date.now() / 1000) - s) * 1000);
-  const toSeconds = (date: Date | string) =>
-    Math.floor(new Date(date).getTime() / 1000);
 
   beforeEach(async () => {
     await cleanDb();
@@ -1445,7 +1653,7 @@ describe("Sync — edits made while a link is processed", () => {
       expect(stored.updatedAt.getTime()).toBeGreaterThanOrEqual(
         retitled.updatedAt.getTime(),
       );
-      expect(toSeconds(stored.updatedAt)).toBe(toSeconds(body.syncedAt));
+      expectStampedDuringSync(stored.updatedAt, body.syncedAt);
       expect(body.todos.map((t: any) => t.title)).toEqual(["Read later"]);
       expect(body.conflicts).toEqual([]);
     });
@@ -1466,7 +1674,7 @@ describe("Sync — edits made while a link is processed", () => {
       expect(stored.title).toBe("Read later");
       expect(stored.titleSource).toBeNull();
       expect(stored.completed).toBe(true);
-      expect(toSeconds(stored.updatedAt)).toBe(toSeconds(body.syncedAt));
+      expectStampedDuringSync(stored.updatedAt, body.syncedAt);
       expect(body.conflicts).toEqual([]);
     });
 
@@ -1496,7 +1704,7 @@ describe("Sync — edits made while a link is processed", () => {
       expect(stored.title).toBe(PAGE_TITLE);
       expect(stored.titleSource).toBe("link");
       expect(stored.completed).toBe(true);
-      expect(toSeconds(stored.updatedAt)).toBe(toSeconds(body.syncedAt));
+      expectStampedDuringSync(stored.updatedAt, body.syncedAt);
       expect(body.todos[0].title).toBe(PAGE_TITLE);
     });
 
@@ -1545,7 +1753,7 @@ describe("Sync — edits made while a link is processed", () => {
       expect(stored.dueDate?.toISOString()).toBe("2026-12-10T00:00:00.000Z");
       expect(stored.notes).toBe("Before Friday");
       expect(stored.listId).toBe(listId);
-      expect(toSeconds(stored.updatedAt)).toBe(toSeconds(body.syncedAt));
+      expectStampedDuringSync(stored.updatedAt, body.syncedAt);
       expect(stored.linkBaseUpdatedAt).toBeNull();
       expect(body.conflicts).toEqual([]);
       return stored;
