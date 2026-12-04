@@ -10,9 +10,9 @@ import { env } from "cloudflare:workers";
 import { verifyAddonState } from "@nylon-impossible/shared/addon-state";
 import { createServerFn } from "@tanstack/react-start";
 import { Effect } from "effect";
-import { DatabaseError, ValidationError } from "@/lib/errors";
+import { ValidationError } from "@/lib/errors";
 import { gmailAddonLinks } from "@/lib/schema";
-import { runEffect, withAuthenticatedUser } from "@/lib/utils";
+import { dbTry, runEffect, withAuthenticatedUser } from "@/lib/utils";
 
 // The HMAC secret is set with `wrangler secret put`, so it isn't in the
 // generated Cloudflare.Env type — read it through a narrow cast.
@@ -44,11 +44,9 @@ export const connectGmailAddon = createServerFn({ method: "POST" })
           });
         }
 
-        const payload = yield* Effect.tryPromise({
-          try: () => verifyAddonState(secret, state),
-          catch: (error) =>
-            new DatabaseError({ operation: "verifyAddonState", cause: error }),
-        });
+        const payload = yield* dbTry("verifyAddonState", () =>
+          verifyAddonState(secret, state),
+        );
         if (!payload) {
           return yield* new ValidationError({
             errors: [
@@ -62,27 +60,21 @@ export const connectGmailAddon = createServerFn({ method: "POST" })
         }
 
         const email = payload.email ?? user.email;
-        yield* Effect.tryPromise({
-          try: () =>
-            db
-              .insert(gmailAddonLinks)
-              .values({
-                googleSub: payload.googleSub,
-                clerkUserId: user.id,
-                email,
-              })
-              // Re-connecting (or connecting a Google identity previously bound
-              // to another account) re-points the link at the current user.
-              .onConflictDoUpdate({
-                target: gmailAddonLinks.googleSub,
-                set: { clerkUserId: user.id, email },
-              }),
-          catch: (error) =>
-            new DatabaseError({
-              operation: "recordGmailAddonLink",
-              cause: error,
+        yield* dbTry("recordGmailAddonLink", () =>
+          db
+            .insert(gmailAddonLinks)
+            .values({
+              googleSub: payload.googleSub,
+              clerkUserId: user.id,
+              email,
+            })
+            // Re-connecting (or connecting a Google identity previously bound
+            // to another account) re-points the link at the current user.
+            .onConflictDoUpdate({
+              target: gmailAddonLinks.googleSub,
+              set: { clerkUserId: user.id, email },
             }),
-        });
+        );
 
         return { connected: true as const };
       }),

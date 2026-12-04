@@ -1,9 +1,15 @@
 import { Cause, Effect, Exit, Layer, Option } from "effect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthService } from "../auth";
-import { DatabaseError, RateLimitedError } from "../errors";
+import type { DbClient } from "../db";
+import { DatabaseError, RateLimitedError, ValidationError } from "../errors";
 import { causeToClientError } from "../server-errors";
-import { ENSURE_USER_ATTEMPTS, withAuthenticatedUser } from "../utils";
+import {
+  dbTry,
+  ENSURE_USER_ATTEMPTS,
+  requireOwnedListId,
+  withAuthenticatedUser,
+} from "../utils";
 
 const limit = vi.fn();
 vi.mock("cloudflare:workers", () => ({
@@ -14,6 +20,11 @@ vi.mock("cloudflare:workers", () => ({
 }));
 
 vi.mock("../db", () => ({ getDbClient: () => ({}) }));
+
+const verifyListOwnership = vi.fn();
+vi.mock("@nylon-impossible/shared/queries", () => ({
+  verifyListOwnership: (...args: unknown[]) => verifyListOwnership(...args),
+}));
 
 const captureException = vi.fn();
 vi.mock("@sentry/cloudflare", () => ({
@@ -138,5 +149,78 @@ describe("withAuthenticatedUser", () => {
     await run(() => Effect.succeed("board"));
     expect(limit).toHaveBeenCalledOnce();
     expect(limit).toHaveBeenCalledWith({ key: "user_1" });
+  });
+});
+
+const failureOf = <A, E>(exit: Exit.Exit<A, E>) => {
+  if (!Exit.isFailure(exit)) throw new Error("expected a failure");
+  return Option.getOrThrow(Cause.failureOption(exit.cause));
+};
+
+describe("dbTry", () => {
+  it("resolves with the promise's value", async () => {
+    const rows = [{ id: "todo_1" }];
+    await expect(
+      Effect.runPromise(dbTry("getTodos", () => Promise.resolve(rows))),
+    ).resolves.toBe(rows);
+  });
+
+  it("turns a rejection into a DatabaseError with the operation and the rejection as cause", async () => {
+    const error = dropped();
+    const exit = await Effect.runPromiseExit(
+      dbTry("getTodos", () => Promise.reject(error)),
+    );
+
+    const failure = failureOf(exit);
+    expect(failure).toBeInstanceOf(DatabaseError);
+    expect(failure).toMatchObject({ operation: "getTodos" });
+    expect(failure.cause).toBe(error);
+  });
+});
+
+describe("requireOwnedListId", () => {
+  const db = {} as DbClient;
+  const listId = "11111111-1111-4111-8111-111111111111";
+
+  beforeEach(() => {
+    verifyListOwnership.mockReset();
+  });
+
+  it("returns the owned list's id", async () => {
+    verifyListOwnership.mockResolvedValue(listId);
+
+    await expect(
+      Effect.runPromise(requireOwnedListId(db, "user_1", listId)),
+    ).resolves.toBe(listId);
+    expect(verifyListOwnership).toHaveBeenCalledWith(db, "user_1", listId);
+  });
+
+  it("fails with a listId ValidationError when the list isn't the user's", async () => {
+    verifyListOwnership.mockResolvedValue(null);
+
+    const failure = failureOf(
+      await Effect.runPromiseExit(requireOwnedListId(db, "user_1", listId)),
+    );
+
+    expect(failure).toBeInstanceOf(ValidationError);
+    expect((failure as ValidationError).errors).toEqual([
+      {
+        path: "listId",
+        message: "listId must reference one of your own lists",
+      },
+    ]);
+  });
+
+  it("fails with DatabaseError(verifyListOwnership) when the lookup throws", async () => {
+    const error = dropped();
+    verifyListOwnership.mockRejectedValue(error);
+
+    const failure = failureOf(
+      await Effect.runPromiseExit(requireOwnedListId(db, "user_1", listId)),
+    );
+
+    expect(failure).toBeInstanceOf(DatabaseError);
+    expect(failure).toMatchObject({ operation: "verifyListOwnership" });
+    expect((failure as DatabaseError).cause).toBe(error);
   });
 });

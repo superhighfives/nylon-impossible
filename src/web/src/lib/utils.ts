@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { verifyListOwnership } from "@nylon-impossible/shared/queries";
 import * as Sentry from "@sentry/cloudflare";
 import { Effect, Exit, Schedule } from "effect";
 import type { User } from "./auth";
@@ -9,6 +10,7 @@ import {
   RateLimitedError,
   type UnauthorizedError,
   type UserNotFoundError,
+  ValidationError,
 } from "./errors";
 import { causeToClientError } from "./server-errors";
 
@@ -16,6 +18,48 @@ import { causeToClientError } from "./server-errors";
  * The layer server functions run with: it provides AuthService
  */
 export const AppLayer = AuthServiceLive;
+
+/**
+ * Run a query (or anything that returns a promise), turning a rejection into
+ * a `DatabaseError` tagged with `operation`, which is what Sentry records.
+ *
+ * @example
+ * ```ts
+ * const rows = yield* dbTry("getTodos", () => db.select().from(todos));
+ * ```
+ */
+export const dbTry = <A>(operation: string, run: () => PromiseLike<A>) =>
+  Effect.tryPromise({
+    try: run,
+    catch: (cause) => new DatabaseError({ operation, cause }),
+  });
+
+/**
+ * A client-supplied listId only ever passes a UUID-format check at the
+ * request boundary, so check it's one of this user's lists before writing
+ * it. Resolves with the list's id.
+ */
+export const requireOwnedListId = (
+  db: DbClient,
+  userId: string,
+  listId: string,
+): Effect.Effect<string, DatabaseError | ValidationError> =>
+  Effect.gen(function* () {
+    const ownedListId = yield* dbTry("verifyListOwnership", () =>
+      verifyListOwnership(db, userId, listId),
+    );
+    if (!ownedListId) {
+      return yield* new ValidationError({
+        errors: [
+          {
+            path: "listId",
+            message: "listId must reference one of your own lists",
+          },
+        ],
+      });
+    }
+    return ownedListId;
+  });
 
 /**
  * Tries `ensureUserExists` gets before a request fails. It's the first query
@@ -37,10 +81,9 @@ export const ENSURE_USER_ATTEMPTS = 3;
  * @example
  * ```ts
  * const program = withAuthenticatedUser((user, db) =>
- *   Effect.tryPromise({
- *     try: () => db.select().from(todos).where(eq(todos.userId, user.id)),
- *     catch: (error) => new DatabaseError({ operation: "getTodos", cause: error })
- *   })
+ *   dbTry("getTodos", () =>
+ *     db.select().from(todos).where(eq(todos.userId, user.id)),
+ *   )
  * );
  *
  * // Run with error handling
@@ -94,14 +137,9 @@ export const withAuthenticatedUser = <A, E>(
     // final failure reaches Sentry, so warn about the ones a later attempt
     // may recover from, or a blip on every request would look healthy.
     let attempt = 0;
-    yield* Effect.tryPromise({
-      try: () => ensureUserExists(db, user.id, user.email),
-      catch: (error) =>
-        new DatabaseError({
-          operation: "ensureUserExists",
-          cause: error,
-        }),
-    }).pipe(
+    yield* dbTry("ensureUserExists", () =>
+      ensureUserExists(db, user.id, user.email),
+    ).pipe(
       Effect.tapError((error) =>
         Effect.sync(() => {
           attempt++;

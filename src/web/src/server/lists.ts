@@ -10,14 +10,13 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, count, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import {
-  DatabaseError,
   ListNotFoundError,
   SystemListImmutableError,
   ValidationError,
 } from "@/lib/errors";
 import { listUpdates } from "@/lib/listShape";
 import { lists, todos } from "@/lib/schema";
-import { runEffect, withAuthenticatedUser } from "@/lib/utils";
+import { dbTry, runEffect, withAuthenticatedUser } from "@/lib/utils";
 import { createListSchema, updateListSchema } from "@/lib/validation";
 import type { CreateListInput, UpdateListInput } from "@/types/database";
 
@@ -25,17 +24,14 @@ import type { CreateListInput, UpdateListInput } from "@/types/database";
 export const getLists = createServerFn({ method: "GET" }).handler(async () => {
   const program = withAuthenticatedUser((user, db) =>
     Effect.gen(function* () {
-      const userLists = yield* Effect.tryPromise({
-        try: () =>
-          db
-            .select()
-            .from(lists)
-            .where(eq(lists.userId, user.id))
-            .orderBy(lists.position)
-            .all(),
-        catch: (error) =>
-          new DatabaseError({ operation: "getLists", cause: error }),
-      });
+      const userLists = yield* dbTry("getLists", () =>
+        db
+          .select()
+          .from(lists)
+          .where(eq(lists.userId, user.id))
+          .orderBy(lists.position)
+          .all(),
+      );
       return userLists.map(serializeList);
     }),
   );
@@ -60,20 +56,17 @@ export const createList = createServerFn({ method: "POST" })
     const validated = ctx.data;
     const program = withAuthenticatedUser((user, db) =>
       Effect.gen(function* () {
-        const [newList] = yield* Effect.tryPromise({
-          try: () =>
-            db
-              .insert(lists)
-              .values({
-                userId: user.id,
-                name: validated.name,
-                kind: "custom",
-                position: validated.position ?? "a0",
-              })
-              .returning(),
-          catch: (error) =>
-            new DatabaseError({ operation: "createList", cause: error }),
-        });
+        const [newList] = yield* dbTry("createList", () =>
+          db
+            .insert(lists)
+            .values({
+              userId: user.id,
+              name: validated.name,
+              kind: "custom",
+              position: validated.position ?? "a0",
+            })
+            .returning(),
+        );
         return serializeList(newList);
       }),
     );
@@ -103,16 +96,13 @@ export const updateList = createServerFn({ method: "POST" })
     const { id, input: validated } = ctx.data;
     const program = withAuthenticatedUser((user, db) =>
       Effect.gen(function* () {
-        const existing = yield* Effect.tryPromise({
-          try: () =>
-            db
-              .select()
-              .from(lists)
-              .where(and(eq(lists.id, id), eq(lists.userId, user.id)))
-              .get(),
-          catch: (error) =>
-            new DatabaseError({ operation: "getList", cause: error }),
-        });
+        const existing = yield* dbTry("getList", () =>
+          db
+            .select()
+            .from(lists)
+            .where(and(eq(lists.id, id), eq(lists.userId, user.id)))
+            .get(),
+        );
         if (!existing) return yield* new ListNotFoundError({ id });
         if (existing.kind === "system") {
           return yield* new SystemListImmutableError({ id });
@@ -120,16 +110,13 @@ export const updateList = createServerFn({ method: "POST" })
 
         const updates = listUpdates(validated);
 
-        const [result] = yield* Effect.tryPromise({
-          try: () =>
-            db
-              .update(lists)
-              .set(updates)
-              .where(and(eq(lists.id, id), eq(lists.userId, user.id)))
-              .returning(),
-          catch: (error) =>
-            new DatabaseError({ operation: "updateList", cause: error }),
-        });
+        const [result] = yield* dbTry("updateList", () =>
+          db
+            .update(lists)
+            .set(updates)
+            .where(and(eq(lists.id, id), eq(lists.userId, user.id)))
+            .returning(),
+        );
         return serializeList(result);
       }),
     );
@@ -148,46 +135,37 @@ export const deleteList = createServerFn({ method: "POST" })
     const id = ctx.data;
     const program = withAuthenticatedUser((user, db) =>
       Effect.gen(function* () {
-        const existing = yield* Effect.tryPromise({
-          try: () =>
-            db
-              .select()
-              .from(lists)
-              .where(and(eq(lists.id, id), eq(lists.userId, user.id)))
-              .get(),
-          catch: (error) =>
-            new DatabaseError({ operation: "getList", cause: error }),
-        });
+        const existing = yield* dbTry("getList", () =>
+          db
+            .select()
+            .from(lists)
+            .where(and(eq(lists.id, id), eq(lists.userId, user.id)))
+            .get(),
+        );
         if (!existing) return yield* new ListNotFoundError({ id });
         if (existing.kind === "system") {
           return yield* new SystemListImmutableError({ id });
         }
 
-        const [{ todoCount }] = yield* Effect.tryPromise({
-          try: () =>
-            db
-              .select({ todoCount: count() })
-              .from(todos)
-              .where(eq(todos.listId, id)),
-          catch: (error) =>
-            new DatabaseError({ operation: "countListTodos", cause: error }),
-        });
+        const [{ todoCount }] = yield* dbTry("countListTodos", () =>
+          db
+            .select({ todoCount: count() })
+            .from(todos)
+            .where(eq(todos.listId, id)),
+        );
 
-        yield* Effect.tryPromise({
-          // Tombstone each todo in the list in the same batch; the FK
-          // cascade deletes them.
-          try: () =>
-            db.batch([
-              tombstoneTodos(db, {
-                userId: user.id,
-                where: eq(todos.listId, id),
-                deletedAt: new Date(),
-              }),
-              db.delete(lists).where(eq(lists.id, id)),
-            ]),
-          catch: (error) =>
-            new DatabaseError({ operation: "deleteList", cause: error }),
-        });
+        // Tombstone each todo in the list in the same batch; the FK cascade
+        // deletes them.
+        yield* dbTry("deleteList", () =>
+          db.batch([
+            tombstoneTodos(db, {
+              userId: user.id,
+              where: eq(todos.listId, id),
+              deletedAt: new Date(),
+            }),
+            db.delete(lists).where(eq(lists.id, id)),
+          ]),
+        );
 
         return { success: true, deletedTodoCount: todoCount };
       }),
