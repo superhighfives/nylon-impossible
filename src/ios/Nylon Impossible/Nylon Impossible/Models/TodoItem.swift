@@ -162,4 +162,14 @@ final class TodoItem {
     var isGone: Bool {
         isDeleted || (modelContext == nil && persistentModelID.storeIdentifier != nil)
     }
+
+    /// The app's order within one list: pinned first, then `position`. The
+    /// iPhone's list pages (`TodoViewModel.pageTodos`) and the menu bar's
+    /// Today rows (`TodayDigest.appOrdered`) both sort with this, so the two
+    /// can't drift apart. `position` only means something among todos of the
+    /// same list.
+    static func listOrder(_ a: TodoItem, _ b: TodoItem) -> Bool {
+        if a.pinned != b.pinned { return a.pinned }
+        return a.position < b.position
+    }
 }

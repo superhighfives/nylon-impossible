@@ -88,7 +88,7 @@ enum TodayDigest {
 
     /// The digest over todos already in hand — the Mac's menu bar list, which
     /// takes them from a live `@Query` so it redraws as they change. Same rule
-    /// and order as `fetch`.
+    /// and order as `fetch`; the menu bar re-orders it with `appOrdered`.
     static func select(
         _ todos: [TodoItem],
         todayListId: String?,
@@ -125,7 +125,49 @@ enum TodayDigest {
         return lists.first { $0.systemKind == .today }?.id.lowercased()
     }
 
-    /// Pinned first (the app's own top tier), then soonest-due — which puts
+    /// The menu bar's order for the digest (#932). The widget is a glance at
+    /// what's pressing, so it sorts by due date; the popover lists what you
+    /// ordered by hand, so it reads the same as the iPhone's Today page:
+    ///
+    /// 1. The Today list's own todos, pinned then `position`
+    ///    (`TodoItem.listOrder`), whatever their due dates.
+    /// 2. Then the todos borrowed from other lists for being due today or
+    ///    overdue: pinned first (a pin lifts a todo only within this group),
+    ///    then soonest due, then their list's place in `listOrder` (the
+    ///    popover's `orderedLists`: Today, This week, Someday, then your
+    ///    lists), then `position`. A list that isn't in `listOrder` goes
+    ///    after all of them.
+    ///
+    /// With no Today list every todo is borrowed, since there's no app order
+    /// to copy. The set is the one it's given; only the order changes.
+    static func appOrdered(
+        _ todos: [TodoItem],
+        todayListId: String?,
+        listOrder: [String]
+    ) -> [TodoItem] {
+        let todayList = todayListId?.lowercased()
+        var rank: [String: Int] = [:]
+        for (index, id) in listOrder.enumerated() where rank[id.lowercased()] == nil {
+            rank[id.lowercased()] = index
+        }
+        func isToday(_ todo: TodoItem) -> Bool {
+            todayList != nil && todo.listKey?.lowercased() == todayList
+        }
+        let own = todos.filter(isToday).sorted(by: TodoItem.listOrder)
+        let borrowed = todos.filter { !isToday($0) }.sorted { a, b in
+            if a.pinned != b.pinned { return a.pinned }
+            let aDue = a.dueDate ?? .distantFuture
+            let bDue = b.dueDate ?? .distantFuture
+            if aDue != bDue { return aDue < bDue }
+            let aRank = a.listKey.flatMap { rank[$0.lowercased()] } ?? Int.max
+            let bRank = b.listKey.flatMap { rank[$0.lowercased()] } ?? Int.max
+            if aRank != bRank { return aRank < bRank }
+            return a.position < b.position
+        }
+        return own + borrowed
+    }
+
+    /// The widget's order. Pinned first (the app's own top tier), then soonest-due — which puts
     /// overdue items above the rest of the day without a separate rule for
     /// them, and undated Today items (`.distantFuture`) after everything with
     /// a date — then by position, so todos that sort alike keep the order they
