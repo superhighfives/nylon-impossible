@@ -12,6 +12,7 @@ import {
 } from "../../../../shared/design/generate.mjs";
 
 const WEB_SRC = join(import.meta.dirname, "../..");
+const IOS_SRC = join(import.meta.dirname, "../../../../ios");
 
 /** WCAG 2 contrast ratio between two `#RRGGBB` colours. */
 function contrast(a: string, b: string): number {
@@ -33,6 +34,42 @@ function webSources(): string[] {
     .filter((path) => !path.split(sep).includes("__tests__"))
     .map((path) => join(WEB_SRC, path))
     .filter((path) => path !== OUTPUTS.css);
+}
+
+/** Every .swift file under src/ios (app, Mac, Widget, Share, tests), bar Theme.swift. */
+function swiftSources(): string[] {
+  return readdirSync(IOS_SRC, { recursive: true, encoding: "utf8" })
+    .filter((path) => path.endsWith(".swift"))
+    .map((path) => join(IOS_SRC, path))
+    .filter((path) => path !== OUTPUTS.swift);
+}
+
+/** Theme.swift's own helpers, which Theme calls itself; not tokens. */
+const SWIFT_HELPERS = new Set([
+  "Fonts.displayFontFamily",
+  "Fonts.variationAttribute",
+  "Fonts.weightAxis",
+]);
+
+/**
+ * Every `static let` Theme.swift declares, as `<Enum>.<name>` with its
+ * innermost enum (`Wide.rowTitle`, `Colors.ink`).
+ */
+function swiftTokens(swift: string): string[] {
+  // One entry per open brace: the innermost enum it sits in.
+  const stack: (string | undefined)[] = [];
+  const declared: string[] = [];
+  for (const line of swift.split("\n")) {
+    const name = line.match(/^\s*static let (`?\w+`?)/)?.[1];
+    const owner = stack[stack.length - 1];
+    if (name && owner) declared.push(`${owner}.${name.replaceAll("`", "")}`);
+    const opened = line.match(/^\s*enum (\w+) \{/)?.[1];
+    for (const ch of line) {
+      if (ch === "{") stack.push(opened ?? stack[stack.length - 1]);
+      if (ch === "}") stack.pop();
+    }
+  }
+  return declared.filter((token) => !SWIFT_HELPERS.has(token));
 }
 
 describe("design token generator", () => {
@@ -116,19 +153,24 @@ describe("design token generator", () => {
     expect(swift).not.toContain("enum Sheet");
   });
 
-  it("emits a drag's tilt and lift, web and Apple", () => {
+  it("emits a drag's tilt and lift, for the web only", () => {
     const css = renderCss(tokens);
     expect(css).toContain("--n-tilt-max: 1.5deg;");
     expect(css).toContain("--n-tilt-overshoot: 1.33;");
     expect(css).toContain("--n-settle-overshoot: 0.4deg;");
     expect(css).toContain("--n-settle-min-tilt: 0.25deg;");
     expect(css).toContain("--n-lift: 1.02;");
+    // Apple has no drag tilt (#929).
     const swift = renderSwift(tokens);
-    expect(swift).toContain("static let tiltMax: Double = 1.5");
-    expect(swift).toContain("static let tiltOvershoot: Double = 1.33");
-    expect(swift).toContain("static let settleOvershoot: Double = 0.4");
-    expect(swift).toContain("static let settleMinTilt: Double = 0.25");
-    expect(swift).toContain("static let lift: CGFloat = 1.02");
+    for (const name of [
+      "tiltMax",
+      "tiltOvershoot",
+      "settleOvershoot",
+      "settleMinTilt",
+      "lift",
+    ]) {
+      expect(swift, name).not.toContain(`static let ${name}:`);
+    }
   });
 
   it("gives a colour its own alpha per appearance: brandSoft is 22%, 16% in dark", () => {
@@ -139,12 +181,64 @@ describe("design token generator", () => {
       "--n-color-brand-soft: #ffe62938;",
     );
     expect(dark).toContain("--n-color-brand-soft: #ffe62929;");
-    const swift = renderSwift(tokens);
+    expect(css).toContain("--n-color-section-outline: #20202014;");
+  });
+
+  // No Apple colour has an alpha today, but tokens.json offers it to both
+  // platforms, so Swift's handling is tested on a made-up token (#929).
+  it("gives a Swift colour its alpha, per appearance or as an opacity", () => {
+    const changed = structuredClone(tokens);
+    const color = changed.color as Record<string, unknown>;
+    color.perMode = {
+      light: "#FFE629",
+      dark: "#FFE629",
+      alpha: { light: 0.22, dark: 0.16 },
+      source: "test",
+      usage: "test",
+    };
+    color.single = {
+      light: "#202020",
+      dark: "#EEEEEE",
+      alpha: 0.08,
+      source: "test",
+      usage: "test",
+    };
+    const swift = renderSwift(changed);
     expect(swift).toContain(
-      "static let brandSoft = dynamic(light: 0xFFE629, dark: 0xFFE629, lightAlpha: 0.22, darkAlpha: 0.16)",
+      "static let perMode = dynamic(light: 0xFFE629, dark: 0xFFE629, lightAlpha: 0.22, darkAlpha: 0.16)",
     );
-    // One alpha for both stays an opacity.
-    expect(swift).toContain(".opacity(0.08)");
+    expect(swift).toContain(
+      "static let single = dynamic(light: 0x202020, dark: 0xEEEEEE).opacity(0.08)",
+    );
+  });
+
+  it("leaves out of Swift what only the web draws, and notice everywhere (#929)", () => {
+    const color = tokens.color as Record<string, unknown>;
+    expect(color.notice).toBeUndefined();
+    expect(color.noticeFill).toBeUndefined();
+    const swift = renderSwift(tokens);
+    const wide = swift.slice(
+      swift.indexOf("enum Wide {"),
+      swift.indexOf("enum Space {"),
+    );
+    for (const [token, text] of [
+      ["sectionOutline", swift],
+      ["brandSoft", swift],
+      ["notice", swift],
+      ["noticeFill", swift],
+      ["display", wide],
+      ["title", wide],
+      ["meta", wide],
+      ["todo", swift],
+      ["list", swift],
+      ["newList", swift],
+    ]) {
+      expect(text, token).not.toMatch(new RegExp(`static let ${token}\\b`));
+    }
+    // Icon still pairs every one with an SF Symbol, for when Apple needs it.
+    expect(swift).toContain('static let add = "plus"');
+    const icons = tokens.icons as Record<string, { sfSymbol: string }>;
+    expect(icons.newList.sfSymbol).toBe("text.badge.plus");
   });
 
   it("refuses a hatch angle the web's tile can't draw", () => {
@@ -258,6 +352,27 @@ describe("design token generator", () => {
     expect(
       unread,
       "tokens.css defines variables nothing under src/web/src reads; drop them from the generator",
+    ).toEqual([]);
+  });
+
+  // The Apple mirror of the test above: a token Theme.swift declares and no
+  // Swift reads is dead output, so the generator should leave it out (#929).
+  it("every generated Swift token is read by Apple", () => {
+    const declared = swiftTokens(renderSwift(tokens));
+    expect(declared).toContain("Colors.ink");
+    expect(declared).toContain("Wide.rowTitle");
+    expect(declared).toContain("Icon.repeat");
+    expect(declared).not.toContain("Fonts.weightAxis");
+    const sources = swiftSources().map((path) => readFileSync(path, "utf8"));
+    expect(sources.length).toBeGreaterThan(0);
+    const unread = declared.filter((token) => {
+      const [owner, name] = token.split(".");
+      const read = new RegExp(`\\b${owner}\\.\`?${name}\`?(?![\\w])`);
+      return !sources.some((source) => read.test(source));
+    });
+    expect(
+      unread,
+      "Theme.swift declares tokens no Swift under src/ios reads; leave them out of renderSwift",
     ).toEqual([]);
   });
 

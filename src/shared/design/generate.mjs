@@ -57,9 +57,18 @@ const cssHex = (hex, c, mode = "light") => {
 const entries = (obj) =>
   Object.entries(obj).filter(([key]) => !key.startsWith("$"));
 /** Colours only the Apple apps draw with, so tokens.css leaves them out. */
-const APPLE_ONLY_COLORS = new Set(["destructiveFill", "notice", "noticeFill"]);
+const APPLE_ONLY_COLORS = new Set(["destructiveFill"]);
+/** Colours only the web draws with, so Theme.swift leaves them out. */
+const WEB_ONLY_COLORS = new Set(["sectionOutline", "brandSoft"]);
+/**
+ * Icons only the web draws, so Theme.swift leaves them out. Each keeps its
+ * sfSymbol in tokens.json: take a name out of this set when Apple needs it.
+ */
+const WEB_ONLY_ICONS = new Set(["todo", "list", "newList"]);
 const cssColors = (tokens) =>
   entries(tokens.color).filter(([name]) => !APPLE_ONLY_COLORS.has(name));
+const swiftColors = (tokens) =>
+  entries(tokens.color).filter(([name]) => !WEB_ONLY_COLORS.has(name));
 
 /** The sheet's shadow at one appearance's opacity. */
 const cssSheetShadow = (sheet, mode) => {
@@ -347,7 +356,7 @@ export function renderSwift(tokens) {
     "        }",
     "",
   );
-  for (const [name, c] of entries(tokens.color)) {
+  for (const [name, c] of swiftColors(tokens)) {
     out.push(`        /// ${c.usage} (${c.source})`);
     const high = c.highContrast
       ? `, lightHighContrast: ${swiftHex(c.highContrast.light)}, darkHighContrast: ${swiftHex(c.highContrast.dark)}`
@@ -464,16 +473,6 @@ export function renderSwift(tokens) {
   }
   out.push(
     "",
-    "        /// A drag's tilt: one angle per drag, at random within ±`tiltMax`",
-    "        /// degrees, overshooting to `tiltOvershoot` times it on the way. The",
-    "        /// landed row swings `settleOvershoot` degrees past level, unless it",
-    "        /// was tilted less than `settleMinTilt`. The lifted todo scales to `lift`.",
-    `        static let tiltMax: Double = ${tokens.motion.tiltMax}`,
-    `        static let tiltOvershoot: Double = ${tokens.motion.tiltOvershoot}`,
-    `        static let settleOvershoot: Double = ${tokens.motion.settleOvershoot}`,
-    `        static let settleMinTilt: Double = ${tokens.motion.settleMinTilt}`,
-    `        static let lift: CGFloat = ${tokens.motion.lift}`,
-    "",
     "        /// The shared ease-out-strong curve at a token duration.",
     "        static func easeOutStrong(_ duration: TimeInterval = base) -> Animation {",
     `            .timingCurve(${x1}, ${y1}, ${x2}, ${y2}, duration: duration)`,
@@ -488,6 +487,7 @@ export function renderSwift(tokens) {
     "    enum Icon {",
   );
   for (const [name, icon] of entries(tokens.icons)) {
+    if (WEB_ONLY_ICONS.has(name)) continue;
     out.push(
       `        static let ${swiftName(name)} = "${icon.sfSymbol}" // lucide: ${icon.lucide}`,
     );
