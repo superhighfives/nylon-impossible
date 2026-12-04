@@ -4,11 +4,14 @@ import type { BoardTimeKind } from "./board-path";
 import { lists, users } from "./schema";
 
 /**
- * Any async SQLite drizzle client that can `select`: the web's
+ * Any async SQLite drizzle client that can `select` and `update`: the web's
  * `drizzle(db, { schema })` and the API's schema-less `drizzle(d1)` both fit,
- * so neither app casts to call these.
+ * so neither app casts to call these or the rules in `todo-rules.ts`.
  */
-export type QueryDb = Pick<BaseSQLiteDatabase<"async", unknown>, "select">;
+export type QueryDb = Pick<
+  BaseSQLiteDatabase<"async", unknown>,
+  "select" | "update"
+>;
 
 /**
  * Look up one of a user's system list ids (Today/This week/Someday).
