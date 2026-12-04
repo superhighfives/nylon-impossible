@@ -160,12 +160,11 @@ The Mac release is already on: `ENABLE_MAC_RELEASE` has been `true` since
 
 - [ ] Scheduled export of production D1 (board item).
 - [ ] Rate limits on the signed-in API and web routes (board item).
-- [ ] Sentry alerts for new and regressed production issues, and an uptime
-      check on `api.nylonimpossible.com/health`. The website isn't
-      monitored: the plan includes one uptime monitor, and the owner ruled
-      out paid ones. The alerts and the monitor exist (2026-12-04), but the
-      monitor had recorded no checks 23 minutes after creation. Tick this
-      once it shows checks.
+- [x] Sentry alerts for new and regressed production issues, and an uptime
+      check on `api.nylonimpossible.com/health` (2026-12-04). The website
+      isn't monitored: the plan includes one uptime monitor, and the owner
+      ruled out paid ones. The monitor records a check every 60 seconds,
+      each a 200 from several regions.
 
 #### Alerts
 
