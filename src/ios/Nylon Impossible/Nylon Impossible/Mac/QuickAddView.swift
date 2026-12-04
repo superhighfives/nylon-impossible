@@ -7,7 +7,7 @@
 //  small: the composer — Return adds to Today and keeps the field focused for
 //  the next one — over today's count and the next few todos for today, each
 //  with its checkbox. "Today" here is `TodayDigest`, the same set the widget
-//  shows. There's no switcher and no lists.
+//  shows, in the app's order (`todayRows`). There's no switcher and no lists.
 //
 //  For now (#782) it only adds to Today, and what you type is the title as
 //  typed: the composer has no chips (no list chips, no "Due Fri ×"), and a
@@ -76,6 +76,12 @@ struct QuickAddView: View {
     }
 
     private var orderedLists: [TodoListModel] {
+        Self.ordered(lists)
+    }
+
+    /// The lists in the picker's order: Today, This week, Someday, then
+    /// yours by position. Borrowed rows sort by it too (`todayRows`).
+    static func ordered(_ lists: [TodoListModel]) -> [TodoListModel] {
         lists.filter { !$0.isSystem || $0.systemKind != nil }.sorted { a, b in
             if a.isSystem != b.isSystem { return a.isSystem }
             if a.isSystem && b.isSystem { return a.systemSortIndex < b.systemSortIndex }
@@ -91,7 +97,10 @@ struct QuickAddView: View {
         Self.todayRows(todos, lists: lists, userId: userId, hidden: actions.pendingDeletes)
     }
 
-    /// The popover's rows: today's.
+    /// The popover's rows: the widget's set (`TodayDigest.select`), in the
+    /// app's order rather than the widget's: the Today list's own todos as
+    /// the iPhone orders them, then the ones due from other lists
+    /// (`TodayDigest.appOrdered`).
     static func todayRows(
         _ todos: [TodoItem],
         lists: [TodoListModel],
@@ -100,8 +109,9 @@ struct QuickAddView: View {
         now: Date = Date()
     ) -> [TodoItem] {
         let todayId = lists.first { $0.systemKind == .today }?.id
-        return TodayDigest.select(todos, todayListId: todayId, userId: userId, now: now)
+        let digest = TodayDigest.select(todos, todayListId: todayId, userId: userId, now: now)
             .filter { !hidden.contains($0.id) }
+        return TodayDigest.appOrdered(digest, todayListId: todayId, listOrder: ordered(lists).map(\.id))
     }
 
     private var subtasksByParent: [UUID: [TodoItem]] {

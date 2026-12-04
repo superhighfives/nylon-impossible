@@ -91,10 +91,7 @@ final class TodoViewModel {
                 $0.parentId == nil && !$0.isSoftDeleted && !$0.isCompleted
                     && !hidden.contains($0.id) && $0.listKey?.lowercased() == key
             }
-            .sorted { a, b in
-                if a.pinned != b.pinned { return a.pinned }
-                return a.position < b.position
-            }
+            .sorted(by: TodoItem.listOrder)
     }
 
     /// Reorders a dragged todo within its incomplete siblings.

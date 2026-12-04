@@ -295,12 +295,97 @@ struct QuickAddViewTests {
         let lists = try context.fetch(FetchDescriptor<TodoListModel>())
         let rows = QuickAddView.todayRows(all, lists: lists, userId: Self.userId, now: now)
         #expect(Set(rows.map(\.title)) == ["Call Kaiser", "Renew passport"])
-        // The same set the widget shows.
+        // The same set the widget shows; the order is the app's
+        // (`appOrder`), not the widget's.
         let digest = TodayDigest.fetch(userId: Self.userId, context: context, now: now)
-        #expect(rows.map(\.id) == digest.map(\.id))
+        #expect(Set(rows.map(\.id)) == Set(digest.map(\.id)))
         // A todo being deleted leaves straight away.
         let hidden = try #require(rows.first).id
         #expect(!QuickAddView.todayRows(all, lists: lists, userId: Self.userId, hidden: [hidden], now: now).contains { $0.id == hidden })
+    }
+
+    /// Today's own todos, whose position order isn't their due order, and
+    /// todos due from other lists (#932).
+    static func orderFixture(_ context: ModelContext, now: Date) -> [TodoListModel] {
+        let lists = [
+            TodoListModel(id: "today", userId: userId, name: "Today", kind: "system", systemKind: .today),
+            TodoListModel(id: "week", userId: userId, name: "This week", kind: "system", systemKind: .thisWeek),
+            TodoListModel(id: "someday", userId: userId, name: "Someday", kind: "system", systemKind: .someday),
+            TodoListModel(id: "groceries", userId: userId, name: "Groceries", position: "a1"),
+            TodoListModel(id: "errands", userId: userId, name: "Errands", position: "a0"),
+        ]
+        lists.forEach(context.insert)
+        func todo(_ title: String, _ list: String, _ position: String, due: Int? = nil, pinned: Bool = false) {
+            let item = TodoItem(title: title, userId: userId, position: position)
+            item.listKey = list
+            item.dueDate = due.map { DueLabel.inDays($0, now: now) }
+            item.pinned = pinned
+            context.insert(item)
+        }
+        todo("Today undated", "today", "b0")
+        todo("Today next week", "today", "b1", due: 7)
+        todo("Today overdue", "today", "b2", due: -1)
+        todo("Today pinned", "today", "b3", pinned: true)
+        todo("Week overdue", "week", "a2", due: -1)
+        todo("Someday due today", "someday", "a0", due: 0)
+        todo("Week due today", "week", "a5", due: 0)
+        todo("Groceries pinned", "groceries", "a3", due: 0, pinned: true)
+        todo("Groceries due today", "groceries", "a1", due: 0)
+        todo("Errands due today", "errands", "a6", due: 0)
+        todo("Gone list due today", "elsewhere", "a4", due: 0)
+        todo("Week not due", "week", "a7", due: 3)
+        return lists
+    }
+
+    @Test("Rows are Today's own todos as the iPhone orders them, then the ones due from other lists")
+    func appOrder() throws {
+        let container = try ModelContainer(
+            for: TodoItem.self, TodoUrl.self, TodoListModel.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+        let context = container.mainContext
+        let now = Date()
+        let lists = Self.orderFixture(context, now: now)
+        try context.save()
+        let all = try context.fetch(FetchDescriptor<TodoItem>())
+
+        let rows = QuickAddView.todayRows(all, lists: lists, userId: Self.userId, now: now)
+        #expect(rows.map(\.title) == [
+            // Pinned, then position: due dates play no part.
+            "Today pinned", "Today undated", "Today next week", "Today overdue",
+            // Pinned, then soonest due, then the list's order (This week,
+            // Someday, then yours by position), then position; a list that
+            // can't be found goes last.
+            "Groceries pinned", "Week overdue", "Week due today", "Someday due today",
+            "Errands due today", "Groceries due today", "Gone list due today",
+        ])
+        // Today's own todos read as the iPhone's Today page does.
+        let page = TodoViewModel().pageTodos(from: all, listId: "today")
+        #expect(Array(rows.prefix(page.count)).map(\.id) == page.map(\.id))
+        // With no Today list, every row follows the borrowed rule (Today
+        // still ranks first among the lists).
+        let noToday = TodayDigest.appOrdered(rows, todayListId: nil, listOrder: QuickAddView.ordered(lists).map(\.id))
+        #expect(noToday.map(\.title).prefix(4) == ["Groceries pinned", "Today pinned", "Today overdue", "Week overdue"])
+    }
+
+    @Test("The widget keeps its order: pinned, soonest due, then position")
+    func widgetOrder() throws {
+        let container = try ModelContainer(
+            for: TodoItem.self, TodoUrl.self, TodoListModel.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+        let context = container.mainContext
+        let now = Date()
+        _ = Self.orderFixture(context, now: now)
+        try context.save()
+        let digest = TodayDigest.fetch(userId: Self.userId, context: context, now: now)
+        #expect(digest.map(\.title) == [
+            "Groceries pinned", "Today pinned",
+            "Week overdue", "Today overdue",
+            "Someday due today", "Groceries due today", "Gone list due today", "Week due today", "Errands due today",
+            "Today next week",
+            "Today undated",
+        ])
     }
 
     private func popoverFixture() throws -> (container: ModelContainer, actions: TodoActions, lists: [TodoListModel]) {
