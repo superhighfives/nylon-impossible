@@ -5,7 +5,6 @@
 import {
   getSystemListId,
   getUserTimezone,
-  verifyListOwnership,
 } from "@nylon-impossible/shared/queries";
 import { placementForDueDate } from "@nylon-impossible/shared/recurrence";
 import {
@@ -23,13 +22,14 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, asc, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { Effect } from "effect";
 import { generateKeyBetween } from "fractional-indexing";
-import {
-  DatabaseError,
-  TodoNotFoundError,
-  ValidationError,
-} from "@/lib/errors";
+import { TodoNotFoundError, ValidationError } from "@/lib/errors";
 import { todos, todoUrls, userTitle } from "@/lib/schema";
-import { runEffect, withAuthenticatedUser } from "@/lib/utils";
+import {
+  dbTry,
+  requireOwnedListId,
+  runEffect,
+  withAuthenticatedUser,
+} from "@/lib/utils";
 import {
   createTodoSchema,
   deleteTodoUrlSchema,
@@ -49,33 +49,21 @@ export const getTodos = createServerFn({ method: "GET" }).handler(async () => {
   const program = withAuthenticatedUser((user, db) =>
     Effect.gen(function* () {
       // Fetch all todos for the user
-      const userTodos = yield* Effect.tryPromise({
-        try: () =>
-          db
-            .select()
-            .from(todos)
-            .where(eq(todos.userId, user.id))
-            .orderBy(asc(todos.position), desc(todos.createdAt)),
-        catch: (error) =>
-          new DatabaseError({
-            operation: "getTodos",
-            cause: error,
-          }),
-      });
+      const userTodos = yield* dbTry("getTodos", () =>
+        db
+          .select()
+          .from(todos)
+          .where(eq(todos.userId, user.id))
+          .orderBy(asc(todos.position), desc(todos.createdAt)),
+      );
 
       // Fetch all URLs for the user's todos
-      const urlsByTodoId = yield* Effect.tryPromise({
-        try: () =>
-          loadUrlsByTodoId(
-            db,
-            userTodos.map((t) => t.id),
-          ),
-        catch: (error) =>
-          new DatabaseError({
-            operation: "getTodoUrls",
-            cause: error,
-          }),
-      });
+      const urlsByTodoId = yield* dbTry("getTodoUrls", () =>
+        loadUrlsByTodoId(
+          db,
+          userTodos.map((t) => t.id),
+        ),
+      );
 
       yield* Effect.log(
         `Fetched ${userTodos.length} todos for user ${user.id}`,
@@ -124,24 +112,18 @@ export const createTodo = createServerFn({ method: "POST" })
         // independent list membership. Top-level todos default to Today.
         let listId: string | null = null;
         if (parentId) {
-          const parentTodo = yield* Effect.tryPromise({
-            try: () =>
-              db
-                .select({
-                  id: todos.id,
-                  parentId: todos.parentId,
-                  listId: todos.listId,
-                })
-                .from(todos)
-                .where(and(eq(todos.id, parentId), eq(todos.userId, user.id)))
-                .limit(1)
-                .get(),
-            catch: (error) =>
-              new DatabaseError({
-                operation: "getParentTodo",
-                cause: error,
-              }),
-          });
+          const parentTodo = yield* dbTry("getParentTodo", () =>
+            db
+              .select({
+                id: todos.id,
+                parentId: todos.parentId,
+                listId: todos.listId,
+              })
+              .from(todos)
+              .where(and(eq(todos.id, parentId), eq(todos.userId, user.id)))
+              .limit(1)
+              .get(),
+          );
           if (!parentTodo || parentTodo.parentId !== null) {
             return yield* new ValidationError({
               errors: [
@@ -155,54 +137,29 @@ export const createTodo = createServerFn({ method: "POST" })
           }
           listId = parentTodo.listId;
         } else if (validated.listId) {
-          // A client-supplied listId only ever passes a UUID-format check at
-          // the request boundary — verify it belongs to this user before
-          // writing it.
-          listId = yield* Effect.tryPromise({
-            try: () =>
-              verifyListOwnership(db, user.id, validated.listId as string),
-            catch: (error) =>
-              new DatabaseError({
-                operation: "verifyListOwnership",
-                cause: error,
-              }),
-          });
-          if (!listId) {
-            return yield* new ValidationError({
-              errors: [
-                {
-                  path: "listId",
-                  message: "listId must reference one of your own lists",
-                },
-              ],
-            });
-          }
+          listId = yield* requireOwnedListId(
+            db,
+            user.id,
+            validated.listId as string,
+          );
         } else if (validated.recurrence && validated.dueDate) {
           // A new recurring todo (which always has a due date) is placed by
           // that due date's distance instead of defaulting to Today.
-          listId = yield* Effect.tryPromise({
-            try: async () =>
-              getSystemListId(
-                db,
-                user.id,
-                placementForDueDate(
-                  validated.dueDate as Date,
-                  new Date(),
-                  await getUserTimezone(db, user.id),
-                ),
+          listId = yield* dbTry("getPlacementList", async () =>
+            getSystemListId(
+              db,
+              user.id,
+              placementForDueDate(
+                validated.dueDate as Date,
+                new Date(),
+                await getUserTimezone(db, user.id),
               ),
-            catch: (error) =>
-              new DatabaseError({
-                operation: "getPlacementList",
-                cause: error,
-              }),
-          });
+            ),
+          );
         } else {
-          listId = yield* Effect.tryPromise({
-            try: () => getSystemListId(db, user.id, "today"),
-            catch: (error) =>
-              new DatabaseError({ operation: "getTodayList", cause: error }),
-          });
+          listId = yield* dbTry("getTodayList", () =>
+            getSystemListId(db, user.id, "today"),
+          );
         }
         if (!listId) {
           return yield* new ValidationError({
@@ -219,80 +176,62 @@ export const createTodo = createServerFn({ method: "POST" })
         // position.
         let position = validated.position;
         if (!position) {
-          const firstTodo = yield* Effect.tryPromise({
-            try: () =>
-              db
-                .select({ position: todos.position })
-                .from(todos)
-                .where(
-                  and(
-                    eq(todos.userId, user.id),
-                    parentId
-                      ? eq(todos.parentId, parentId)
-                      : isNull(todos.parentId),
-                  ),
-                )
-                .orderBy(asc(todos.position))
-                .limit(1)
-                .get(),
-            catch: (error) =>
-              new DatabaseError({
-                operation: "getFirstTodo",
-                cause: error,
-              }),
-          });
+          const firstTodo = yield* dbTry("getFirstTodo", () =>
+            db
+              .select({ position: todos.position })
+              .from(todos)
+              .where(
+                and(
+                  eq(todos.userId, user.id),
+                  parentId
+                    ? eq(todos.parentId, parentId)
+                    : isNull(todos.parentId),
+                ),
+              )
+              .orderBy(asc(todos.position))
+              .limit(1)
+              .get(),
+          );
 
           position = generateKeyBetween(null, firstTodo?.position ?? null);
         }
 
         // Create todo
-        const [newTodo] = yield* Effect.tryPromise({
-          try: () =>
-            db
-              .insert(todos)
-              .values({
-                userId: user.id,
-                parentId,
-                listId,
-                listEnteredAt: new Date(),
-                title: validated.title,
-                notes: validated.notes ?? null,
-                position,
-                completed: false,
-                dueDate: validated.dueDate ?? null,
-                // A subtask never recurs (recurrence is top-level only).
-                recurrence: parentId ? null : (validated.recurrence ?? null),
-              })
-              .returning(),
-          catch: (error) =>
-            new DatabaseError({
-              operation: "createTodo",
-              cause: error,
-            }),
-        });
+        const [newTodo] = yield* dbTry("createTodo", () =>
+          db
+            .insert(todos)
+            .values({
+              userId: user.id,
+              parentId,
+              listId,
+              listEnteredAt: new Date(),
+              title: validated.title,
+              notes: validated.notes ?? null,
+              position,
+              completed: false,
+              dueDate: validated.dueDate ?? null,
+              // A subtask never recurs (recurrence is top-level only).
+              recurrence: parentId ? null : (validated.recurrence ?? null),
+            })
+            .returning(),
+        );
 
         // Adding a subtask to a recurring parent clears the parent's recurrence
         // (mutually exclusive; the explicit subtask wins). isNotNull means we
         // only write when there's a recurrence to clear.
         if (parentId) {
-          yield* Effect.tryPromise({
-            try: () =>
-              db
-                .update(todos)
-                .set({ recurrence: null })
-                .where(
-                  and(
-                    eq(todos.id, parentId),
-                    eq(todos.userId, user.id),
-                    isNotNull(todos.recurrence),
-                  ),
+          yield* dbTry("clearParentRecurrence", () =>
+            db
+              .update(todos)
+              .set({ recurrence: null })
+              .where(
+                and(
+                  eq(todos.id, parentId),
+                  eq(todos.userId, user.id),
+                  isNotNull(todos.recurrence),
                 ),
-            catch: (error) =>
-              new DatabaseError({
-                operation: "clearParentRecurrence",
-                cause: error,
-              }),
-          });
+              ),
+          );
         }
 
         yield* Effect.log(`Created todo ${newTodo.id} for user ${user.id}`);
@@ -329,19 +268,13 @@ export const updateTodo = createServerFn({ method: "POST" })
         // Fetch existing row so we can server-canonically advance a recurring
         // todo when completion flips false → true. (Mirrors the api worker's
         // update handler.)
-        const existing = yield* Effect.tryPromise({
-          try: () =>
-            db
-              .select()
-              .from(todos)
-              .where(and(eq(todos.id, id), eq(todos.userId, user.id)))
-              .get(),
-          catch: (error) =>
-            new DatabaseError({
-              operation: "getTodo",
-              cause: error,
-            }),
-        });
+        const existing = yield* dbTry("getTodo", () =>
+          db
+            .select()
+            .from(todos)
+            .where(and(eq(todos.id, id), eq(todos.userId, user.id)))
+            .get(),
+        );
         if (!existing) {
           return yield* new TodoNotFoundError({ id });
         }
@@ -368,47 +301,27 @@ export const updateTodo = createServerFn({ method: "POST" })
           validated.listId !== undefined &&
           validated.listId !== existing.listId
         ) {
-          // A client-supplied listId only ever passes a UUID-format check at
-          // the request boundary — verify it belongs to this user before
-          // writing it.
-          const ownedListId = yield* Effect.tryPromise({
-            try: () =>
-              verifyListOwnership(db, user.id, validated.listId as string),
-            catch: (error) =>
-              new DatabaseError({
-                operation: "verifyListOwnership",
-                cause: error,
-              }),
-          });
-          if (!ownedListId) {
-            return yield* new ValidationError({
-              errors: [
-                {
-                  path: "listId",
-                  message: "listId must reference one of your own lists",
-                },
-              ],
-            });
-          }
+          const ownedListId = yield* requireOwnedListId(
+            db,
+            user.id,
+            validated.listId as string,
+          );
           updates.listId = ownedListId;
           updates.listEnteredAt = new Date();
         }
 
         // Recurrence and subtasks are mutually exclusive (server-side source of
         // truth). A patch without `recurrence` keeps the stored one.
-        const recurrence = yield* Effect.tryPromise({
-          try: () =>
-            effectiveRecurrence(
-              db,
-              user.id,
-              existing,
-              validated.recurrence !== undefined
-                ? validated.recurrence
-                : existing.recurrence,
-            ),
-          catch: (error) =>
-            new DatabaseError({ operation: "checkSubtasks", cause: error }),
-        });
+        const recurrence = yield* dbTry("checkSubtasks", () =>
+          effectiveRecurrence(
+            db,
+            user.id,
+            existing,
+            validated.recurrence !== undefined
+              ? validated.recurrence
+              : existing.recurrence,
+          ),
+        );
         if (validated.recurrence !== undefined) updates.recurrence = recurrence;
 
         const now = new Date();
@@ -421,25 +334,17 @@ export const updateTodo = createServerFn({ method: "POST" })
         // Completing a repeat doesn't persist as done: roll dueDate forward and
         // stamp completedAt so it reads as done (and can be undone) until local midnight.
         if (becameComplete && recurrence && anchor) {
-          const timeZone = yield* Effect.tryPromise({
-            try: () => getUserTimezone(db, user.id),
-            catch: (error) =>
-              new DatabaseError({ operation: "getUserTimezone", cause: error }),
-          });
-          const next = yield* Effect.tryPromise({
-            try: () =>
-              rollForward(db, user.id, {
-                recurrence,
-                dueDate: anchor,
-                now,
-                timeZone,
-              }),
-            catch: (error) =>
-              new DatabaseError({
-                operation: "getPlacementList",
-                cause: error,
-              }),
-          });
+          const timeZone = yield* dbTry("getUserTimezone", () =>
+            getUserTimezone(db, user.id),
+          );
+          const next = yield* dbTry("getPlacementList", () =>
+            rollForward(db, user.id, {
+              recurrence,
+              dueDate: anchor,
+              now,
+              timeZone,
+            }),
+          );
           updates.completed = false;
           updates.completedAt = next.completedAt;
           updates.dueDate = next.dueDate;
@@ -461,19 +366,13 @@ export const updateTodo = createServerFn({ method: "POST" })
         if (becameComplete && existing.pinned) updates.pinned = false;
 
         // Update todo with compound where clause for authorization
-        const [result] = yield* Effect.tryPromise({
-          try: () =>
-            db
-              .update(todos)
-              .set(updates)
-              .where(and(eq(todos.id, id), eq(todos.userId, user.id)))
-              .returning(),
-          catch: (error) =>
-            new DatabaseError({
-              operation: "updateTodo",
-              cause: error,
-            }),
-        });
+        const [result] = yield* dbTry("updateTodo", () =>
+          db
+            .update(todos)
+            .set(updates)
+            .where(and(eq(todos.id, id), eq(todos.userId, user.id)))
+            .returning(),
+        );
 
         if (!result) {
           return yield* new TodoNotFoundError({ id });
@@ -487,14 +386,9 @@ export const updateTodo = createServerFn({ method: "POST" })
           validated.completed !== existing.completed
         ) {
           const completed = validated.completed;
-          yield* Effect.tryPromise({
-            try: () => cascadeCompletion(db, user.id, id, completed, now),
-            catch: (error) =>
-              new DatabaseError({
-                operation: "cascadeSubtaskCompletion",
-                cause: error,
-              }),
-          });
+          yield* dbTry("cascadeSubtaskCompletion", () =>
+            cascadeCompletion(db, user.id, id, completed, now),
+          );
         }
 
         yield* Effect.log(`Updated todo ${id} for user ${user.id}`);
@@ -517,19 +411,13 @@ export const deleteTodo = createServerFn({ method: "POST" })
     const program = withAuthenticatedUser((user, db) =>
       Effect.gen(function* () {
         // Verify ownership first
-        const existing = yield* Effect.tryPromise({
-          try: () =>
-            db
-              .select({ userId: todos.userId })
-              .from(todos)
-              .where(eq(todos.id, id))
-              .get(),
-          catch: (error) =>
-            new DatabaseError({
-              operation: "getTodo",
-              cause: error,
-            }),
-        });
+        const existing = yield* dbTry("getTodo", () =>
+          db
+            .select({ userId: todos.userId })
+            .from(todos)
+            .where(eq(todos.id, id))
+            .get(),
+        );
 
         if (!existing || existing.userId !== user.id) {
           return yield* new TodoNotFoundError({ id });
@@ -537,19 +425,13 @@ export const deleteTodo = createServerFn({ method: "POST" })
 
         // Delete the todo, leaving a tombstone so a device's older offline
         // edit can't bring it back through sync.
-        yield* Effect.tryPromise({
-          try: () =>
-            deleteTodos(db, {
-              userId: user.id,
-              where: eq(todos.id, id),
-              deletedAt: new Date(),
-            }),
-          catch: (error) =>
-            new DatabaseError({
-              operation: "deleteTodo",
-              cause: error,
-            }),
-        });
+        yield* dbTry("deleteTodo", () =>
+          deleteTodos(db, {
+            userId: user.id,
+            where: eq(todos.id, id),
+            deletedAt: new Date(),
+          }),
+        );
 
         yield* Effect.log(`Deleted todo ${id} for user ${user.id}`);
 
@@ -574,46 +456,34 @@ export const updateTodoUrlPreview = createServerFn({ method: "POST" })
     const program = withAuthenticatedUser((user, db) =>
       Effect.gen(function* () {
         // Verify the URL exists and its parent todo belongs to the user.
-        const existing = yield* Effect.tryPromise({
-          try: () =>
-            db
-              .select({
-                urlId: todoUrls.id,
-                todoId: todoUrls.todoId,
-                userId: todos.userId,
-              })
-              .from(todoUrls)
-              .innerJoin(todos, eq(todoUrls.todoId, todos.id))
-              .where(eq(todoUrls.id, id))
-              .get(),
-          catch: (error) =>
-            new DatabaseError({ operation: "getTodoUrl", cause: error }),
-        });
+        const existing = yield* dbTry("getTodoUrl", () =>
+          db
+            .select({
+              urlId: todoUrls.id,
+              todoId: todoUrls.todoId,
+              userId: todos.userId,
+            })
+            .from(todoUrls)
+            .innerJoin(todos, eq(todoUrls.todoId, todos.id))
+            .where(eq(todoUrls.id, id))
+            .get(),
+        );
 
         if (!existing || existing.userId !== user.id) {
           return yield* new TodoNotFoundError({ id });
         }
 
-        yield* Effect.tryPromise({
-          try: () =>
-            db.update(todoUrls).set({ showPreview }).where(eq(todoUrls.id, id)),
-          catch: (error) =>
-            new DatabaseError({
-              operation: "updateTodoUrlPreview",
-              cause: error,
-            }),
-        });
+        yield* dbTry("updateTodoUrlPreview", () =>
+          db.update(todoUrls).set({ showPreview }).where(eq(todoUrls.id, id)),
+        );
 
         // Bump the parent todo so other clients pull the change on next sync.
-        yield* Effect.tryPromise({
-          try: () =>
-            db
-              .update(todos)
-              .set({ updatedAt: new Date() })
-              .where(eq(todos.id, existing.todoId)),
-          catch: (error) =>
-            new DatabaseError({ operation: "touchTodoForUrl", cause: error }),
-        });
+        yield* dbTry("touchTodoForUrl", () =>
+          db
+            .update(todos)
+            .set({ updatedAt: new Date() })
+            .where(eq(todos.id, existing.todoId)),
+        );
 
         yield* Effect.log(
           `Updated URL ${id} showPreview=${showPreview} for user ${user.id}`,
@@ -638,37 +508,29 @@ export const deleteTodoUrl = createServerFn({ method: "POST" })
 
     const program = withAuthenticatedUser((user, db) =>
       Effect.gen(function* () {
-        const existing = yield* Effect.tryPromise({
-          try: () =>
-            db
-              .select({ todoId: todoUrls.todoId, userId: todos.userId })
-              .from(todoUrls)
-              .innerJoin(todos, eq(todoUrls.todoId, todos.id))
-              .where(eq(todoUrls.id, id))
-              .get(),
-          catch: (error) =>
-            new DatabaseError({ operation: "getTodoUrl", cause: error }),
-        });
+        const existing = yield* dbTry("getTodoUrl", () =>
+          db
+            .select({ todoId: todoUrls.todoId, userId: todos.userId })
+            .from(todoUrls)
+            .innerJoin(todos, eq(todoUrls.todoId, todos.id))
+            .where(eq(todoUrls.id, id))
+            .get(),
+        );
 
         if (!existing || existing.userId !== user.id) {
           return yield* new TodoNotFoundError({ id });
         }
 
-        yield* Effect.tryPromise({
-          try: () => db.delete(todoUrls).where(eq(todoUrls.id, id)),
-          catch: (error) =>
-            new DatabaseError({ operation: "deleteTodoUrl", cause: error }),
-        });
+        yield* dbTry("deleteTodoUrl", () =>
+          db.delete(todoUrls).where(eq(todoUrls.id, id)),
+        );
 
-        yield* Effect.tryPromise({
-          try: () =>
-            db
-              .update(todos)
-              .set({ updatedAt: new Date() })
-              .where(eq(todos.id, existing.todoId)),
-          catch: (error) =>
-            new DatabaseError({ operation: "touchTodoForUrl", cause: error }),
-        });
+        yield* dbTry("touchTodoForUrl", () =>
+          db
+            .update(todos)
+            .set({ updatedAt: new Date() })
+            .where(eq(todos.id, existing.todoId)),
+        );
 
         return { success: true };
       }),
