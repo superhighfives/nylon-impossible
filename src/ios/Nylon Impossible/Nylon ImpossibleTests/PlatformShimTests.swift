@@ -11,6 +11,7 @@
 import Foundation
 import SwiftUI
 import Testing
+import ClerkKit
 @testable import Nylon_Impossible
 #if os(macOS)
 import AppKit
@@ -59,6 +60,49 @@ struct PlatformShimTests {
         let query = KeychainHelper.baseQuery(key: "k")
         #expect(query[kSecUseDataProtectionKeychain as String] as? Bool == true)
         #expect(query[kSecAttrAccount as String] as? String == "k")
+    }
+
+    /// #942: a probe in the file keychain can't report the access group, so
+    /// ClerkKit would get none and stay in the file keychain.
+    @Test("Clerk's access-group probe uses the data protection keychain on macOS")
+    func accessGroupProbeQuery() {
+        let query = SharedClerk.accessGroupProbeQuery()
+        #expect(query[kSecUseDataProtectionKeychain as String] as? Bool == true)
+        #expect(query[kSecAttrService as String] as? String == "\(SharedClerk.service).access-group-probe")
+    }
+
+    /// #942: without the shared group, ClerkKit writes the session to the
+    /// file keychain on the main thread, which hung the menu bar.
+    @Test("A Mac Release build gives ClerkKit the shared access group")
+    func clerkKeychainRelease() {
+        let group = "TGHU37N6EX.com.superhighfives.Nylon-Impossible.shared"
+        let config = Nylon_ImpossibleApp.clerkKeychainConfig(for: .release, accessGroup: group)
+        #expect(config.service == "com.superhighfives.Nylon-Impossible")
+        #expect(config.accessGroup == group)
+        // Outside tests it's exactly `SharedClerk.keychainConfig`.
+        let shipped = Nylon_ImpossibleApp.clerkKeychainConfig(for: .release)
+        #expect(shipped.service == SharedClerk.keychainConfig.service)
+        #expect(shipped.accessGroup == SharedClerk.keychainConfig.accessGroup)
+    }
+
+    @Test("A Mac Debug build keeps its own service, with no access group")
+    func clerkKeychainDebug() {
+        let config = Nylon_ImpossibleApp.clerkKeychainConfig(for: .debug, accessGroup: "TGHU37N6EX.com.superhighfives.Nylon-Impossible.shared")
+        #expect(config.service.hasPrefix(Nylon_ImpossibleApp.clerkDebugKeychainService))
+        #expect(config.service != SharedClerk.service)
+        #expect(config.accessGroup == nil)
+        // Read twice in one launch, it's the same service.
+        #expect(Nylon_ImpossibleApp.clerkKeychainConfig(for: .debug).service == config.service)
+    }
+
+    @Test("A screen route or ad-hoc-signed Debug launch gets a fresh, empty service")
+    func clerkKeychainDebugIsolated() {
+        let shared = Nylon_ImpossibleApp.clerkDebugKeychainService
+        #expect(Nylon_ImpossibleApp.clerkDebugKeychainService(isolated: false) == shared)
+        let first = Nylon_ImpossibleApp.clerkDebugKeychainService(isolated: true)
+        let second = Nylon_ImpossibleApp.clerkDebugKeychainService(isolated: true)
+        #expect(first.hasPrefix(shared + "."))
+        #expect(first != second)
     }
 
     @Test("Archivo is registered from the app bundle on macOS")

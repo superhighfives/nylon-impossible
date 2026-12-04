@@ -26,14 +26,10 @@ enum SharedClerk {
     /// in the app's and the widget's entitlements. Read back from a probe
     /// item rather than written down, so the team prefix isn't hardcoded and
     /// it's always the group ClerkKit's existing items are in. Nil when the
-    /// keychain can't be reached.
+    /// keychain can't be reached. Worked out once, at launch, and logged, so
+    /// a TestFlight build's group can be checked in Console.app.
     static let accessGroup: String? = {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "\(service).access-group-probe",
-            kSecAttrAccount as String: "probe",
-            kSecReturnAttributes as String: true,
-        ]
+        let query = accessGroupProbeQuery()
         var result: AnyObject?
         var status = SecItemCopyMatching(query as CFDictionary, &result)
         if status == errSecItemNotFound {
@@ -45,9 +41,30 @@ enum SharedClerk {
               let attributes = result as? [String: Any],
               let group = attributes[kSecAttrAccessGroup as String] as? String,
               !group.isEmpty
-        else { return nil }
+        else {
+            logger.error("Keychain access group: nil (status \(status, privacy: .public))")
+            return nil
+        }
+        logger.notice("Keychain access group: \(group, privacy: .public)")
         return group
     }()
+
+    /// The probe item's query. On macOS it opts into the data protection
+    /// keychain, as `KeychainHelper.baseQuery` does: an item in the legacy
+    /// file keychain has no access group to report, so the probe would come
+    /// back nil and leave ClerkKit in the file keychain (#942).
+    static func accessGroupProbeQuery() -> [String: Any] {
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "\(service).access-group-probe",
+            kSecAttrAccount as String: "probe",
+            kSecReturnAttributes as String: true,
+        ]
+        #if os(macOS)
+        query[kSecUseDataProtectionKeychain as String] = true
+        #endif
+        return query
+    }
 
     /// The same service and access group in every process. ClerkKit only
     /// notices another process's change to the session (a sign-out, a new
@@ -74,9 +91,10 @@ enum SharedClerk {
     /// almost always stale by the time Siri or the widget needs it. On iOS
     /// this configures Clerk in whichever process it runs in, which is how
     /// the widget extension gets a token at all. On the Mac it only uses a
-    /// Clerk the app already configured: the Mac's intents run in the app,
-    /// and a Debug build keeps its session under a service the widget
-    /// can't know (see `Nylon_ImpossibleApp.clerkOptions`).
+    /// Clerk the app already configured, and returns nil anywhere else: the
+    /// Mac's intents run in the app, so the widget never needs a token of its
+    /// own, and a Debug build keeps its session under a service the widget
+    /// can't know (see `Nylon_ImpossibleApp.clerkKeychainConfig(for:)`).
     @MainActor
     static func freshToken() async -> String? {
         #if os(iOS)

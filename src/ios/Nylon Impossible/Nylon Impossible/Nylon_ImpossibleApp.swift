@@ -44,47 +44,79 @@ struct Nylon_ImpossibleApp: App {
         #endif
     }
 
-    /// ClerkKit's keychain doesn't use the data-protection keychain, so on
-    /// macOS its items live in the login keychain with an access list tied to
-    /// the code signature of whichever build wrote them. A Debug or test build
-    /// (unsigned, or development-signed) writing under the release service
-    /// name leaves items the TestFlight/App Store build can't read without a
-    /// password prompt on every launch, which "Always Allow" doesn't clear.
-    /// Debug builds on the Mac therefore keep Clerk's items under their own
-    /// service name. Release builds use Clerk's default (the bundle ID).
+    /// Which build is running. Tests build Debug, so the keychain choice takes
+    /// it as an argument to check the Release branch too.
+    enum BuildKind {
+        case debug, release
+
+        static var current: BuildKind {
+            #if DEBUG
+            .debug
+            #else
+            .release
+            #endif
+        }
+    }
+
+    /// Where ClerkKit keeps the session.
     ///
-    /// The same trap catches Debug builds that aren't signed by Xcode: an
-    /// unsigned (ad-hoc) build reading the items a development-signed build
-    /// wrote prompts for the login password, and each ad-hoc build is a new
-    /// signature, so it prompts every time. Those builds, and screenshot
-    /// routes (`-NylonScreen`, which run without an account), get a service
-    /// of their own for each launch: there's nothing there to read, so nothing
-    /// to prompt for. They can't stay signed in across launches, and don't
-    /// need to.
+    /// Release builds, on iOS and the Mac, use the keychain access group the
+    /// widget and Share extension share (`SharedClerk.keychainConfig`). On
+    /// iOS that lets the widget's checkbox mint its own token. On the Mac
+    /// it's what puts ClerkKit's items in the data protection keychain:
+    /// ClerkKit only uses it on macOS when it's given an access group, and
+    /// from 1.7.3 its app-local store (the cached client it rewrites on every
+    /// token refresh) goes there too. Without a group every write lands in
+    /// the legacy file keychain and waits on its file lock on the main
+    /// thread, which hung the menu bar for 2s+ (#942). ClerkKit copies items
+    /// across from the file keychain the first time it reads them, so a
+    /// session saved before the switch is still found.
     ///
-    /// On iOS the session goes in the keychain access group the widget
-    /// shares, so the widget's checkbox can mint its own token (see
-    /// `SharedClerk`). The Mac's intents run in the app, so it has no
-    /// need to, and moving its items would mean a move between keychains.
+    /// Debug builds on the Mac keep their own service and no access group, so
+    /// they stay in the file keychain and never touch the Release build's
+    /// items. The file keychain ties each item to the code signature of the
+    /// build that wrote it, so a Debug build writing under the release
+    /// service would leave items the TestFlight build can't read without a
+    /// password prompt. An unsigned (ad-hoc) Debug build has a new signature
+    /// every time, so reading a development-signed build's items prompts
+    /// every launch: those builds, and screenshot routes (`-NylonScreen`,
+    /// which run without an account), get a fresh service for each launch,
+    /// with nothing in it to prompt for. They can't stay signed in across
+    /// launches, and don't need to.
     static var clerkOptions: Clerk.Options {
-        #if os(macOS) && DEBUG
-        return Clerk.Options(keychainConfig: .init(service: clerkLaunchKeychainService))
-        #elseif os(iOS)
-        return Clerk.Options(keychainConfig: SharedClerk.keychainConfig)
-        #else
-        return Clerk.Options()
+        Clerk.Options(keychainConfig: clerkKeychainConfig(for: .current))
+    }
+
+    /// The keychain config for a Debug or Release build (see `clerkOptions`).
+    ///
+    /// `accessGroup` is `SharedClerk.accessGroup` outside tests, which can't
+    /// rely on the probe finding a group in an unsigned test host.
+    static func clerkKeychainConfig(
+        for build: BuildKind,
+        accessGroup: @autoclosure () -> String? = SharedClerk.accessGroup
+    ) -> Clerk.Options.KeychainConfig {
+        #if os(macOS)
+        if build == .debug {
+            return .init(service: clerkLaunchKeychainService)
+        }
         #endif
+        return .init(service: SharedClerk.service, accessGroup: accessGroup())
     }
 
     static let clerkDebugKeychainService = "com.superhighfives.Nylon-Impossible.debug"
 
-    #if os(macOS) && DEBUG
+    #if os(macOS)
     /// Worked out once per launch, so a second read of `clerkOptions` gets the
     /// same service rather than a fresh, empty one.
-    private static let clerkLaunchKeychainService: String = {
-        let isolated = ScreenRoute.launch != nil || !isSignedByTeam
-        return isolated ? "\(clerkDebugKeychainService).\(UUID().uuidString)" : clerkDebugKeychainService
-    }()
+    private static let clerkLaunchKeychainService = clerkDebugKeychainService(
+        isolated: ScreenRoute.launch != nil || !isSignedByTeam
+    )
+
+    /// The Debug build's service: the shared Debug one, or one of its own for
+    /// a launch that shouldn't read it.
+    static func clerkDebugKeychainService(isolated: Bool) -> String {
+        isolated ? "\(clerkDebugKeychainService).\(UUID().uuidString)" : clerkDebugKeychainService
+    }
 
     /// Whether this build carries a team's signature (Xcode's development
     /// signing) rather than an ad-hoc one (`CODE_SIGNING_ALLOWED=NO`, as CI and
