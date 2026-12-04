@@ -24,19 +24,19 @@
     "tokens:check": "node src/shared/design/generate.mjs --check",
     "copy:lint": "node src/shared/copy/lint.mjs",
     "deploy": "bun run api:deploy && bun run web:deploy",
-    "db:migrate": "CI=true wrangler d1 migrations apply DB --local --persist-to .wrangler/state -c src/api/wrangler.jsonc && CI=true wrangler d1 migrations apply DB --local --persist-to .wrangler/state -c src/web/wrangler.jsonc",
-    "db:migrate:remote": "wrangler d1 migrations apply DB --remote -c src/api/wrangler.jsonc",
+    "db:migrate": "cf d1 migrations apply 8a5277a7-a021-4281-a643-1511d3b941f8 --local --persist-to .cloudflare/state --dir src/api/migrations",
+    "db:migrate:remote": "cf d1 migrations apply 8a5277a7-a021-4281-a643-1511d3b941f8 --dir src/api/migrations",
     "db:generate": "drizzle-kit generate --config src/api/drizzle.config.ts",
     "db:check-meta": "bun run --cwd src/api db:check-meta",
     "db:studio": "drizzle-kit studio --config src/api/drizzle.config.ts",
     "db:push": "drizzle-kit push --config src/api/drizzle.config.ts",
     "db:reset": "./scripts/db-reset.sh",
-    "db:seed": "wrangler d1 execute DB --local --persist-to .wrangler/state -c src/api/wrangler.jsonc --file=src/api/src/db/seeds/seed.sql && wrangler d1 execute DB --local --persist-to .wrangler/state -c src/web/wrangler.jsonc --file=src/api/src/db/seeds/seed.sql",
+    "db:seed": "cf d1 raw 8a5277a7-a021-4281-a643-1511d3b941f8 --local --persist-to .cloudflare/state --sql=\"$(cat src/api/src/db/seeds/seed.sql)\" > /dev/null",
     "db:fresh": "./scripts/db-reset.sh && bun run db:seed",
     "db:backup": "./scripts/db-backup.sh",
     "db:backup:fetch": "./scripts/db-backup-fetch.sh",
-    "db:status": "wrangler d1 migrations list DB --local --persist-to .wrangler/state -c src/api/wrangler.jsonc",
-    "db:export:remote": "wrangler d1 export DB --remote --output .wrangler/backups/remote-export.sql -c src/api/wrangler.jsonc",
+    "db:status": "cf d1 migrations list 8a5277a7-a021-4281-a643-1511d3b941f8 --local --persist-to .cloudflare/state --dir src/api/migrations",
+    "db:export:remote": "mkdir -p .cloudflare/backups && wrangler d1 export nylon-db --remote --output .cloudflare/backups/remote-export.sql",
     "web:open": "code 'src/web'",
     "web:dev": "bun run --cwd src/web dev",
     "web:build": "bun run --cwd src/web build",
@@ -87,8 +87,9 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.15",
+    "cf": "1.0.0-rc.7",
     "drizzle-kit": "^0.31.8",
     "husky": "^9.1.7",
-    "wrangler": "^4.125.0"
+    "wrangler": "4.171.0"
   }
 }

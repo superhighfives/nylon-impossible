@@ -39,15 +39,12 @@ export async function ensureUserExists(
   // signups (this path) never touch the API, so this is a separate insertion
   // — gated on `inserted` (this call actually created the row, not a
   // concurrent-provision race) so it only ever runs once.
-  // Widen away the generated ENVIRONMENT literal ("development" — inferred
-  // from wrangler.jsonc's single top-level `vars` value): the deploy-time
-  // `--var ENVIRONMENT:production` override and the previews block's
-  // "preview" are both real runtime values `wrangler types` can't see.
-  const runtimeEnvironment = env.ENVIRONMENT as string;
+  // ENVIRONMENT is "development", "preview" or "production"
+  // (cloudflare.config.ts).
   if (
     inserted &&
     newLists &&
-    runtimeEnvironment !== "production" &&
+    env.ENVIRONMENT !== "production" &&
     DEMO_SEED_EMAILS.has((email || "").toLowerCase())
   ) {
     await seedDemoTodos(db, userId, newLists);

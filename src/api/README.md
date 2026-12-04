@@ -91,7 +91,7 @@ The API runs at **http://localhost:8787**.
 
 ### Environment
 
-Copy `.env.example` to `.env` and fill in the values. Wrangler picks up `.env` automatically for local dev.
+Copy `.env.example` to `.env` and fill in the values. `bun run dev` (`cf dev`) loads `.env` for local dev.
 
 ```bash
 cp .env.example .env
@@ -101,7 +101,7 @@ Required for the worker:
 
 - `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` — Clerk auth
 
-In production, set the same values as Workers secrets via `wrangler secret put`.
+In production, set the same values as Workers secrets with `cf workers secrets update <NAME> --worker nylon-impossible-api --type secret_text`.
 
 ### Database
 
@@ -164,7 +164,7 @@ src/api/
 ├── drizzle.config.ts             # Drizzle Kit config
 ├── vitest.config.ts              # Vitest with Workers pool config
 ├── tsconfig.json                 # TypeScript (strict)
-└── wrangler.jsonc                # Cloudflare Workers config
+└── cloudflare.config.ts          # Cloudflare Worker config (production, previews, tests)
 ```
 
 ## Scripts

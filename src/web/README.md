@@ -18,7 +18,7 @@ A modern, full-stack todo application built with TanStack Start, deployed on Clo
 - **[Cloudflare Workers](https://workers.cloudflare.com/)** - Serverless edge runtime
 - **[Cloudflare D1](https://developers.cloudflare.com/d1/)** - SQLite-based serverless database
 - **[Clerk](https://clerk.com/)** - Authentication and user management
-- **[Wrangler](https://developers.cloudflare.com/workers/wrangler/)** - Cloudflare developer platform CLI
+- **[cf](https://developers.cloudflare.com/cf/)** - Cloudflare's CLI (config in `cloudflare.config.ts`)
 
 ### Development Tools
 - **[Vite](https://vitejs.dev/)** - Fast build tool and dev server
@@ -51,7 +51,7 @@ The D1 database uses a simple relational schema:
 - **users** - User accounts with Clerk integration
 - **todos** - Todo items with user association, position tracking, and timestamps
 
-Migrations are managed in the `migrations/` directory and applied via Wrangler.
+Migrations live in `src/api/migrations/` and are applied with `cf d1 migrations apply` (the root `bun run db:migrate`).
 
 ### Authentication Flow
 
@@ -102,63 +102,34 @@ Create **`.env.local`** (for Vite client-side):
 CLERK_PUBLISHABLE_KEY=pk_test_your_key_here
 ```
 
-Update **`wrangler.jsonc`** (for production):
-```jsonc
-{
-  "vars": {
-    "CLERK_PUBLISHABLE_KEY": "pk_test_your_key_here"
-  }
-}
-```
+In production, `CLERK_SECRET_KEY` and `VITE_CLERK_PUBLISHABLE_KEY` are Worker
+secrets: `cf workers secrets update <NAME> --worker nylon-impossible --type secret_text`.
 
 #### 2. Generate Cloudflare Types
 
-After configuring `wrangler.jsonc`, generate TypeScript types:
+`vite dev` and `vite build` regenerate the Worker's types from
+`cloudflare.config.ts`; to do it by hand:
 
 ```bash
 bun run cf-typegen
 ```
 
-This creates `worker-configuration.d.ts` with proper types for your D1 database and environment variables.
+This writes `.cloudflare/types/index.d.ts` with types for the D1 database and
+the other bindings. It's committed, so typecheck needs no build first.
 
 ### Database Setup
 
-#### 1. Create D1 Database
+The API and web dev servers share one local D1 under the repo root's
+`.cloudflare/state`. From the repo root:
 
 ```bash
-bun run db:create
+bun run db:migrate   # apply src/api/migrations locally
+bun run db:seed      # seed a test user and todos
+bun run db:status    # list migrations not applied yet
 ```
 
-This will output a database ID. Add it to `wrangler.jsonc`:
-
-```jsonc
-{
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "nylon-impossible-db",
-      "database_id": "your-database-id-here"
-    }
-  ]
-}
-```
-
-#### 2. Apply Migrations
-
-For local development:
-```bash
-bun run db:migrations:apply
-```
-
-For production:
-```bash
-bun run db:migrations:apply:remote
-```
-
-View migration history:
-```bash
-bun run db:migrations:list
-```
+Production and preview D1 are migrated by CI (`web-deploy.yml`) before the
+Workers deploy.
 
 ### Development
 
@@ -206,8 +177,8 @@ nylon-impossible-web/
 │   └── styles.css          # Global styles (Tailwind)
 ├── .dev.vars               # Local environment variables (git-ignored)
 ├── .env.local              # Vite environment variables (git-ignored)
-├── wrangler.jsonc          # Cloudflare Workers configuration
-├── worker-configuration.d.ts # Generated Cloudflare types
+├── cloudflare.config.ts    # Cloudflare Worker configuration
+├── .cloudflare/types/      # Generated Cloudflare types
 └── vite.config.ts          # Vite configuration
 ```
 
@@ -221,11 +192,10 @@ nylon-impossible-web/
 - `bun run build` - Build for production
 - `bun run cf-typegen` - Generate Cloudflare types
 
-### Database (Wrangler D1)
-- `bun run db:create` - Create new D1 database
-- `bun run db:migrations:list` - List migration history
-- `bun run db:migrations:apply` - Apply migrations locally
-- `bun run db:migrations:apply:remote` - Apply migrations to production
+### Database (cf D1, from the repo root)
+- `bun run db:status` - List migrations not applied locally yet
+- `bun run db:migrate` - Apply migrations locally
+- `bun run db:migrate:remote` - Apply migrations to production
 
 ### Database (Drizzle Kit)
 - `bun run db:generate` - Generate migrations from schema changes
@@ -246,20 +216,16 @@ nylon-impossible-web/
 
 ### 1. Configure Production Environment
 
-Ensure your production Clerk key is set in `wrangler.jsonc`:
+Ensure your production Clerk keys are set as Worker secrets:
 
-```jsonc
-{
-  "vars": {
-    "CLERK_PUBLISHABLE_KEY": "pk_live_your_production_key"
-  }
-}
+```bash
+cf workers secrets update CLERK_SECRET_KEY --worker nylon-impossible --type secret_text
 ```
 
 ### 2. Apply Production Migrations
 
 ```bash
-bun run db:migrations:apply:remote
+bun run db:migrate:remote
 ```
 
 ### 3. Deploy to Cloudflare
@@ -373,14 +339,14 @@ CREATE INDEX idx_tags_user_id ON tags(user_id);
 
 Apply the migration:
 ```bash
-bun run db:migrations:apply
+bun run db:migrate
 ```
 
 ## Troubleshooting
 
 ### Types Not Working
 
-Regenerate Cloudflare types after changing `wrangler.jsonc`:
+Regenerate Cloudflare types after changing `cloudflare.config.ts`:
 ```bash
 bun run cf-typegen
 ```
@@ -389,18 +355,18 @@ bun run cf-typegen
 
 1. Ensure `.dev.vars` exists with correct values
 2. Restart the dev server after changing environment variables
-3. For production, update `wrangler.jsonc` and redeploy
+3. For production, update `cloudflare.config.ts` (or the secret) and redeploy
 
 ### Database Errors
 
 Check your D1 database exists:
 ```bash
-bunx wrangler d1 list
+bunx cf d1 list
 ```
 
 View migrations status:
 ```bash
-bun run db:migrations:list
+bun run db:status
 ```
 
 ### Clerk Authentication Issues

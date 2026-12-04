@@ -25,7 +25,8 @@ const config = defineConfig({
     devtools(),
     cloudflare({
       viteEnvironment: { name: 'ssr' },
-      persistState: { path: '../../.wrangler/state' },
+      // One local state dir for the API and web, so they share a D1.
+      persistState: { path: '../../.cloudflare/state' },
     }),
     tailwindcss(),
     tanstackStart(),

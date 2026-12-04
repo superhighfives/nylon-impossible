@@ -2,12 +2,12 @@
 // Turn export.json (from export.mjs, pre-reset schema) into a SQL file of
 // INSERTs for a database created from migrations/0000_baseline.sql. Pure: it
 // reads a file and writes a file, and never talks to D1 — apply the output
-// with `wrangler d1 execute <db> --file <out>` (see README.md).
+// with `cf d1 raw <database id> --sql="$(cat <out>)"` (see README.md).
 //
 // Usage:
 //   node scripts/db-reset/import.mjs \
-//     --in .wrangler/db-reset/export.json \
-//     --out .wrangler/db-reset/import.sql \
+//     --in .cloudflare/db-reset/export.json \
+//     --out .cloudflare/db-reset/import.sql \
 //     [--include-gmail-links]
 //
 // Mapping into the baseline:
@@ -34,8 +34,8 @@ import { parseArgs } from "node:util";
 
 const { values: args } = parseArgs({
   options: {
-    in: { type: "string", default: ".wrangler/db-reset/export.json" },
-    out: { type: "string", default: ".wrangler/db-reset/import.sql" },
+    in: { type: "string", default: ".cloudflare/db-reset/export.json" },
+    out: { type: "string", default: ".cloudflare/db-reset/import.sql" },
     "include-gmail-links": { type: "boolean", default: false },
   },
 });

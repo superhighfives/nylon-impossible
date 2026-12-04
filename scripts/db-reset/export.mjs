@@ -5,13 +5,13 @@
 //
 // Usage (from the repo root):
 //   node scripts/db-reset/export.mjs \
-//     --db nylon-impossible-db -c src/api/wrangler.jsonc --remote \
-//     --email you@example.com --out .wrangler/db-reset
+//     --db <database id> --remote \
+//     --email you@example.com --out .cloudflare/db-reset
 //
-// Source selection is passed straight through to `wrangler d1 execute`:
+// Source selection is passed straight through to `cf d1 raw` (formerly
+// `wrangler d1 execute`), which addresses D1 by id:
 //   --remote                      the real (remote) database
 //   --local [--persist-to <dir>]  a local miniflare copy
-//   --preview                     the binding's preview_database_id
 //
 // Account selection: --user-id <clerk id>, --email <address>, or --all.
 // Writes <out>/export.json.
@@ -24,15 +24,13 @@ import { parseArgs } from "node:util";
 const { values: args } = parseArgs({
   options: {
     db: { type: "string" },
-    config: { type: "string", short: "c" },
     remote: { type: "boolean", default: false },
     local: { type: "boolean", default: false },
-    preview: { type: "boolean", default: false },
     "persist-to": { type: "string" },
     "user-id": { type: "string" },
     email: { type: "string" },
     all: { type: "boolean", default: false },
-    out: { type: "string", default: ".wrangler/db-reset" },
+    out: { type: "string", default: ".cloudflare/db-reset" },
   },
 });
 
@@ -41,8 +39,7 @@ function fail(message) {
   process.exit(1);
 }
 
-if (!args.db) fail("--db <database name or binding> is required");
-if (!args.config) fail("-c <wrangler config> is required");
+if (!args.db) fail("--db <database id> is required");
 if (args.remote === args.local) fail("pass exactly one of --remote / --local");
 const selectors = [args["user-id"], args.email, args.all || undefined].filter(
   Boolean,
@@ -51,7 +48,7 @@ if (selectors.length !== 1) {
   fail("pass exactly one of --user-id, --email or --all");
 }
 
-// Values are interpolated into SQL (wrangler d1 execute --command has no bind
+// Values are interpolated into SQL (the queries below pass no bind
 // parameters), so only accept shapes that can't break out of a literal.
 const quote = (value) => `'${String(value).replaceAll("'", "''")}'`;
 if (args["user-id"] && !/^[A-Za-z0-9_-]+$/.test(args["user-id"])) {
@@ -59,34 +56,23 @@ if (args["user-id"] && !/^[A-Za-z0-9_-]+$/.test(args["user-id"])) {
 }
 
 function query(sql) {
-  const wranglerArgs = [
-    "wrangler",
-    "d1",
-    "execute",
-    args.db,
-    "-c",
-    args.config,
-    "--json",
-    "--command",
-    sql,
-  ];
-  if (args.remote) wranglerArgs.push("--remote");
-  if (args.local) wranglerArgs.push("--local");
-  if (args.preview) wranglerArgs.push("--preview");
-  if (args["persist-to"]) {
-    wranglerArgs.push("--persist-to", args["persist-to"]);
-  }
-  const stdout = execFileSync("npx", wranglerArgs, {
+  // `cf d1 raw`, not `cf d1 query`: in cf 1.0.0-rc.7 query has no local
+  // equivalent. raw returns rows as arrays, turned back into objects here.
+  const cfArgs = ["d1", "raw", args.db, `--sql=${sql}`];
+  if (args.local) cfArgs.push("--local");
+  if (args["persist-to"]) cfArgs.push("--persist-to", args["persist-to"]);
+  const stdout = execFileSync("node_modules/.bin/cf", cfArgs, {
     encoding: "utf8",
     maxBuffer: 512 * 1024 * 1024,
     stdio: ["ignore", "pipe", "inherit"],
-    // No WRANGLER_LOG override: below "log", wrangler drops the --json output too.
-    env: { ...process.env, CI: "true" },
   });
   const parsed = JSON.parse(stdout);
   const first = Array.isArray(parsed) ? parsed[0] : parsed;
   if (!first?.success) fail(`query failed: ${sql}\n${stdout}`);
-  return first.results ?? [];
+  const { columns = [], rows = [] } = first.results ?? {};
+  return rows.map((row) =>
+    Object.fromEntries(columns.map((column, i) => [column, row[i]])),
+  );
 }
 
 // Only columns the baseline keeps, plus `lists.kind`/`system_kind` which the
@@ -177,9 +163,7 @@ writeFileSync(
       exportedAt: new Date().toISOString(),
       source: {
         db: args.db,
-        config: args.config,
         remote: args.remote,
-        preview: args.preview,
       },
       users,
       lists,

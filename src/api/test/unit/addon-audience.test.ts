@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import wranglerConfig from "../../wrangler.jsonc?raw";
 import { ADDON_ACTIONS } from "../../src/lib/addon-cards";
+import { deployedEnvs } from "../deployed-config";
 
 // Google signs each add-on request with the endpoint URL as its `aud`, and the
 // API only accepts the URLs listed in GMAIL_ADDON_AUDIENCE. An action the cards
@@ -13,9 +13,9 @@ const ENDPOINTS = [
 ];
 
 describe("GMAIL_ADDON_AUDIENCE", () => {
-  const lists = [
-    ...wranglerConfig.matchAll(/"GMAIL_ADDON_AUDIENCE":\s*"([^"]*)"/g),
-  ].map((match) => match[1].split(","));
+  const lists = deployedEnvs.map(({ GMAIL_ADDON_AUDIENCE }) =>
+    GMAIL_ADDON_AUDIENCE.value.split(","),
+  );
 
   it("is set for production and previews", () => {
     expect(lists).toHaveLength(2);

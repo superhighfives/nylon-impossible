@@ -1,5 +1,5 @@
 -- Database seed script for local development
--- Run with: wrangler d1 execute DB --local --persist-to ../../.wrangler/state --file=src/db/seeds/seed.sql
+-- Run with: bun run db:seed (from the repo root)
 
 -- Clear existing data (in correct order to respect foreign keys).
 DELETE FROM todo_urls;

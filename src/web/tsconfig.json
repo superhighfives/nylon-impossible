@@ -1,5 +1,5 @@
 {
-  "include": ["**/*.ts", "**/*.tsx", "worker-configuration.d.ts", "src/generated/**/*"],
+  "include": ["**/*.ts", "**/*.tsx", ".cloudflare/types/index.d.ts", "src/generated/**/*"],
   "exclude": ["node_modules"],
   "compilerOptions": {
     "target": "ES2022",

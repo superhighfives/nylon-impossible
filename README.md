@@ -150,7 +150,7 @@ Set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` as repository secrets.
 The API Worker accepts a Clerk `user.deleted` webhook so users deleted from the Clerk dashboard are also removed from our DB.
 
 1. In Clerk, **Webhooks → Add Endpoint**, URL `https://api.nylonimpossible.com/webhooks/clerk`, subscribe to `user.deleted`.
-2. Copy the signing secret (`whsec_…`) and set it as `CLERK_WEBHOOK_SECRET` via `wrangler secret put CLERK_WEBHOOK_SECRET -c src/api/wrangler.jsonc`.
+2. Copy the signing secret (`whsec_…`) and set it as `CLERK_WEBHOOK_SECRET` with `cf workers secrets update CLERK_WEBHOOK_SECRET --worker nylon-impossible-api --type secret_text`.
 
 #### Admin role
 
@@ -262,10 +262,11 @@ base64 -i "Nylon_Impossible_AppStore.mobileprovision" | pbcopy
 
 | Script | Description |
 |--------|-------------|
-| `bun run db:migrate` | Apply D1 migrations locally (web + API) |
+| `bun run db:migrate` | Apply D1 migrations to the local D1 the web and API dev servers share |
 | `bun run db:migrate:remote` | Apply D1 migrations to production |
 | `bun run db:fresh` | Reset, migrate, and seed local database |
 | `bun run db:seed` | Seed local database with test data |
+| `bun run db:export:remote` | Back up production D1 to `.cloudflare/backups/` (Wrangler's `d1 export`: cf has none yet) |
 
 ### Deployment
 

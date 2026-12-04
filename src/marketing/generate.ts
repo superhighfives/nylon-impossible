@@ -368,14 +368,19 @@ function makeBrowserChromeSvg(
 // Local D1: migrations, demo seed, storage sync
 // ---------------------------------------------------------------------------
 
-const D1_STATE = join(WORKSPACE_ROOT, ".wrangler/state");
-const WRANGLER = join(WORKSPACE_ROOT, "src/api/node_modules/.bin/wrangler");
-const D1_CONFIGS = ["src/api/wrangler.jsonc", "src/web/wrangler.jsonc"];
+const D1_STATE = join(WORKSPACE_ROOT, ".cloudflare/state");
+const CF = join(WORKSPACE_ROOT, "node_modules/.bin/cf");
+// The local D1 the API and web dev servers share; cf addresses D1 by id.
+const D1_LOCAL = [
+  "8a5277a7-a021-4281-a643-1511d3b941f8",
+  "--local",
+  "--persist-to",
+  D1_STATE,
+];
 
-function wrangler(args: string[]): void {
-  execFileSync(WRANGLER, args, {
+function cf(args: string[]): void {
+  execFileSync(CF, args, {
     cwd: WORKSPACE_ROOT,
-    env: { ...process.env, CI: "true" },
     stdio: ["ignore", "pipe", "pipe"],
     timeout: 120_000,
   });
@@ -394,7 +399,7 @@ async function clerkUserId(email: string): Promise<string> {
 
 /**
  * Apply migrations and replace the capture account's data with the demo set
- * (shared/src/seed-account.ts), against both workers' configs like `bun run db:migrate` does.
+ * (shared/src/seed-account.ts), like `bun run db:migrate` and `db:seed` do.
  * Runs inside the web capture phase, so a failure here degrades to the cached
  * screenshots like any other capture flake.
  */
@@ -406,20 +411,21 @@ async function seedDemoData(): Promise<void> {
     sqlPath,
     buildSeedSql({ userId, email, timeZone: manifest.timeZone }),
   );
-  for (const config of D1_CONFIGS) {
-    const common = ["--local", "--persist-to", D1_STATE, "-c", config];
-    wrangler(["d1", "migrations", "apply", "DB", ...common]);
-    wrangler(["d1", "execute", "DB", ...common, `--file=${sqlPath}`]);
-  }
+  cf(["d1", "migrations", "apply", ...D1_LOCAL, "--dir", "src/api/migrations"]);
+  // `cf d1 raw`: in cf 1.0.0-rc.7 `cf d1 query` has no local equivalent.
+  // `--sql=` in one argument, so the seed's leading `--` comment isn't
+  // parsed as a flag.
+  cf(["d1", "raw", ...D1_LOCAL, `--sql=${readFileSync(sqlPath, "utf8")}`]);
   console.log(`  Seeded demo data for ${email} (${userId})`);
 }
 
 /**
- * `wrangler d1 migrations apply` / `d1 execute` and @cloudflare/vite-plugin's
- * bundled Miniflare resolve the same `database_id` to two different local
- * sqlite files under .wrangler/state/v3/d1/miniflare-D1DatabaseObject/ —
- * version skew between wrangler's standalone D1 CLI and the vite-plugin's
- * embedded Miniflare. The plugin's file is created lazily on the dev server's
+ * The D1 CLI (formerly Wrangler's, now cf's) and @cloudflare/vite-plugin's
+ * bundled Miniflare have resolved the same database id to two different local
+ * sqlite files under .cloudflare/state/v3/d1/miniflare-D1DatabaseObject/ —
+ * version skew between the standalone D1 CLI and the vite-plugin's embedded
+ * Miniflare. cf 1.0.0-rc.7 and vite-plugin 2.0.0-rc.9 agree, but this stays
+ * as a best-effort guard against the next skew. The plugin's file is created lazily on the dev server's
  * first D1 access (not at boot), so it doesn't exist yet when migrations run,
  * and every server-function DB query 500s with "no such table" until something
  * populates it. Copy the migrated (larger) file onto any smaller sibling so

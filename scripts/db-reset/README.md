@@ -1,5 +1,9 @@
 # Backend reset: moving data onto the baseline schema
 
+This reset ran in October 2026, with Wrangler. The commands below are the
+same steps in cf (December 2026, #925): cf addresses D1 by id, not by
+binding, and `d1 export` is still Wrangler's.
+
 Phase 1 of [2026-10-18-cohesive-redesign](https://github.com/superhighfives/nylon-impossible/blob/02f8c45b3ba52896a25bde813cfd2b0a05ef9fb1/plans/done/2026-10-18-cohesive-redesign.md) squashed the D1
 migrations into one `src/api/migrations/0000_baseline.sql` and dropped the
 Completed system list, `users.location`, `users.plan` and
@@ -28,16 +32,16 @@ databases stay untouched as a backup.
 - **Gmail add-on links** are left out unless you pass
   `--include-gmail-links`.
 
-Both scripts write under `.wrangler/db-reset/` by default, which is
+Both scripts write under `.cloudflare/db-reset/` by default, which is
 gitignored. **Don't commit these files: they hold real todo data.**
 
 ## Before you start
 
 - Run everything from the repo root, on the `backend-reset` branch, after
   `bun install`.
-- `wrangler whoami` must show the account that owns the production database.
-  Its Cloudflare name is `too-doo-db` (id `effd712c…`). `nylon-impossible-db`
-  is only the label in `wrangler.jsonc`, so address it by the `DB` binding.
+- `bunx cf auth whoami` must show the account that owns the production
+  database. Its Cloudflare name is `too-doo-db` (id `effd712c…`); cf commands
+  take the full id (`bunx cf d1 list`).
 - Pick a quiet window. The current TestFlight build only understands the
   `sometime` and `completed` list kinds, so web, API and iOS should change
   over together and you should accept a short gap.
@@ -51,20 +55,18 @@ gitignored. **Don't commit these files: they hold real todo data.**
 This step is read-only.
 
 ```sh
-mkdir -p .wrangler/backups
-bunx wrangler d1 export DB --remote \
-  -c src/api/wrangler.jsonc \
-  --output .wrangler/backups/pre-reset-$(date +%Y%m%d).sql
+mkdir -p .cloudflare/backups
+bunx wrangler d1 export too-doo-db --remote \
+  --output .cloudflare/backups/pre-reset-$(date +%Y%m%d).sql
 ```
 
 ### 2. Export the old production data
 
-Do this while the config still points at the old database. The export is
-read-only.
+The export is read-only.
 
 ```sh
 node scripts/db-reset/export.mjs \
-  --db DB -c src/api/wrangler.jsonc --remote \
+  --db <old database id> --remote \
   --email <your sign-in email>
 ```
 
@@ -76,41 +78,34 @@ user_…` instead of `--email` if your email changed.
 D1 names are unique per account, so the new databases need new names:
 
 ```sh
-bunx wrangler d1 create nylon-db
-bunx wrangler d1 create nylon-preview-db
+bunx cf d1 create --name nylon-db
+bunx cf d1 create --name nylon-preview-db
 ```
 
-Note the `database_id` printed for each.
+Note the id printed for each.
 
 ### 4. Point the config at the new databases
 
-Every wrangler command in the repo (package.json, CI and
-`scripts/db-dev-bootstrap.sh`) addresses the database by its **binding**
-(`DB`), not its name. So only the wrangler configs change. Look for the
-`TODO(backend-reset)` comments and remove them as you go.
+cf addresses D1 by id, so the ids change wherever they're written:
 
-- **`src/api/wrangler.jsonc`:**
-  - top-level `d1_databases[0]`: set `database_name` to `nylon-db`, set
-    `database_id` to the new production id, and set `preview_database_id` to
-    the new preview id.
-  - `previews.d1_databases[0]`: set `database_name` to `nylon-preview-db` and
-    `database_id` to the new preview id.
-- **`src/web/wrangler.jsonc`:** make the same two changes (top-level and
-  `previews`). The web worker binds the same database.
-- **`src/api/wrangler.test.jsonc`:** optional. Tests run on miniflare and
-  never reach the remote database, but changing it keeps the names
-  consistent.
+- **`src/api/cloudflare.config.ts`** and **`src/web/cloudflare.config.ts`:**
+  the production `DB` binding (`nylon-db` and the new production id) and the
+  preview one (`nylon-preview-db` and the new preview id). The web Worker
+  binds the same databases.
+- The root `package.json`'s `db:*` scripts, `web-deploy.yml`'s migration
+  steps, `scripts/db-dev-bootstrap.sh`, `src/web/e2e/account.ts` and
+  `src/marketing/generate.ts`.
 
-Nothing else references the ids. `grep -rn "effd712c\|4d45eefe" .` should
-come back empty after this step (except for this README).
+`grep -rn "effd712c\|4d45eefe" .` should come back empty after this step
+(except for this README).
 
 Commit this change on the branch. **Don't merge yet.**
 
 ### 5. Apply the baseline to both new databases
 
 ```sh
-bunx wrangler d1 migrations apply DB --remote -c src/api/wrangler.jsonc
-bunx wrangler d1 migrations apply DB --remote --preview -c src/api/wrangler.jsonc
+bunx cf d1 migrations apply <new production id> --dir src/api/migrations
+bunx cf d1 migrations apply <new preview id> --dir src/api/migrations
 ```
 
 Each should list exactly `0000_baseline.sql`.
@@ -119,21 +114,21 @@ Each should list exactly `0000_baseline.sql`.
 
 ```sh
 node scripts/db-reset/import.mjs        # add --include-gmail-links to keep the add-on link
-bunx wrangler d1 execute DB --remote -c src/api/wrangler.jsonc \
-  --file .wrangler/db-reset/import.sql
+bunx cf d1 raw <new production id> \
+  --sql="$(cat .cloudflare/db-reset/import.sql)"
 ```
 
 Read every `! warning` line before applying. Then check that the counts
 match the `-- Expect:` line at the top of `import.sql`:
 
 ```sh
-bunx wrangler d1 execute DB --remote -c src/api/wrangler.jsonc --command "
+bunx cf d1 query <new production id> --sql "
   SELECT (SELECT count(*) FROM users) AS users,
          (SELECT count(*) FROM lists) AS lists,
          (SELECT count(*) FROM todos) AS todos,
          (SELECT count(*) FROM todo_urls) AS links,
          (SELECT group_concat(system_kind) FROM lists WHERE kind = 'system') AS system_lists"
-bunx wrangler d1 execute DB --remote -c src/api/wrangler.jsonc --command "PRAGMA foreign_key_check"
+bunx cf d1 query <new production id> --sql "PRAGMA foreign_key_check"
 ```
 
 The preview database starts empty. Previews provision users on demand through
@@ -171,7 +166,7 @@ automatically. If it doesn't, use the **Connect Nylon** card once.
 
 ### 9. Local development
 
-Your local `.wrangler/state` has the old migration history. Reset it once:
+Your local `.cloudflare/state` has the old migration history. Reset it once:
 
 ```sh
 bun run db:fresh
@@ -183,14 +178,14 @@ Once the new databases have run cleanly for a while (a couple of weeks),
 delete the old ones, along with the backup files if you no longer want them:
 
 ```sh
-bunx wrangler d1 delete too-doo-db
-bunx wrangler d1 delete nylon-impossible-preview-db
+bunx cf d1 delete <too-doo-db's id>
+bunx cf d1 delete <nylon-impossible-preview-db's id>
 ```
 
 ## Rolling back
 
 The old databases and workers are untouched until step 7. To roll back after
-it, revert the merge. That restores the old wrangler ids and code, and CI
+it, revert the merge. That restores the old database ids and code, and CI
 redeploys against the old database. Then reinstall the previous TestFlight
 build. Anything written to the new database in between needs copying back by
 hand.
@@ -200,8 +195,8 @@ hand.
 These steps were run before the branch was handed over. To repeat them:
 
 1. Build a source database from the old migrations. Check out
-   `main:src/api/migrations` into a temp dir and point a scratch wrangler
-   config's `migrations_dir` at it.
+   `main:src/api/migrations` into a temp dir and pass it to
+   `cf d1 migrations apply` as `--dir`.
 2. Apply those migrations with `--local --persist-to <scratch>`, then seed
    sample data: Sometime and Completed lists, a dashless list id, subtasks, a
    repeating todo, links, and a Gmail link.
@@ -212,4 +207,4 @@ These steps were run before the branch was handed over. To repeat them:
    database, and compare the counts. `PRAGMA foreign_key_check` should come
    back clean.
 
-Never point `--persist-to` at the repo's `.wrangler/state`.
+Never point `--persist-to` at the repo's `.cloudflare/state`.

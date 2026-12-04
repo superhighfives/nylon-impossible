@@ -712,7 +712,7 @@ hold:
 - it touches no **guarded area**. The check diffs with `--no-renames`, so
   moving a file out of a guarded path counts as touching it. The areas:
   - anything under `.github/` (workflows, including the ones that review and
-    deploy) and any `wrangler.jsonc`;
+    deploy) and any `cloudflare.config.ts`;
   - Fastlane config;
   - `MARKETING_VERSION` or `CURRENT_PROJECT_VERSION`;
   - PRINCIPLES.md's Settled table;

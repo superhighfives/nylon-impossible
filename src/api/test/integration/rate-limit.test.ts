@@ -1,26 +1,22 @@
 import { verifyToken } from "@clerk/backend";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import wranglerConfig from "../../wrangler.jsonc?raw";
+import { deployedEnvs } from "../deployed-config";
 import { callWorker as call, cleanDb, seedUser } from "../helpers";
 
 // @clerk/backend is aliased to our mock in vitest.config.ts
 const mockVerifyToken = verifyToken as ReturnType<typeof vi.fn>;
 
-// USER_RATE_LIMIT's blocks in wrangler.jsonc: production, then previews.
-const configured = [
-  ...wranglerConfig.matchAll(
-    /"name": "USER_RATE_LIMIT",\s*"namespace_id": "(\d+)",\s*"simple": \{ "limit": (\d+), "period": (\d+) \}/g,
-  ),
-].map(([, namespace, limit, period]) => ({
-  namespace,
-  limit: Number(limit),
-  period: Number(period),
+// USER_RATE_LIMIT in cloudflare.config.ts: production, then previews.
+const configured = deployedEnvs.map(({ USER_RATE_LIMIT }) => ({
+  namespace: USER_RATE_LIMIT.namespace,
+  limit: USER_RATE_LIMIT.simple.limit,
+  period: USER_RATE_LIMIT.simple.period,
 }));
 const LIMIT = configured[0]?.limit ?? 0;
 
 /**
  * Stands in for the Workers binding, counting per key against the limit
- * wrangler.jsonc sets. The real one counts per Cloudflare location in fixed
+ * cloudflare.config.ts sets. The real one counts per Cloudflare location in fixed
  * windows, which a test can't line up with.
  */
 function countingLimiter() {
