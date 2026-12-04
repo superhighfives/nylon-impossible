@@ -95,6 +95,16 @@ struct TodoMenuTests {
             == ["Today", "Tomorrow", "Friday", "Next week", "Pick a date…", "No date"])
     }
 
+    @Test("Pick a date… keeps its title with the calendar open, and swaps its icon for a checkmark")
+    func pickDateLabel() {
+        let closed = DueMenuChoice.pickDate.label(calendarOpen: false)
+        let open = DueMenuChoice.pickDate.label(calendarOpen: true)
+        #expect(closed.title == "Pick a date…")
+        #expect(open.title == "Pick a date…")
+        #expect(closed.icon == Theme.Icon.due)
+        #expect(open.icon == Theme.Icon.done)
+    }
+
     @Test("each quick Due choice sets its day; Pick a date… and No date set none")
     func dueChoiceDays() throws {
         var calendar = Calendar(identifier: .gregorian)

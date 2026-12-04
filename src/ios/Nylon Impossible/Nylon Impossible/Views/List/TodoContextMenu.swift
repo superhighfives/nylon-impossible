@@ -183,6 +183,17 @@ enum DueMenuChoice: Hashable {
         }
     }
 
+    /// The label Pick a date… shows: the same title whether the calendar is
+    /// open or not (a layout never renames a Due choice), with a checkmark
+    /// in place of the calendar icon while it's open, the way the detail's
+    /// List and Repeat menus mark their current choice.
+    func label(calendarOpen: Bool) -> (title: String, icon: String?) {
+        switch self {
+        case .pickDate: return (title, calendarOpen ? Theme.Icon.done : Theme.Icon.due)
+        default: return (title, nil)
+        }
+    }
+
     /// The due day a quick choice sets; nil for Pick a date… and No date.
     func day(now: Date = Date(), calendar: Calendar = .current) -> Date? {
         switch self {
@@ -206,8 +217,9 @@ struct DueMenuItems: View {
         ForEach(DueMenuChoice.choices(hasDue: hasDue), id: \.self) { choice in
             switch choice {
             case .pickDate:
+                let label = choice.label(calendarOpen: showsDatePicker)
                 Button(action: pickDate) {
-                    Label(showsDatePicker ? "Hide calendar" : choice.title, systemImage: Theme.Icon.due)
+                    Label(label.title, systemImage: label.icon ?? Theme.Icon.due)
                 }
             case .noDate:
                 Divider()
