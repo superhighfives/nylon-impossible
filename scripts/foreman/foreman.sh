@@ -3301,7 +3301,10 @@ pid_link() { # pid path -> 0 if this made path, a link to pid
   perl -e 'symlink($ARGV[0], $ARGV[1]) or exit 1' "$1" "$2"
 }
 
-lock_pid() { # path -> its holder's pid, or nothing. A directory with a pid file is a lock from before the link.
+lock_pid() { # path -> its holder's pid, or nothing
+  # A directory with a pid file is the previous version's lock. self_update
+  # swaps the script mid-tick, so a tick or manual run on the old script can
+  # still hold one; without its pid, the new code would break a live lock.
   readlink "$1" 2>/dev/null || cat "$1/pid" 2>/dev/null || true
 }
 
