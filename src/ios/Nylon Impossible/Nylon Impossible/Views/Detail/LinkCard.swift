@@ -36,7 +36,7 @@ struct LinkCard: View {
 
     private var title: String {
         if !url.showsPreview { return url.url }
-        if emailUrlInfo(for: url.url) != nil {
+        if isEmailLink(url.url) {
             return url.title.flatMap { $0.isEmpty ? nil : $0 } ?? "Email"
         }
         if isPending || isFailed { return domain }
@@ -51,7 +51,7 @@ struct LinkCard: View {
     private var subtitle: String {
         if isPending { return "Fetching title…" }
         if isFailed { return "\(domain) · Couldn’t fetch" }
-        if emailUrlInfo(for: url.url) != nil { return url.siteName ?? "Gmail" }
+        if isEmailLink(url.url) { return url.siteName ?? "Gmail" }
         return domain
     }
 

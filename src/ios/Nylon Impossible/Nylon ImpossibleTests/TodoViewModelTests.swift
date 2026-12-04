@@ -31,103 +31,45 @@ struct TodoViewModelTests {
         #expect(vm.canAddTask == true)
     }
 
-    @Test("sortedTodos filters out deleted items")
-    func sortedTodosFiltersDeleted() {
+    @Test("pageTodos leaves out soft-deleted todos")
+    func pageTodosFiltersDeleted() {
         let active = TodoItem(title: "Active")
+        active.listKey = "today"
         let deleted = TodoItem(title: "Deleted")
+        deleted.listKey = "today"
         deleted.isSoftDeleted = true
 
         let vm = TodoViewModel()
-        let result = vm.sortedTodos(from: [active, deleted])
+        let result = vm.pageTodos(from: [active, deleted], listId: "today")
 
-        #expect(result.count == 1)
-        #expect(result[0].title == "Active")
+        #expect(result.map(\.title) == ["Active"])
     }
 
-    @Test("sortedTodos places incomplete before completed")
-    func sortedTodosIncompleteFirst() {
-        let completed = TodoItem(title: "Done")
-        completed.isCompleted = true
-
-        let incomplete = TodoItem(title: "Todo")
+    @Test("pageTodos leaves out done todos")
+    func pageTodosFiltersDone() {
+        let done = TodoItem(title: "Done")
+        done.listKey = "today"
+        done.isCompleted = true
+        let open = TodoItem(title: "Todo")
+        open.listKey = "today"
 
         let vm = TodoViewModel()
-        let result = vm.sortedTodos(from: [completed, incomplete])
+        let result = vm.pageTodos(from: [done, open], listId: "today")
 
-        #expect(result[0].title == "Todo")
-        #expect(result[1].title == "Done")
+        #expect(result.map(\.title) == ["Todo"])
     }
 
-    @Test("sortedTodos sorts incomplete by position ascending")
-    func sortedTodosByPosition() {
+    @Test("pageTodos sorts rows by position ascending")
+    func pageTodosByPosition() {
         let b = TodoItem(title: "B", position: "b0")
         let a = TodoItem(title: "A", position: "a0")
         let c = TodoItem(title: "C", position: "c0")
+        for todo in [a, b, c] { todo.listKey = "today" }
 
         let vm = TodoViewModel()
-        let result = vm.sortedTodos(from: [c, a, b])
+        let result = vm.pageTodos(from: [c, a, b], listId: "today")
 
-        #expect(result[0].title == "A")
-        #expect(result[1].title == "B")
-        #expect(result[2].title == "C")
-    }
-
-    @Test("sortedTodos sorts completed by updatedAt descending")
-    func sortedTodosCompletedByDate() {
-        let older = TodoItem(title: "Older")
-        older.isCompleted = true
-        older.updatedAt = Date(timeIntervalSince1970: 1000)
-
-        let newer = TodoItem(title: "Newer")
-        newer.isCompleted = true
-        newer.updatedAt = Date(timeIntervalSince1970: 2000)
-
-        let vm = TodoViewModel()
-        let result = vm.sortedTodos(from: [older, newer])
-
-        #expect(result[0].title == "Newer")
-        #expect(result[1].title == "Older")
-    }
-
-    @Test("toggleTodo flips isCompleted")
-    @MainActor
-    func toggleTodo() {
-        let todo = TodoItem(title: "Test")
-        #expect(todo.isCompleted == false)
-
-        let vm = TodoViewModel()
-        vm.toggleTodo(todo, allTodos: [todo])
-        #expect(todo.isCompleted == true)
-
-        vm.toggleTodo(todo, allTodos: [todo])
-        #expect(todo.isCompleted == false)
-    }
-
-    @Test("toggleTodo calls markModified")
-    @MainActor
-    func toggleTodoMarksModified() {
-        let todo = TodoItem(title: "Test")
-        todo.isSynced = true
-
-        let vm = TodoViewModel()
-        vm.toggleTodo(todo, allTodos: [todo])
-
-        #expect(todo.isSynced == false)
-    }
-
-    @Test("toggleTodo unchecking moves to end of incomplete list")
-    @MainActor
-    func toggleTodoUncheckedMovesToEnd() {
-        let first = TodoItem(title: "First", position: "a0")
-        let second = TodoItem(title: "Second", position: "a1")
-        let todo = TodoItem(title: "Test", position: "a5")
-        todo.isCompleted = true
-
-        let vm = TodoViewModel()
-        vm.toggleTodo(todo, allTodos: [first, second, todo])
-
-        #expect(todo.isCompleted == false)
-        #expect(todo.position > second.position)
+        #expect(result.map(\.title) == ["A", "B", "C"])
     }
 
     @Test("moveTodo reorders the dragged item within the given list")

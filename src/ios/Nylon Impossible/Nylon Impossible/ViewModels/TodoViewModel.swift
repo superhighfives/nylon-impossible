@@ -79,50 +79,11 @@ final class TodoViewModel {
         !newTaskText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// Sort a set of todos the pinned-first way every list page does. When
-    /// `listId` is given, also scopes to that list first — the single place
-    /// list-membership filtering happens, so callers (e.g. `ContentView`'s
-    /// per-page todos) don't have to re-derive it themselves. `listId` is
-    /// optional so existing single-list-already-scoped callers (subtask
-    /// groups, tests) keep working unchanged.
-    func sortedTodos(from todos: [TodoItem], listId: String? = nil) -> [TodoItem] {
-        // Filter out soft-deleted items, then scope to the given list.
-        let activeTodos = todos.filter { !$0.isSoftDeleted }
-        let scoped: [TodoItem]
-        if let listId {
-            scoped = activeTodos.filter { $0.listKey?.lowercased() == listId }
-        } else {
-            scoped = activeTodos
-        }
-
-        // Sort: pinned-first among incomplete (by position asc within each
-        // tier), then completed (most recently completed first). "Effective"
-        // completion counts a repeat completed today as done until local
-        // midnight. Completing a todo clears pinned, so
-        // only incomplete todos ever participate in the pinned tier.
-        return scoped.sorted { a, b in
-            let aDone = a.isEffectivelyCompleted
-            let bDone = b.isEffectivelyCompleted
-            if aDone != bDone {
-                return !aDone
-            }
-            if !aDone {
-                if a.pinned != b.pinned {
-                    return a.pinned
-                }
-                return a.position < b.position
-            }
-            // Completed: most recently completed first — completedAt for repeats,
-            // updatedAt for ordinary todos (which don't stamp completedAt).
-            return (a.completedAt ?? a.updatedAt) > (b.completedAt ?? b.updatedAt)
-        }
-    }
-
     /// A list page's rows: its own top-level todos that aren't done, deleted
     /// or `hidden` (a delete still showing its Undo toast), pinned first, then
-    /// by position. A repeat done today stays in its slot with its next date —
-    /// "the row stays" — rather than sinking the way `sortedTodos` sinks
-    /// effectively-completed todos.
+    /// by position. A repeat done today isn't `isCompleted`, so it stays in
+    /// its slot with its next date — "the row stays" — rather than leaving
+    /// the page.
     func pageTodos(from todos: [TodoItem], listId: String, hidden: Set<UUID> = []) -> [TodoItem] {
         let key = listId.lowercased()
         return todos
@@ -193,12 +154,6 @@ final class TodoViewModel {
         todo.markModified()
     }
 
-    /// Toggle completion. The rules live in `TodoCompletionService` so the
-    /// widget's toggle intent applies exactly the same ones.
-    func toggleTodo(_ todo: TodoItem, allTodos: [TodoItem], lists: [TodoListModel] = []) {
-        TodoCompletionService.toggle(todo, allTodos: allTodos, lists: lists)
-    }
-
     /// Toggle pinned. Non-destructive and instantly reversible, so this is a
     /// plain flip with no confirm step — mirrors the web pin button.
     func togglePinned(_ todo: TodoItem) {
@@ -230,32 +185,6 @@ final class TodoViewModel {
             context: context,
             allTodos: allTodos
         )
-    }
-
-    /// Reorder active subtasks within a parent's sibling group.
-    func moveSubtask(
-        from source: IndexSet,
-        to destination: Int,
-        parent: TodoItem,
-        allTodos: [TodoItem]
-    ) {
-        var active = allTodos
-            .filter { $0.parentId == parent.id && !$0.isSoftDeleted && !$0.isCompleted }
-            .sorted { $0.position < $1.position }
-
-        active.move(fromOffsets: source, toOffset: destination)
-
-        guard let sourceIndex = source.first else { return }
-        let actualDestination = destination > sourceIndex ? destination - 1 : destination
-
-        let movedItem = active[actualDestination]
-        let prevPosition: String? = actualDestination > 0
-            ? active[actualDestination - 1].position : nil
-        let nextPosition: String? = actualDestination < active.count - 1
-            ? active[actualDestination + 1].position : nil
-
-        movedItem.position = generateKeyBetween(prevPosition, nextPosition)
-        movedItem.markModified()
     }
 
     func deleteTodo(_ todo: TodoItem, context: ModelContext) {
