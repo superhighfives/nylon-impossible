@@ -125,8 +125,6 @@ enum Theme {
         static let ink = dynamic(light: 0x202020, dark: 0xEEEEEE, lightHighContrast: 0x000000, darkHighContrast: 0xFFFFFF)
         /// Secondary text, meta line, a selected row's keyboard bar (gray-11)
         static let inkMuted = dynamic(light: 0x646464, dark: 0xB4B4B4, lightHighContrast: 0x3F3F3F, darkHighContrast: 0xD4D4D4)
-        /// The 4pt outline inside the wide board's section with the keyboard (the sidebar, a column, the open todo). A frame, not a selection; never brand (gray-12 (ink) at 8%)
-        static let sectionOutline = dynamic(light: 0x202020, dark: 0xEEEEEE).opacity(0.08)
         /// Placeholders, disabled (gray-10)
         static let inkSubtle = dynamic(light: 0x838383, dark: 0x7B7B7B, lightHighContrast: 0x5C5C5C, darkHighContrast: 0xA8A8A8)
         /// Overdue text ("3 days overdue") (red-11)
@@ -139,16 +137,10 @@ enum Theme {
         static let destructiveSolidInk = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF)
         /// Background behind destructive content (red-3)
         static let destructiveFill = dynamic(light: 0xFEEBEC, dark: 0x3B1219)
-        /// Overnight note text and icons, on noticeFill (orange-11 (deepened))
-        static let notice = dynamic(light: 0xB54700, dark: 0xFF9A4D)
-        /// The overnight note's pill (orange-3)
-        static let noticeFill = dynamic(light: 0xFFF1E0, dark: 0x2B1A0C)
         /// Fills: done checkbox, send button, a sidebar list as a drop target, a due-today chip, the toast's pill (bar an error's), the overnight note. Never a thin line, a focus ring or text on white. (yellow-9)
         static let brand = dynamic(light: 0xFFE629, dark: 0xFFE629)
         /// Text, icons and outlines on a brand fill: the toast's outline action and its focus ring (yellow-12)
         static let brandInk = dynamic(light: 0x473B1F, dark: 0x473B1F)
-        /// The gap a drag opens between the rows it parts. A fill, never a line or text (yellow-9 at 22% (16% in dark, where 22% over canvas reads as olive))
-        static let brandSoft = dynamic(light: 0xFFE629, dark: 0xFFE629, lightAlpha: 0.22, darkAlpha: 0.16)
     }
 
     enum Fonts {
@@ -220,10 +212,7 @@ enum Theme {
             static let metaChip = Style(size: 12, lineHeight: 16, weight: .semibold, variationWeight: 600, isDisplay: false, textStyle: .caption1, tracking: 0)
         }
         enum Wide {
-            static let display = Style(size: 40, lineHeight: 40, weight: .bold, variationWeight: 700, isDisplay: true, textStyle: .largeTitle, tracking: -0.03)
-            static let title = Style(size: 22, lineHeight: 28, weight: .semibold, variationWeight: 600, isDisplay: true, textStyle: .title2, tracking: -0.01)
             static let body = Style(size: 15, lineHeight: 20, weight: .regular, variationWeight: 400, isDisplay: false, textStyle: .subheadline, tracking: 0)
-            static let meta = Style(size: 13, lineHeight: 18, weight: .regular, variationWeight: 400, isDisplay: false, textStyle: .footnote, tracking: 0)
             static let rowTitle = Style(size: 15, lineHeight: 21, weight: .medium, variationWeight: 500, isDisplay: false, textStyle: .subheadline, tracking: -0.005)
         }
     }
@@ -252,16 +241,6 @@ enum Theme {
         static let base: TimeInterval = 0.22
         static let slow: TimeInterval = 0.32
 
-        /// A drag's tilt: one angle per drag, at random within ±`tiltMax`
-        /// degrees, overshooting to `tiltOvershoot` times it on the way. The
-        /// landed row swings `settleOvershoot` degrees past level, unless it
-        /// was tilted less than `settleMinTilt`. The lifted todo scales to `lift`.
-        static let tiltMax: Double = 1.5
-        static let tiltOvershoot: Double = 1.33
-        static let settleOvershoot: Double = 0.4
-        static let settleMinTilt: Double = 0.25
-        static let lift: CGFloat = 1.02
-
         /// The shared ease-out-strong curve at a token duration.
         static func easeOutStrong(_ duration: TimeInterval = base) -> Animation {
             .timingCurve(0.23, 1, 0.32, 1, duration: duration)
@@ -272,8 +251,6 @@ enum Theme {
     enum Icon {
         static let add = "plus" // lucide: Plus
         static let done = "checkmark" // lucide: Check
-        static let todo = "circle" // lucide: Circle
-        static let list = "list.bullet" // lucide: List
         static let close = "xmark" // lucide: X
         static let pin = "pin.fill" // lucide: Pin
         static let `repeat` = "repeat" // lucide: Repeat
@@ -283,7 +260,6 @@ enum Theme {
         static let externalLink = "arrow.up.right" // lucide: ExternalLink
         static let subtasks = "list.bullet.indent" // lucide: ListTree
         static let edit = "pencil" // lucide: Pencil
-        static let newList = "text.badge.plus" // lucide: ListPlus
         static let delete = "trash" // lucide: Trash2
         static let more = "ellipsis" // lucide: Ellipsis
         static let settings = "gear" // lucide: Settings
