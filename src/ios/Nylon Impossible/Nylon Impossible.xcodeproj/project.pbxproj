@@ -1090,7 +1090,7 @@
 			repositoryURL = "https://github.com/clerk/clerk-ios";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 1.6.1;
+				minimumVersion = 1.8.0;
 			};
 		};
 		AA0000032FA800000000SE03 /* XCRemoteSwiftPackageReference "sentry-cocoa" */ = {
