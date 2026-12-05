@@ -24,8 +24,8 @@ export interface User {
   // Admins see the feedback button. Absent from older servers.
   isAdmin?: boolean;
   // Google addresses connected through the Gmail add-on. Settings shows a
-  // Gmail section while there's one. Absent from older servers.
-  gmailAccounts?: string[];
+  // Gmail section while there's one.
+  gmailAccounts: string[];
   createdAt: string;
   updatedAt: string;
 }
