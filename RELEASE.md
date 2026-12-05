@@ -158,8 +158,12 @@ The Mac release is already on: `ENABLE_MAC_RELEASE` has been `true` since
 
 ### Operations
 
-- [ ] Scheduled export of production D1 (board item).
-- [ ] Rate limits on the signed-in API and web routes (board item).
+- [x] Scheduled export of production D1 (#922, #956): `d1-backup.yml`
+      exports `nylon-db` to the private R2 bucket `nylon-d1-backups` every
+      day at 10:00 UTC, and a lifecycle rule deletes exports after 90 days.
+      The first run on `main` passed, and `bun run db:backup:fetch` loaded
+      its export (2026-12-05).
+- [x] Rate limits on the signed-in API and web routes (#849, #861).
 - [x] Sentry alerts for new and regressed production issues, and an uptime
       check on `api.nylonimpossible.com/health` (2026-12-04). The website
       isn't monitored: the plan includes one uptime monitor, and the owner
@@ -199,14 +203,16 @@ Change these in Sentry, then update this note.
       (`src/web/src/components/LandingPage.tsx`). The form was removed on
       2026-12-02: Clerk's access mode is Open for App Review, and Clerk
       refuses a waitlist join in that mode. Prepare a PR that adds sign-up
-      and App Store links, and merge it on launch day.
+      and App Store links, and merge it on launch day: #957, a draft.
 
 ### Support
 
-- [ ] An issue template for bug reports and requests.
+- [x] An issue template for bug reports and requests (#850, #860).
 - [ ] A link to it in the apps (settings) and on the App Store listing.
-- [ ] The foreman acts on an outside user's issue only after the owner
-      labels it, and only on the text the owner read (board item).
+      The apps have it: Settings' Report a problem (#850, #860). Tick this
+      when the App Store listing's support URL points to it too.
+- [x] The foreman acts on an outside user's issue only after the owner
+      labels it, and only on the text the owner read (#851, #862).
 
 ## Launch day
 
