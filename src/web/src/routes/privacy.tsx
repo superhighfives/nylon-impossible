@@ -75,17 +75,23 @@ function PrivacyPage() {
           Nothing else from Gmail is stored.
         </p>
         <p>
+          {/* copy-lint-ignore: names the Settings screen and its Disconnect Gmail button */}
           To remove this data, choose Disconnect Gmail in Settings, or delete
           your Nylon account. Disconnecting removes the link to your Google
           account; todos you added from Gmail stay until you delete them.
         </p>
+        {/* Google's verification looks for this sentence and these names as
+            Google writes them, so the case check skips them. */}
         <p>
+          {/* copy-lint-ignore: Google's wording */}
           The app's use and transfer of information received from Google APIs
           adheres to the{" "}
           <a href={USER_DATA_POLICY} className={LINK}>
+            {/* copy-lint-ignore: the policy's title */}
             Google API Services User Data Policy
           </a>
-          , including the Limited Use requirements.
+          {/* copy-lint-ignore: Google's term */}, including the Limited Use
+          requirements.
         </p>
       </LegalSection>
 
