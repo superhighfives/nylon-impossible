@@ -44,6 +44,13 @@ export const users = sqliteTable(
     lastSweepMovedToSomeday: integer("last_sweep_moved_to_someday")
       .notNull()
       .default(0),
+    // Set by Disconnect Gmail (`DELETE /users/me/gmail`). While it's set, the
+    // Gmail panel doesn't link a Google account to this user by matching email
+    // (`resolveNylonUser`, step 2); connecting from the panel's "Connect Nylon"
+    // card clears it.
+    gmailDisconnectedAt: integer("gmail_disconnected_at", {
+      mode: "timestamp",
+    }),
     createdAt: integer("created_at", { mode: "timestamp" })
       .notNull()
       .default(sql`(unixepoch())`),

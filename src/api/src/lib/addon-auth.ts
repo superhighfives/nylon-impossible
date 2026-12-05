@@ -114,6 +114,8 @@ export type ResolveNylonUserResult =
  *      connection matches this verified identity (by provider user id, falling
  *      back to email), record the link, and proceed. Covers the common
  *      "signed up with the same Google account" case with zero friction.
+ *      Skipped for an account that chose Disconnect Gmail
+ *      (`users.gmail_disconnected_at`) until it connects from the panel again.
  *   3. No match — return `unlinked` so the caller can show a connect card.
  */
 export async function resolveNylonUser(
@@ -146,13 +148,18 @@ export async function resolveNylonUser(
     );
     if (clerkUserId) {
       // Confirm the Nylon account exists locally before recording the link —
-      // the FK requires a users row, and webhooks create it on sign-up.
+      // the FK requires a users row, and webhooks create it on sign-up. An
+      // account that chose Disconnect Gmail isn't linked again by email: only
+      // the panel's "Connect Nylon" card (`connectGmailAddon`) relinks it.
       const [user] = await db
-        .select({ id: users.id })
+        .select({
+          id: users.id,
+          gmailDisconnectedAt: users.gmailDisconnectedAt,
+        })
         .from(users)
         .where(eq(users.id, clerkUserId))
         .limit(1);
-      if (user) {
+      if (user && !user.gmailDisconnectedAt) {
         await db
           .insert(gmailAddonLinks)
           .values({ googleSub, clerkUserId, email })
