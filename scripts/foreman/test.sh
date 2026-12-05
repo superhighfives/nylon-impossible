@@ -1474,9 +1474,9 @@ expect "the preview wait is one foreground loop"  "yes no"  \
 # shellcheck disable=SC2016 # the prompt's text, unexpanded
 dd_flag='-derivedDataPath "$FOREMAN_DERIVED_DATA"'
 expect "the build prompt names the DerivedData path"  "yes yes"  \
-  "$(build_rules 9 | tr '\n' ' ' | grep -qF "test with xcodebuild, with \`$dd_flag\`" && echo yes) $(prompt_for 9 | grep -qF "$dd_flag" && echo yes)"
+  "$(build_rules 9 | tr '\n' ' ' | grep -qF "test with xcodebuild, with \`$dd_flag\`" && echo yes) $(prompt_for 9 | grep -qF -- "$dd_flag" && echo yes)"
 expect "and so do the triage, round and spec prompts"  "yes yes yes"  \
-  "$(feedback_prompt 9 | grep -qF "$dd_flag" && echo yes) $(round_prompt 9 foreman/9-x 9 1 'r' '' | grep -qF "$dd_flag" && echo yes) $(spec_prompt 9 draft | grep -qF "$dd_flag" && echo yes)"
+  "$(feedback_prompt 9 | grep -qF -- "$dd_flag" && echo yes) $(round_prompt 9 foreman/9-x 9 1 'r' '' | grep -qF -- "$dd_flag" && echo yes) $(spec_prompt 9 draft | grep -qF -- "$dd_flag" && echo yes)"
 event() { :; }
 
 echo "before/after shots"
