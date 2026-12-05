@@ -36,6 +36,7 @@ struct Nylon_ImpossibleApp: App {
     init() {
         SharedClerk.configure(options: Self.clerkOptions)
         Self.initSentry()
+        Self.reportMissingAccessGroup()
         #if os(iOS)
         registerBackgroundTasks()
         #endif
@@ -149,6 +150,19 @@ struct Nylon_ImpossibleApp: App {
             options.attachScreenshot = false
             options.attachViewHierarchy = false
             #endif
+        }
+    }
+
+    /// A Release build whose keychain probe found no access group puts
+    /// ClerkKit back in the file keychain on the Mac, and the menu bar hangs
+    /// return (#942); on iOS the widget can't share the session. The probe
+    /// runs before Sentry starts, so it only logs, and this reports it once
+    /// Sentry is up. Debug builds on the Mac never use the group.
+    private static func reportMissingAccessGroup() {
+        guard BuildKind.current == .release, SharedClerk.accessGroup == nil else { return }
+        SentrySDK.capture(message: "Keychain access group unavailable") { scope in
+            scope.setTag(value: "SharedClerk.accessGroup", key: "area")
+            scope.setLevel(.error)
         }
     }
 
