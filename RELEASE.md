@@ -158,10 +158,11 @@ The Mac release is already on: `ENABLE_MAC_RELEASE` has been `true` since
 
 ### Operations
 
-- [ ] Scheduled export of production D1 (#922, #956): `d1-backup.yml`
+- [x] Scheduled export of production D1 (#922, #956): `d1-backup.yml`
       exports `nylon-db` to the private R2 bucket `nylon-d1-backups` every
-      day at 10:00 UTC. Tick this after the first run on `main` succeeds
-      and `bun run db:backup:fetch` loads it.
+      day at 10:00 UTC, and a lifecycle rule deletes exports after 90 days.
+      The first run on `main` passed, and `bun run db:backup:fetch` loaded
+      its export (2026-12-05).
 - [x] Rate limits on the signed-in API and web routes (#849, #861).
 - [x] Sentry alerts for new and regressed production issues, and an uptime
       check on `api.nylonimpossible.com/health` (2026-12-04). The website
