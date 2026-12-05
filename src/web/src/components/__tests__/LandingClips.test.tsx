@@ -26,6 +26,9 @@ vi.mock("@clerk/tanstack-react-start", () => ({
   SignInButton: ({ children }: { children: ReactNode }) => (
     <div>{children}</div>
   ),
+  SignUpButton: ({ children }: { children: ReactNode }) => (
+    <div>{children}</div>
+  ),
 }));
 
 vi.mock("@tanstack/react-router", () => ({
