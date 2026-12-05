@@ -1209,7 +1209,14 @@ RETRY_PROMPT="Your last run ended before it finished: no PR, spec, push or quest
 headless() { # timeout prompt [claude flag...] -> headless claude in the current directory, killed (exit 142) at the timeout
   local t="$1"; shift
   # Its xcodebuild runs go in the worktree's own DerivedData, which goes
-  # with the worktree (#960). Created on first use, by xcodebuild.
+  # with the worktree (#960). Created on first use, by xcodebuild. Only a
+  # directory in $WORKTREES has one: cleanup_worktrees deletes any wt-<n>
+  # with no $WORKTREES/<n>, so a run anywhere else would lose its builds
+  # each tick. Refuse it instead.
+  if [ "$(dirname "$PWD")" != "$WORKTREES" ]; then
+    log "headless run outside $WORKTREES ($PWD) refused: its DerivedData would be swept"
+    return 2
+  fi
   env "${HEADLESS_ENV[@]}" FOREMAN_DERIVED_DATA="$(worktree_derived "$(basename "$PWD")")" \
     perl -e 'alarm shift; exec @ARGV' "$t" "$SHIM" claude -p "$@"
 }

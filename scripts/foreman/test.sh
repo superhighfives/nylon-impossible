@@ -1344,13 +1344,14 @@ gh() {
   esac
 }
 
-shim_reset
-real_run_claude "$tmp" "$tmp/run.log" "hi"
-expect "run_claude: no background tasks, an hour per Bash call"  "env 1 3600000"  "$(shim_envs)"
 mkdir -p "$WORKTREES/42"; shim_reset
 real_run_claude "$WORKTREES/42" "$tmp/run.log" "hi"
+expect "run_claude: no background tasks, an hour per Bash call"  "env 1 3600000"  "$(shim_envs)"
 expect "and its xcodebuild runs go in the worktree's own DerivedData (#960)"  "derived $DERIVED/wt-42"  "$(grep '^derived ' "$SHIM_LOG")"
 rm -rf "$WORKTREES/42"
+shim_reset; st=0
+real_run_claude "$tmp" "$tmp/run.log" "hi" || st=$?
+expect "a run outside \$WORKTREES is refused: the sweep would delete its DerivedData"  "2 0"  "$st $(shim_calls)"
 
 shim_reset
 routine_claude scout "hi" --restricted >/dev/null
