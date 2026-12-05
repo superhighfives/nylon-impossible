@@ -11,7 +11,7 @@
  * Marketplace").
  */
 
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
@@ -90,7 +90,7 @@ export async function generate(outDir = LISTING_DIR): Promise<string[]> {
       : // The favicon fills the square; its own margin frames the mark.
         await render(width, height, width, colour("canvas"), colour("ink"));
     const path = join(outDir, file);
-    await sharp(png).toFile(path);
+    writeFileSync(path, png);
     written.push(path);
   }
   return written;

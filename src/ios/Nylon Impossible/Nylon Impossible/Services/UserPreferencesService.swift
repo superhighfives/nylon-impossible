@@ -208,14 +208,14 @@ final class UserPreferencesService {
     func disconnectGmail() async throws {
         try await GmailDisconnect.run(
             disconnect: { try await apiService.disconnectGmail() },
-            refreshUser: { await refreshGmailAccounts(disconnected: true) }
+            refreshUser: { await refreshGmailAccounts() }
         )
     }
 
     /// Hides the section straight away, then asks the server what's still
     /// connected. A failed refresh keeps it hidden: the disconnect went through.
-    private func refreshGmailAccounts(disconnected: Bool) async {
-        if disconnected { gmailAccounts = [] }
+    private func refreshGmailAccounts() async {
+        gmailAccounts = []
         do {
             if let accounts = try await apiService.getMe().gmailAccounts {
                 gmailAccounts = accounts
