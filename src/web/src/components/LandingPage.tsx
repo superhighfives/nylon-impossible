@@ -1,4 +1,4 @@
-import { SignInButton } from "@clerk/tanstack-react-start";
+import { SignInButton, SignUpButton } from "@clerk/tanstack-react-start";
 import { Link } from "@tanstack/react-router";
 import { Fragment } from "react";
 import { Button } from "./ui";
@@ -9,8 +9,10 @@ export const LANDING_COPY = {
   lead: "Nylon is a todo list shaped by time.",
   subhead:
     "Things you don't get to move along on their own, and done means gone. The same on the web, iPhone and Mac.",
-  eyebrow: "Coming soon",
 };
+
+/** The iPhone and Mac app: one App Store record (Universal Purchase). */
+export const APP_STORE_URL = "https://apps.apple.com/app/id6759636150";
 
 /** The three horizons, in the order todos move through them. */
 const horizons = [
@@ -143,17 +145,27 @@ export function LandingPage() {
               ))}
             </h1>
             <div className="space-y-6 lg:pb-3">
-              {/* Yellow only in dark: thin yellow lines and text don't hold
-                  up on white (PRINCIPLES.md, Brand accent). */}
-              <p className="inline-block rounded-full border border-n-hairline px-3 py-1 text-n-landing-badge text-n-ink dark:border-n-brand dark:text-n-brand">
-                {LANDING_COPY.eyebrow}
-              </p>
               <p className="text-n-landing-lede text-n-ink-muted text-pretty">
                 <strong className="font-semibold text-n-ink">
                   {LANDING_COPY.lead}
                 </strong>{" "}
                 {LANDING_COPY.subhead}
               </p>
+              <div className="flex flex-col gap-3 sm:flex-row">
+                <SignUpButton mode="modal">
+                  <Button variant="primary" size="lg" className="sm:w-auto">
+                    Create account
+                  </Button>
+                </SignUpButton>
+                <Button
+                  render={<a href={APP_STORE_URL} />}
+                  variant="outline"
+                  size="lg"
+                  className="sm:w-auto"
+                >
+                  Download on the App Store
+                </Button>
+              </div>
             </div>
           </section>
 

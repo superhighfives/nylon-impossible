@@ -1,10 +1,13 @@
 import { render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { LANDING_COPY, LandingPage } from "../LandingPage";
+import { APP_STORE_URL, LANDING_COPY, LandingPage } from "../LandingPage";
 
 vi.mock("@clerk/tanstack-react-start", () => ({
   SignInButton: ({ children }: { children: ReactNode }) => (
+    <div>{children}</div>
+  ),
+  SignUpButton: ({ children }: { children: ReactNode }) => (
     <div>{children}</div>
   ),
 }));
@@ -18,14 +21,16 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 describe("LandingPage", () => {
-  it("says coming soon, with one Sign in and no way to sign up or join a waitlist", () => {
+  it("offers Create account and the App Store, and no longer says coming soon", () => {
     render(<LandingPage />);
-    expect(screen.getByText(LANDING_COPY.eyebrow)).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Sign in" }).length).toBe(1);
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.queryByText("Coming soon")).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Create account" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("button", { name: "Create account" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Download on the App Store" }),
+    ).toHaveAttribute("href", APP_STORE_URL);
+    expect(screen.getAllByRole("button", { name: "Sign in" }).length).toBe(1);
   });
 
   it("leads with the headline and subhead", () => {
