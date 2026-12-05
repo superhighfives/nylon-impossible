@@ -36,6 +36,11 @@
 //  ("Done · Undo") and a "Couldn’t …" one: on the iPhone, and in the Mac's
 //  menu bar popover, where the toast sits in the header.
 //
+//  settingserror draws Settings after a theme or timezone change didn't
+//  save: on the iPhone the Settings sheet with the red toast "Couldn’t
+//  change the theme", and on the Mac the Settings window with both red
+//  lines, "Couldn’t change the theme" and "Couldn’t change the timezone".
+//
 //  States for the quality pass, on the iPhone: signin (the signed-out
 //  screen), loading (no lists yet: "Getting your lists…"), empty (nothing in
 //  Today, two waiting in This week), syncerror (Today under the sync error
@@ -54,6 +59,8 @@ enum ScreenRoute: String, CaseIterable {
     case signin, loading, empty, syncerror, perf
     /// The toast's yellow look and its red failure look, held on screen.
     case toast, toasterror
+    /// Settings after a theme or timezone change failed (see above).
+    case settingserror
     /// macOS: the menu bar popover, drawn in a window.
     case menubar
     /// macOS: the feedback form, as Send feedback… opens it from the popover.
@@ -176,7 +183,7 @@ struct ScreenRouteRoot: View {
             WidgetGallery(container: container)
                 .preferredColorScheme(ScreenRoute.forcesDark ? .dark : .light)
         #if os(macOS)
-        case .settings, .account:
+        case .settings, .account, .settingserror:
             let settings = MacSettingsView(tab: route == .account ? .account : .general)
                 .environment(preferences)
                 .environment(syncService)
@@ -262,16 +269,17 @@ struct ScreenRouteRoot: View {
 }
 
 extension ToastCenter {
-    /// The `toast` and `toasterror` routes' toast, up for the whole run so
-    /// a screenshot can't miss it. A no-op on any other route.
+    /// The `toast`, `toasterror` and `settingserror` routes' toast, up for
+    /// the whole run so a screenshot can't miss it. A no-op on any other
+    /// route.
     func showForScreenshot(_ route: ScreenRoute) {
-        guard route == .toast || route == .toasterror else { return }
+        guard [.toast, .toasterror, .settingserror].contains(route) else { return }
         duration = .seconds(3600)
-        if route == .toasterror {
-            showError("Couldn’t save that change")
-            return
+        switch route {
+        case .toasterror: showError("Couldn’t save that change")
+        case .settingserror: showError(ToastCopy.themeFailed)
+        default: show("Done", action: {})
         }
-        show("Done", action: {})
     }
 }
 

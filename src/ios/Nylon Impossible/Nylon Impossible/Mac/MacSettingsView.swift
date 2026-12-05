@@ -48,20 +48,33 @@ struct MacGeneralSettings: View {
     @Environment(UserPreferencesService.self) private var preferences
     @Environment(MacSettings.self) private var settings
     @Environment(MacLoginItem.self) private var loginItem
+    @Environment(\.screenRoute) private var screenRoute
     @State private var isRecording = false
+    /// A theme or zone change that didn't save, shown in red under its
+    /// control as open at login's failure is: this window has no toast.
+    /// Each is cleared by the next try at its own control.
+    @State private var themeFailed = false
+    @State private var timezoneFailed = false
 
     var body: some View {
         Form {
             Section {
                 Picker("Appearance", selection: Binding(
                     get: { preferences.theme },
-                    set: { value in Task { await preferences.setTheme(value) } }
+                    set: { value in
+                        themeFailed = false
+                        Task { themeFailed = !(await preferences.setTheme(value)) }
+                    }
                 )) {
                     Text("System").tag("system")
                     Text("Light").tag("light")
                     Text("Dark").tag("dark")
                 }
                 .pickerStyle(.segmented)
+                if themeFailed {
+                    Text(ToastCopy.themeFailed)
+                        .foregroundStyle(Theme.Colors.overdue)
+                }
             } footer: {
                 Text("Synced across your devices")
                     .foregroundStyle(.secondary)
@@ -71,12 +84,11 @@ struct MacGeneralSettings: View {
                 Toggle("Set timezone automatically", isOn: Binding(
                     get: { preferences.timezoneAuto },
                     set: { automatic in
-                        Task {
-                            if automatic {
-                                await preferences.setAutomaticTimezone()
-                            } else {
-                                await preferences.setManualTimezone(preferences.timezone)
-                            }
+                        let zone = preferences.timezone
+                        changeTimezone {
+                            automatic
+                                ? await preferences.setAutomaticTimezone()
+                                : await preferences.setManualTimezone(zone)
                         }
                     }
                 ))
@@ -85,12 +97,16 @@ struct MacGeneralSettings: View {
                 } else {
                     Picker("Timezone", selection: Binding(
                         get: { preferences.timezone },
-                        set: { zone in Task { await preferences.setManualTimezone(zone) } }
+                        set: { zone in changeTimezone { await preferences.setManualTimezone(zone) } }
                     )) {
                         ForEach(Self.zones(including: preferences.timezone), id: \.self) { zone in
                             Text(TimezoneLabel.text(zone)).tag(zone)
                         }
                     }
+                }
+                if timezoneFailed {
+                    Text(ToastCopy.timezoneFailed)
+                        .foregroundStyle(Theme.Colors.overdue)
                 }
             } footer: {
                 Text("Today moves to this week, and this week to someday, at your local midnight. A todo gets at least a full day in today.")
@@ -142,7 +158,20 @@ struct MacGeneralSettings: View {
         }
         .formStyle(.grouped)
         // Login Items can change in System Settings while this is closed.
-        .onAppear { loginItem.refresh() }
+        .onAppear {
+            loginItem.refresh()
+            if screenRoute == .settingserror {
+                themeFailed = true
+                timezoneFailed = true
+            }
+        }
+    }
+
+    /// A zone pick or a flip of "Set timezone automatically": clears the
+    /// timezone line, and shows it again if this try doesn't save either.
+    private func changeTimezone(_ change: @escaping () async -> Bool) {
+        timezoneFailed = false
+        Task { timezoneFailed = !(await change()) }
     }
 
     /// Every zone the system knows, with the current one first if it isn't

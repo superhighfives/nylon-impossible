@@ -42,4 +42,11 @@ struct ToastCopyTests {
     func noDue() {
         #expect(ToastCopy.added(count: 1, listName: "today", dueLabel: nil) == "Added to today")
     }
+
+    @Test("Settings' failures use the web's words, curly apostrophe and all")
+    func settingsFailures() {
+        // The literals in src/web/src/components/phone/SettingsScreen.tsx.
+        #expect(ToastCopy.themeFailed == "Couldn\u{2019}t change the theme")
+        #expect(ToastCopy.timezoneFailed == "Couldn\u{2019}t change the timezone")
+    }
 }
