@@ -47,8 +47,10 @@ label, as the user adds it; nothing else from the message is stored.
 1. **Create / pick a Google Cloud project** and note its project number.
 2. **Enable the Google Workspace Add-ons API** and the Gmail API for the project
    (`console.cloud.google.com/apis/library`).
-3. **Configure the OAuth consent screen** (Internal is fine for developer
-   install). Add the two scopes above.
+3. **Configure the OAuth consent screen** as **External**, so people outside
+   the project can install the add-on once it's listed. Add the two scopes
+   above. The rest of the consent screen (branding, URLs, verification) is
+   step 2 of "Publishing to the Marketplace" below.
 4. **Set the API config** (`config.js`/env) so the API Worker knows the audience
    and connect secret — see "Worker configuration" below.
 
@@ -75,8 +77,114 @@ the card JSON by editing the builders in `src/api/src/lib/addon-cards.ts` and
 redeploying the Worker — no add-on redeploy is needed unless the trigger
 endpoints or scopes change.
 
-Ship **unlisted / developer-installed** first; a public Workspace Marketplace
-listing (with its heavier review) can come later.
+Ship **unlisted / developer-installed** first, then publish the listing below
+after launch.
+
+## Publishing to the Marketplace
+
+The owner's runbook for the public Workspace Marketplace listing (#924), done in
+one sitting after launch, in a local session. Everything it needs from the repo
+is already in place: the privacy policy's "Gmail add-on" section, `/support`,
+and the listing copy and assets in [`listing/`](listing/). Two Google reviews
+follow, and neither costs money:
+
+- **OAuth verification.** `gmail.addons.current.message.metadata` is a
+  *sensitive* scope, so an External app needs Google's verification before
+  users see it without the "unverified app" warning, past a 100-user cap.
+  Sensitive, not restricted, so there's no paid CASA security assessment (see
+  "Scopes" above for why we don't ask for `gmail.readonly`).
+- **Marketplace review** of the listing itself.
+
+Before you start: `/privacy` (scroll to "Gmail add-on") and `/support` are live
+on `https://www.nylonimpossible.com`, signed out.
+
+1. **Verify the domain.** Open
+   [Google Search Console](https://search.google.com/search-console), signed in
+   with the Google account that owns the Cloud project. Add property → Domain →
+   `nylonimpossible.com`. Copy the `google-site-verification=…` value it shows.
+   In the Cloudflare dashboard, `nylonimpossible.com` → DNS → Records → Add
+   record: type `TXT`, name `@`, content the value you copied, TTL Auto. Back in
+   Search Console, Verify (it can take a few minutes to see the record).
+2. **Set up the consent screen.** In the Cloud project, open
+   [Google Auth Platform](https://console.cloud.google.com/auth/overview)
+   (formerly "OAuth consent screen"):
+   - **Audience:** User type **External**. Publishing status **In production**
+     (Publish app).
+   - **Branding:** App name `Nylon`; user support email your own; app logo
+     `listing/icon-128.png`; Application home page
+     `https://www.nylonimpossible.com`; Application privacy policy link
+     `https://www.nylonimpossible.com/privacy`; Application terms of service
+     link `https://www.nylonimpossible.com/terms`; Authorised domains
+     `nylonimpossible.com`; developer contact email your own.
+   - **Data access:** Add or remove scopes → the two in `deployment.json`
+     (`gmail.addons.execute` and `gmail.addons.current.message.metadata`). For
+     each, paste its justification from `listing/listing.md`, "Scope
+     justification".
+3. **Record the demo video and submit for verification.** Record the screen
+   (QuickTime → New screen recording), in this order:
+   1. Sign in to Nylon on the web with a Google account.
+   2. Open Gmail, open the Nylon panel and connect it ("Connect Nylon").
+   3. Open an email; the panel offers it as a todo.
+   4. Add it to Nylon, then show the todo in Nylon with its link to the email.
+   5. Show the consent dialog that names
+      `gmail.addons.current.message.metadata` (uninstall and reinstall the
+      add-on, or use a second Google account, to see it again). Make sure the
+      browser's address bar shows the OAuth client's ID in the consent URL.
+
+   Upload it to YouTube as **Unlisted**. In Google Auth Platform →
+   Verification centre, start verification, paste the video's link and the
+   scope justification, and submit. Google replies by email, often asking
+   follow-up questions; answer them there.
+4. **Take the screenshots** in real Gmail, in Chrome, with the window's page
+   area at exactly 1280×800 (a Nylon test account with a few todos in Today
+   and This week reads best):
+   1. **The homepage card:** Gmail's inbox with the Nylon panel open, showing
+      the composer, Today and This week.
+   2. **A message's card:** an email open, with the panel offering "Add to
+      Nylon".
+   3. **A todo added from a message:** after adding it, the panel's toast and
+      the new todo in its list.
+
+   Save them as PNGs. Check each is 1280×800 (`sips -g pixelWidth -g
+   pixelHeight shot.png`) before uploading.
+5. **Create the listing.** In the Cloud project, enable the
+   [Google Workspace Marketplace SDK](https://console.cloud.google.com/apis/library/appsmarket-component.googleapis.com).
+   Open it, then:
+   - **App configuration:** App visibility **Public**; installation settings
+     Individual + Admin install; app integration **Google Workspace add-on**,
+     with **Deployment ID** the existing one (`gcloud workspace-add-ons
+     deployments describe nylon --project="$PROJECT"`). The OAuth scopes are
+     the two from `deployment.json`. Developer name, website and email are
+     yours. Save.
+   - **Store listing:** language English; application name, short and
+     detailed descriptions from `listing/listing.md`; category Productivity;
+     icons `listing/icon-32.png`, `icon-48.png`, `icon-96.png` and
+     `icon-128.png`; card banner `listing/banner-220x140.png`; the three
+     screenshots from step 4; Terms of service URL
+     `https://www.nylonimpossible.com/terms`, Privacy policy URL
+     `https://www.nylonimpossible.com/privacy` and Support URL
+     `https://www.nylonimpossible.com/support`. Save draft.
+6. **Give Google's reviewers a test account, then submit.** Make a Nylon
+   account for review (sign up on the web with an email and password, not
+   Google, so it isn't tied to yours) and add a few todos. Put its email and
+   password in the listing's notes for reviewers (Store listing → "Additional
+   information", or the review form's test-account field). Then Store listing
+   → **Publish**. Google emails the result; the listing goes live when both the
+   verification and the Marketplace review pass.
+
+Nothing in the repo changes for publishing: `deployment.json`, the scopes and
+the endpoints stay as they are.
+
+### Disconnecting
+
+Settings on the web, the iPhone and the Mac has **Disconnect Gmail** while a
+Google account is connected. It removes every `gmail_addon_links` row for the
+account (`DELETE /users/me/gmail`) and sets `users.gmail_disconnected_at`, so
+the panel stops linking the account again by email (`resolveNylonUser`, step
+2) and shows the "Connect Nylon" card. Connecting from that card clears it.
+Todos added from Gmail stay. Uninstalling the add-on in Gmail doesn't tell us
+anything (Google doesn't notify HTTP-endpoint add-ons), so the link stays
+until the user disconnects or deletes their account.
 
 ## Worker configuration
 

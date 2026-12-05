@@ -29,7 +29,7 @@ import {
   updateTodoUrl,
 } from "./handlers/todo-urls";
 import { getTodo, listTodos } from "./handlers/todos";
-import { deleteMe, getMe, updateMe } from "./handlers/users";
+import { deleteMe, disconnectGmail, getMe, updateMe } from "./handlers/users";
 import { v1List, v1Lists, v1ListTodos, v1Todo } from "./handlers/v1";
 import { clerkWebhook } from "./handlers/webhooks";
 import { createWsTicket } from "./handlers/ws-ticket";
@@ -158,6 +158,8 @@ app.delete("/users/me", deleteMe);
 app.get("/users/me/api-token", getApiToken);
 app.post("/users/me/api-token", createApiToken);
 app.delete("/users/me/api-token", deleteApiToken);
+
+app.delete("/users/me/gmail", disconnectGmail);
 
 // Public read-only API, v1. Only grows; a breaking change ships as /v2.
 app.get("/v1/lists", v1Lists);

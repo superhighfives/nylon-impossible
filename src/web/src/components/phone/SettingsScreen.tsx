@@ -17,6 +17,7 @@ import {
 import {
   type Theme,
   useDeleteCurrentUser,
+  useDisconnectGmail,
   useUpdateUser,
   useUser,
 } from "@/hooks/useUser";
@@ -53,8 +54,8 @@ const EXTERNAL_LINK =
 
 /**
  * Settings for the phone: theme, the timezone (Automatic follows this device;
- * picking a zone by hand turns Automatic off), the personal API token, and
- * account deletion. Each choice saves the moment it's made.
+ * picking a zone by hand turns Automatic off), the personal API token, Gmail
+ * (while it's connected), and account deletion. Each choice saves the moment it's made.
  */
 export function SettingsScreen({
   open,
@@ -179,6 +180,8 @@ export function SettingsScreen({
       </section>
 
       <ApiTokenSection open={open} />
+
+      <GmailSection accounts={user?.gmailAccounts ?? []} />
 
       <section className={SECTION}>
         <h2 className={LABEL}>About</h2>
@@ -407,6 +410,52 @@ function ApiTokenSection({ open }: { open: boolean }) {
           </p>
         </>
       )}
+    </section>
+  );
+}
+
+/**
+ * Gmail, shown only while a Google account is connected through the add-on.
+ * Disconnect Gmail asks first, as Revoke does: there's no Undo, because only
+ * the panel in Gmail can start the signed connect flow again. It deletes no
+ * todos, so it's in ink, not red.
+ */
+function GmailSection({ accounts }: { accounts: string[] }) {
+  const disconnect = useDisconnectGmail();
+  if (accounts.length === 0) return null;
+
+  const run = () => {
+    if (
+      !window.confirm(
+        "Disconnect Gmail? The Nylon panel in Gmail will ask you to connect again.",
+      )
+    ) {
+      return;
+    }
+    disconnect.mutate(undefined, {
+      onSuccess: () => toast.success("Gmail disconnected"),
+      onError: () => toast.error("Couldn’t disconnect Gmail"),
+    });
+  };
+
+  return (
+    <section className={SECTION}>
+      <h2 className={LABEL}>Gmail</h2>
+      <p className="text-n-phone-item break-words text-n-ink">
+        Connected as {accounts.join(", ")}
+      </p>
+      <button
+        type="button"
+        onClick={run}
+        disabled={disconnect.isPending}
+        className={`${BUTTON} mt-3 text-n-ink`}
+      >
+        Disconnect Gmail
+      </button>
+      <p className={HINT}>
+        The Nylon panel in Gmail will ask you to connect again. To remove the
+        panel, uninstall the add-on in Gmail.
+      </p>
     </section>
   );
 }

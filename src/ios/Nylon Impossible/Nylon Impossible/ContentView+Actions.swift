@@ -204,7 +204,7 @@ extension ContentView {
             #if DEBUG
             actions.toasts.showForScreenshot(route)
             #endif
-        case .link, .share, .sharetext, .widgets, .signin, .menubar, .feedback: break
+        case .link, .share, .sharetext, .widgets, .signin, .menubar, .feedback, .account: break
         case .week: viewModel.page = .thisWeek
         case .someday: viewModel.page = .someday
         case .lists: viewModel.page = .lists

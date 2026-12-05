@@ -3,15 +3,16 @@
  * "Connect Nylon" card linking here with a signed `state`; once the user is
  * authenticated with Clerk we verify the state and record the
  * `{ googleSub → clerkUserId }` link so their Gmail panel resolves to this
- * account from then on.
+ * account from then on. Connecting also undoes Disconnect Gmail's block on
+ * linking by email (`recordGmailAddonLink`).
  */
 
 import { env } from "cloudflare:workers";
 import { verifyAddonState } from "@nylon-impossible/shared/addon-state";
+import { recordGmailAddonLink } from "@nylon-impossible/shared/gmail-link";
 import { createServerFn } from "@tanstack/react-start";
 import { Effect } from "effect";
 import { ValidationError } from "@/lib/errors";
-import { gmailAddonLinks } from "@/lib/schema";
 import { dbTry, runEffect, withAuthenticatedUser } from "@/lib/utils";
 
 // The HMAC secret is set with `cf workers secrets update`, so it isn't in the
@@ -60,20 +61,14 @@ export const connectGmailAddon = createServerFn({ method: "POST" })
         }
 
         const email = payload.email ?? user.email;
+        // Re-points an existing link at this user, and turns the panel's
+        // email fast path back on after Disconnect Gmail.
         yield* dbTry("recordGmailAddonLink", () =>
-          db
-            .insert(gmailAddonLinks)
-            .values({
-              googleSub: payload.googleSub,
-              clerkUserId: user.id,
-              email,
-            })
-            // Re-connecting (or connecting a Google identity previously bound
-            // to another account) re-points the link at the current user.
-            .onConflictDoUpdate({
-              target: gmailAddonLinks.googleSub,
-              set: { clerkUserId: user.id, email },
-            }),
+          recordGmailAddonLink(db, {
+            googleSub: payload.googleSub,
+            clerkUserId: user.id,
+            email,
+          }),
         );
 
         return { connected: true as const };

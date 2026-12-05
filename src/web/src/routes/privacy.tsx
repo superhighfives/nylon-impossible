@@ -7,10 +7,13 @@ export const Route = createFileRoute("/privacy")({
 });
 
 const CONTACT_EMAIL = "hi@charliegleason.com";
+const USER_DATA_POLICY =
+  "https://developers.google.com/terms/api-services-user-data-policy";
+const LINK = "rounded-sm text-n-ink underline hover:no-underline n-focus";
 
 function PrivacyPage() {
   return (
-    <LegalPage title="Privacy policy" lastUpdated="October 18, 2026">
+    <LegalPage title="Privacy policy" lastUpdated="December 4, 2026">
       <p>
         This is the privacy policy for Nylon Impossible ("the app"). It explains
         what information the app collects, why, and what happens to it. The
@@ -61,6 +64,37 @@ function PrivacyPage() {
         </ul>
       </LegalSection>
 
+      <LegalSection heading="Gmail add-on">
+        <p>
+          The Gmail add-on is optional. When you open an email with it, it reads
+          that email's subject, sender and date from Google. It never reads the
+          body of an email or any other email. When you connect it, the app
+          stores your Google account's ID and email address, to know which Nylon
+          account it belongs to. When you add an email as a todo, its subject
+          becomes the todo's title and a link to the email is saved with it.
+          Nothing else from Gmail is stored.
+        </p>
+        <p>
+          {/* copy-lint-ignore: names the Settings screen and its Disconnect Gmail button */}
+          To remove this data, choose Disconnect Gmail in Settings, or delete
+          your Nylon account. Disconnecting removes the link to your Google
+          account; todos you added from Gmail stay until you delete them.
+        </p>
+        {/* Google's verification looks for this sentence and these names as
+            Google writes them, so the case check skips them. */}
+        <p>
+          {/* copy-lint-ignore: Google's wording */}
+          The app's use and transfer of information received from Google APIs
+          adheres to the{" "}
+          <a href={USER_DATA_POLICY} className={LINK}>
+            {/* copy-lint-ignore: the policy's title */}
+            Google API Services User Data Policy
+          </a>
+          {/* copy-lint-ignore: Google's term */}, including the Limited Use
+          requirements.
+        </p>
+      </LegalSection>
+
       <LegalSection heading="Keeping and deleting your data">
         <p>
           Your data is kept for as long as your account exists. You can
@@ -86,10 +120,7 @@ function PrivacyPage() {
       <LegalSection heading="Contact">
         <p>
           Questions about privacy? Email{" "}
-          <a
-            href={`mailto:${CONTACT_EMAIL}`}
-            className="rounded-sm text-n-ink underline hover:no-underline n-focus"
-          >
+          <a href={`mailto:${CONTACT_EMAIL}`} className={LINK}>
             {CONTACT_EMAIL}
           </a>
           .

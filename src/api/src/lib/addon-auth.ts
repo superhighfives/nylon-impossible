@@ -3,7 +3,7 @@ import { createMiddleware } from "hono/factory";
 import { createRemoteJWKSet, type JWTVerifyGetKey, jwtVerify } from "jose";
 import type { Env, GoogleIdTokenClaims } from "../types";
 import { clerkClient } from "./clerk";
-import { type Db, eq, gmailAddonLinks, users } from "./db";
+import { and, type Db, eq, gmailAddonLinks, isNull, sql, users } from "./db";
 import { apiError } from "./errors";
 
 // Google's public signing keys. `createRemoteJWKSet` fetches and caches them
@@ -114,6 +114,8 @@ export type ResolveNylonUserResult =
  *      connection matches this verified identity (by provider user id, falling
  *      back to email), record the link, and proceed. Covers the common
  *      "signed up with the same Google account" case with zero friction.
+ *      Skipped for an account that chose Disconnect Gmail
+ *      (`users.gmail_disconnected_at`) until it connects from the panel again.
  *   3. No match — return `unlinked` so the caller can show a connect card.
  */
 export async function resolveNylonUser(
@@ -145,19 +147,39 @@ export async function resolveNylonUser(
       email,
     );
     if (clerkUserId) {
-      // Confirm the Nylon account exists locally before recording the link —
-      // the FK requires a users row, and webhooks create it on sign-up.
-      const [user] = await db
-        .select({ id: users.id })
-        .from(users)
-        .where(eq(users.id, clerkUserId))
-        .limit(1);
-      if (user) {
-        await db
-          .insert(gmailAddonLinks)
-          .values({ googleSub, clerkUserId, email })
-          .onConflictDoNothing();
+      // Record the link only if the Nylon account exists locally (the FK
+      // requires a users row, and webhooks create it on sign-up) and hasn't
+      // chosen Disconnect Gmail: only the panel's "Connect Nylon" card
+      // (`connectGmailAddon`) relinks that one. One INSERT … SELECT, so a
+      // Disconnect landing mid-resolve can't be undone by a stale read.
+      const inserted = await db
+        .insert(gmailAddonLinks)
+        .select(
+          db
+            .select({
+              googleSub: sql<string>`${googleSub}`.as("google_sub"),
+              clerkUserId: users.id,
+              email: sql<string>`${email}`.as("email"),
+              createdAt: sql<Date>`(unixepoch())`.as("created_at"),
+            })
+            .from(users)
+            .where(
+              and(eq(users.id, clerkUserId), isNull(users.gmailDisconnectedAt)),
+            ),
+        )
+        .onConflictDoNothing()
+        .returning({ clerkUserId: gmailAddonLinks.clerkUserId });
+      if (inserted.length > 0) {
         return { status: "linked", userId: clerkUserId };
+      }
+      // A parallel resolve may have just recorded the same link.
+      const [raced] = await db
+        .select({ clerkUserId: gmailAddonLinks.clerkUserId })
+        .from(gmailAddonLinks)
+        .where(eq(gmailAddonLinks.googleSub, googleSub))
+        .limit(1);
+      if (raced) {
+        return { status: "linked", userId: raced.clerkUserId };
       }
     }
   }
