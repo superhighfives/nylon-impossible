@@ -35,6 +35,12 @@ done, pass or fail. Without a reason to keep builds apart, use Xcode's default D
 The foreman's own iOS jobs (UI tests, captures, fix-shots) keep theirs in `~/.foreman/derived`, capped
 at 15GB (`scripts/foreman/README.md`, "The iOS lane").
 
+The default rule doesn't hold in the foreman's worktrees (`~/.foreman/worktrees/<name>`, the operator
+included). There, every worktree path gets its own default folder, and 17 of those filled the Mac mini
+(63GB, 2026-12, #960). Pass `-derivedDataPath "$FOREMAN_DERIVED_DATA"`; the foreman's agents have it
+set. Where it isn't set, use `~/.foreman/derived/wt-<name>`. The foreman deletes that folder with the
+worktree.
+
 ## Bun
 
 Bun is the package manager and script runner; Node still runs the tools.
