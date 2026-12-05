@@ -1,4 +1,8 @@
 #!/bin/bash
+# Copies the LOCAL Miniflare database only (handy before `db:reset`). It never
+# touches production. Production D1 is exported daily to R2 by the "Back up
+# D1" workflow (.github/workflows/d1-backup.yml); fetch one of those with
+# `bun run db:backup:fetch`.
 set -e
 
 DB_STATE=".wrangler/state/v3/d1/miniflare-D1DatabaseObject"
