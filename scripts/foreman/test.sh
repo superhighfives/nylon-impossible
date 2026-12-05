@@ -112,7 +112,8 @@ mk claude-dir        'mkdir -p .claude/skills && echo x > .claude/skills/x.md'
 mk claude-settings   'mkdir -p .claude && echo {} > .claude/settings.json'
 mk claude-md         'echo "# rules" > CLAUDE.md'
 mk nested-agents     'echo "# web" > src/web/AGENTS.md'
-mk wrangler          'echo "{}" > src/web/wrangler.jsonc'
+mk worker-config     'echo "export default {};" > src/web/cloudflare.config.ts'
+mk root-worker-config 'echo "export default {};" > cloudflare.config.ts'
 mk fastlane          'mkdir -p ios/fastlane && echo x > ios/fastlane/Fastfile'
 mk foreman           'mkdir -p scripts/foreman && echo x > scripts/foreman/foreman.sh'
 mk version           'sed -i.bak "s/1.0/1.1/" app.xcodeproj/project.pbxproj && rm app.xcodeproj/project.pbxproj.bak'
@@ -132,7 +133,8 @@ expect ".claude/ skills aren't guarded"           ""                            
 expect_prefix "the rest of .claude/ is"           "changes agent instructions"                              "$(reason claude-settings)"
 expect_prefix "CLAUDE.md"                         "changes agent instructions"                              "$(reason claude-md)"
 expect_prefix "a nested AGENTS.md"                "changes agent instructions"                              "$(reason nested-agents)"
-expect_prefix "a nested wrangler.jsonc"           "touches Worker bindings"                                 "$(reason wrangler)"
+expect_prefix "a nested cloudflare.config.ts"     "touches Worker bindings"                                 "$(reason worker-config)"
+expect_prefix "a root cloudflare.config.ts"       "touches Worker bindings"                                 "$(reason root-worker-config)"
 expect_prefix "Fastlane"                          "touches Fastlane config"                                 "$(reason fastlane)"
 expect_prefix "the foreman"                       "changes the foreman itself"                              "$(reason foreman)"
 expect "a version bump"                           "bumps the app version or build number"                   "$(reason version)"

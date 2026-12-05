@@ -14,7 +14,7 @@ import { ValidationError } from "@/lib/errors";
 import { gmailAddonLinks } from "@/lib/schema";
 import { dbTry, runEffect, withAuthenticatedUser } from "@/lib/utils";
 
-// The HMAC secret is set with `wrangler secret put`, so it isn't in the
+// The HMAC secret is set with `cf workers secrets update`, so it isn't in the
 // generated Cloudflare.Env type — read it through a narrow cast.
 function stateSecret(): string | undefined {
   return (env as unknown as { GMAIL_ADDON_STATE_SECRET?: string })

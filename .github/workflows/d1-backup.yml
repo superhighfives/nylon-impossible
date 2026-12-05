@@ -52,7 +52,7 @@ jobs:
         working-directory: src/api
         run: |
           echo "KEY=d1/$(date -u +%Y/%m/%Y-%m-%dT%H%MZ).sql.gz" >> "$GITHUB_ENV"
-          bunx wrangler d1 export DB --remote --output "$RUNNER_TEMP/nylon-db.sql"
+          bunx wrangler d1 export nylon-db --remote --output "$RUNNER_TEMP/nylon-db.sql"
 
       - name: Check the export
         run: |

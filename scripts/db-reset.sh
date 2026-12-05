@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-DB_STATE=".wrangler/state/v3/d1/miniflare-D1DatabaseObject"
+DB_STATE=".cloudflare/state/v3/d1/miniflare-D1DatabaseObject"
 
 echo "Removing local D1 database..."
 rm -f "$DB_STATE"/*.sqlite*

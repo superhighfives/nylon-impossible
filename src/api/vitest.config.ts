@@ -37,7 +37,8 @@ export default defineConfig(async () => {
       cloudflareTest({
         isolatedStorage: false,
         singleWorker: true,
-        wrangler: { configPath: "./wrangler.test.jsonc" },
+        // cloudflare.config.ts, evaluated in Vitest's "test" mode (its testEnv).
+        config: true,
         miniflare: {
           // Silence the [vpw:debug]/[vpw:info] compatibility-flag chatter that
           // the Workers vitest plugin's miniflare prints for every isolate.

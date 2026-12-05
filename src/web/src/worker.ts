@@ -1,7 +1,7 @@
-// Cloudflare Worker entry (wrangler.jsonc `main` points here). It wraps the
-// TanStack Start server handler with @sentry/cloudflare so server-side errors —
-// SSR render throws and anything that bubbles out of a server function — are
-// captured and flushed via waitUntil. Handled-but-swallowed server-function
+// Cloudflare Worker entry (cloudflare.config.ts's `entrypoint` points here).
+// It wraps the TanStack Start server handler with @sentry/cloudflare so
+// server-side errors — SSR render throws and anything that bubbles out of a
+// server function — are captured and flushed via waitUntil. Handled-but-swallowed server-function
 // errors are reported separately from our own funnel in lib/utils.ts
 // (runEffect's causeToClientError), which runs inside this same request scope
 // so captureException finds the active client.

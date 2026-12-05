@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "set -a; [ -f .env ] && . ./.env; set +a; wrangler dev --persist-to ../../.wrangler/state",
-    "deploy": "wrangler deploy",
+    "dev": "set -a; [ -f .env ] && . ./.env; set +a; cf dev -- --persist-to ../../.cloudflare/state",
+    "deploy": "cf deploy --mode production",
     "test": "node scripts/test.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "biome lint --config-path ../..",
@@ -12,7 +12,7 @@
     "format": "biome format --write --config-path ../..",
     "check": "biome check --config-path ../..",
     "check:fix": "biome check --write --config-path ../..",
-    "cf-typegen": "wrangler types",
+    "cf-typegen": "cf workers types",
     "db:check-meta": "node scripts/check-migrations-meta.mjs"
   },
   "dependencies": {
@@ -26,12 +26,13 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "^1.0.0",
+    "@cloudflare/vitest-plugin": "1.10.3",
     "@cloudflare/workers-types": "^5.20261028.1",
+    "cf": "1.0.0-rc.7",
     "miniflare": "4.20260730.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.0.3",
-    "wrangler": "^4.125.0"
+    "wrangler": "4.171.0"
   }
 }

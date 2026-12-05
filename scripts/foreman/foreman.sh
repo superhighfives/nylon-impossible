@@ -265,7 +265,7 @@ section() { # file-contents(stdin) heading -> the "## heading" section, up to th
 guarded_path() { # path -> why it's guarded, or nothing
   case "$1" in
     .github/*)                                 echo "touches CI or repo automation ($1)" ;;
-    wrangler.jsonc|*/wrangler.jsonc)           echo "touches Worker bindings ($1)" ;;
+    cloudflare.config.ts|*/cloudflare.config.ts) echo "touches Worker bindings ($1)" ;;
     fastlane/*|*/fastlane/*)                   echo "touches Fastlane config ($1)" ;;
     scripts/foreman/*)                         echo "changes the foreman itself ($1)" ;;
     # The rules the agents work under, merging included: the foreman runs

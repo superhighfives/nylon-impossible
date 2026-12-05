@@ -61,9 +61,11 @@ jobs:
           VITE_CLERK_PUBLISHABLE_KEY: ${{ secrets.VITE_CLERK_PUBLISHABLE_KEY }}
           VITE_API_BASE_URL: https://api.nylonimpossible.com
 
+      # Static assets only: cf deploys the Vite build in dist. --force as in
+      # web-deploy.yml (Wrangler warned on remote changes in CI; cf aborts).
       - name: Deploy Admin
         working-directory: src/admin
-        run: bunx wrangler deploy
+        run: bunx cf deploy dist --force
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

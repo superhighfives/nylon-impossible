@@ -34,7 +34,14 @@ dist-ssr/
 *.local
 *.log
 
-# Cloudflare
+# Cloudflare: cf's local state, build output and backups (.cloudflare/ at
+# the root and next to each cloudflare.config.ts). The web Worker's generated
+# types are kept, as worker-configuration.d.ts was, so typecheck needs no
+# build first.
+.cloudflare/*
+src/*/.cloudflare/*
+!src/web/.cloudflare/types/
+# Wrangler, which `bun run db:export:remote` and the API's build still use
 .wrangler/
 .output/
 .nitro/

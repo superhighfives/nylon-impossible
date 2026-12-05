@@ -73,7 +73,7 @@ a backup, and draft the statement for the owner, but never runs step 5.
    ```
 
    Then look at production, read-only, from `src/api`:
-   `bunx wrangler d1 execute DB --remote --command "select * from todos where id = '$ID'"`.
+   `bunx wrangler d1 execute nylon-db --remote --command "select * from todos where id = '$ID'"`.
 3. **Write the statement.**
    - **Overwritten** (the row is still in production): one `UPDATE` of just
      the columns that went wrong, keyed on the id and user:
@@ -106,7 +106,7 @@ a backup, and draft the statement for the owner, but never runs step 5.
 4. **Check** `.wrangler/backups/restore.sql` line by line: every statement
    names the right id and `user_id`, and nothing else is in it.
 5. **Apply** (owner only), from `src/api`:
-   `bunx wrangler d1 execute DB --remote --file ../../.wrangler/backups/restore.sql`,
+   `bunx wrangler d1 execute nylon-db --remote --file ../../.wrangler/backups/restore.sql`,
    or `--command "UPDATE …"` for a one-line `UPDATE`. Use `--file` whenever
    the text holds quotes, `$` or newlines, which a shell string would mangle.
    Then run step 2's production `select` again, and see the todo on web after

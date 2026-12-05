@@ -80,8 +80,8 @@ listing (with its heavier review) can come later.
 
 ## Worker configuration
 
-Set on the API Worker (`src/api/wrangler.jsonc` for public vars,
-`wrangler secret put` for secrets):
+Set on the API Worker (`src/api/cloudflare.config.ts` for public vars,
+`cf workers secrets update` for secrets):
 
 | Name | Kind | Purpose |
 | --- | --- | --- |
@@ -93,8 +93,8 @@ The **web Worker** also needs `GMAIL_ADDON_STATE_SECRET` (same value) to verify
 the state when recording the link:
 
 ```sh
-wrangler secret put GMAIL_ADDON_STATE_SECRET   # in src/api
-wrangler secret put GMAIL_ADDON_STATE_SECRET   # in src/web (same value)
+cf workers secrets update GMAIL_ADDON_STATE_SECRET --worker nylon-impossible-api --type secret_text
+cf workers secrets update GMAIL_ADDON_STATE_SECRET --worker nylon-impossible --type secret_text   # same value
 ```
 
 ## Identity spike (resolve against a live deployment)

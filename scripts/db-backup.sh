@@ -5,8 +5,8 @@
 # `bun run db:backup:fetch`.
 set -e
 
-DB_STATE=".wrangler/state/v3/d1/miniflare-D1DatabaseObject"
-BACKUP_DIR=".wrangler/backups"
+DB_STATE=".cloudflare/state/v3/d1/miniflare-D1DatabaseObject"
+BACKUP_DIR=".cloudflare/backups"
 TIMESTAMP=$(date +%Y%m%d-%H%M%S)
 BACKUP_FILE="$BACKUP_DIR/db-$TIMESTAMP.sqlite"
 

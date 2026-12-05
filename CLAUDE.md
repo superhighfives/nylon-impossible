@@ -38,9 +38,10 @@ at 15GB (`scripts/foreman/README.md`, "The iOS lane").
 ## Bun
 
 Bun is the package manager and script runner; Node still runs the tools.
-wrangler, vitest (and `@cloudflare/vitest-plugin`) and vite execute
+cf, vitest (and `@cloudflare/vitest-plugin`), vite and wrangler execute
 under Node via their shebangs, so don't add `--bun` to them, and keep
-`actions/setup-node` in CI.
+`actions/setup-node` in CI. cf can't load `cloudflare.config.ts` under Bun
+at all.
 
 - Always `bun run <script>`. `bun test` is Bun's own test runner and ignores
   the `test` script entirely.
@@ -64,13 +65,16 @@ stops type-checking. Fix the annotation instead of reaching for `as string`.
 ## Bindings
 
 Resource bindings reached via `c.env.*` — D1, Durable Objects, Queues, and
-plain `vars` — must exist in `Env["Bindings"]` **and** in the relevant
-`wrangler.jsonc`. One that type-checks because someone widened the type but
-isn't in the wrangler config will fail at runtime, not at build.
+plain vars — must exist in `Env["Bindings"]` **and** in the relevant
+`cloudflare.config.ts`, in each branch that deploys (production and
+`isPreview`). One that type-checks because someone widened the type but
+isn't in the config will fail at runtime, not at build.
 
 Secrets are the exception: `CLERK_SECRET_KEY`, `SENTRY_DSN`
-and friends are typed in `Env["Bindings"]` but set with `wrangler secret put`,
-so they deliberately don't appear in `wrangler.jsonc`.
+and friends are typed in `Env["Bindings"]` but set with
+`cf workers secrets update <NAME> --worker <worker> --type secret_text`
+(it reads the value from a prompt or stdin), so they deliberately don't
+appear in `cloudflare.config.ts`.
 
 ## Errors
 
@@ -215,7 +219,7 @@ paths.
 - **The Settled table** in PRINCIPLES.md. Agents may edit the rest of
   PRINCIPLES.md carefully, and must say in the PR what changed and why.
 - **CI, deploys and releases:** anything under `.github/` (including the
-  workflows that review and deploy), any `wrangler.jsonc`, Fastlane config,
+  workflows that review and deploy), any `cloudflare.config.ts`, Fastlane config,
   and version or build-number bumps.
 - **The rules:** every `CLAUDE.md` and `AGENTS.md`, this file included,
   `.claude/` (settings, hooks, permissions, agents), and `scripts/foreman/`,
@@ -231,12 +235,19 @@ out, so expand/contract still applies (`d1-migrations` skill).
   squash commit. Agents may open one and merge it under the same gate, or
   fix forward instead.
 - **Workers:** web, API and admin deploy from `main` on every merge, so a
-  merged revert redeploys them. In an emergency, `wrangler rollback` puts
-  the previous version of a Worker back without waiting for CI.
+  merged revert redeploys them. In an emergency, put the previous version of
+  a Worker back without waiting for CI: `cf workers versions list --worker
+  <name>` lists its versions, newest first, and
+  `cf workers deployments create --worker <name> --strategy percentage
+  --versions '[{"version_id":"<previous id>","percentage":100}]'` sends all
+  its traffic there. The Workers are `nylon-impossible-api`,
+  `nylon-impossible` (web) and `nylon-impossible-admin`.
 - **The database:** deploy applies migrations to production D1 first. If
-  one damages data, `wrangler d1 time-travel restore DB --timestamp=<before>`
-  (from `src/api`, within the last 30 days) restores it. That's the owner's
-  call, since it discards every write after that point.
+  one damages data, `cf d1 time-travel restore 8a5277a7-a021-4281-a643-1511d3b941f8
+  --timestamp=<before>` (nylon-db, within the last 30 days) restores it;
+  `cf d1 time-travel get-bookmark <id> --timestamp=<before>` shows the
+  bookmark it would restore to without changing anything. A restore is the
+  owner's call, since it discards every write after that point.
 - **Apple:** a merge that touches `src/ios` uploads a TestFlight build, and a
   revert uploads another. Only the owner's manual App Store release reaches
   anyone else.

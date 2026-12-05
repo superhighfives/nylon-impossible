@@ -15,7 +15,7 @@ import {
 
 const WEB_DIR = resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
 const ROOT = resolve(WEB_DIR, "../..");
-const WRANGLER = join(WEB_DIR, "node_modules/.bin/wrangler");
+const CF = join(WEB_DIR, "node_modules/.bin/cf");
 
 /** The zone the seed's due days use; playwright.config.ts's timezoneId too. */
 export const TIME_ZONE = "UTC";
@@ -42,44 +42,42 @@ function target(): "preview" | "local" {
   return host === "localhost" || host === "127.0.0.1" ? "local" : "preview";
 }
 
-function wrangler(args: string[]): string {
-  return execFileSync(WRANGLER, args, {
+function cf(args: string[]): string {
+  return execFileSync(CF, args, {
     cwd: ROOT,
-    env: { ...process.env, CI: "true" },
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     timeout: 120_000,
   });
 }
 
-/** Every D1 config the app under test reads, with its target flags. */
-function d1Targets(): string[][] {
-  if (target() === "preview") {
-    return [["--preview", "--remote", "-c", "src/api/wrangler.jsonc"]];
-  }
-  // Locally the API and web workers each keep their own sqlite file.
-  return ["src/api/wrangler.jsonc", "src/web/wrangler.jsonc"].map((c) => [
+/**
+ * The D1 the app under test reads, as `cf d1` arguments: the shared preview
+ * database for a deployed preview, or the local one the API and web dev
+ * servers share (root package.json's db:* scripts). cf addresses D1 by id.
+ */
+function d1Target(): string[] {
+  if (target() === "preview") return ["52fb439f-042d-4aea-9450-8667524ce6fd"];
+  return [
+    "8a5277a7-a021-4281-a643-1511d3b941f8",
     "--local",
     "--persist-to",
-    ".wrangler/state",
-    "-c",
-    c,
-  ]);
+    ".cloudflare/state",
+  ];
 }
 
 /**
- * Run `sql` with `--command`, not `--file`: on a remote D1, `--file` goes
- * through D1's import, which holds the whole database while it runs, and
- * every open PR's preview shares this one. The seed is a few KB.
+ * Run `sql` against the D1 the app under test reads, and return the first
+ * statement's rows. `cf d1 raw`, not `cf d1 query`: in cf 1.0.0-rc.7 query
+ * has no local equivalent. raw returns rows as arrays.
  *
- * Leading `--` comment lines are dropped: wrangler parses a value that
- * starts with `--` as another flag ("Unknown arguments").
+ * `--sql=<sql>`, in one argument: as `--sql <sql>`, a value that starts with
+ * a `--` comment is parsed as another flag.
  */
-function execute(sql: string): void {
-  const command = sql.replace(/^(\s*--[^\n]*\n)+/, "");
-  for (const flags of d1Targets()) {
-    wrangler(["d1", "execute", "DB", ...flags, "--command", command]);
-  }
+function execute(sql: string): unknown[][] {
+  const out = cf(["d1", "raw", ...d1Target(), `--sql=${sql}`]);
+  const parsed = JSON.parse(out) as { results?: { rows?: unknown[][] } }[];
+  return parsed[0]?.results?.rows ?? [];
 }
 
 /** Replace the smoke user's rows with the demo set (seed-account.ts). */
@@ -95,17 +93,8 @@ export function reset(userId: string): void {
 /** How many rows still belong to `userId`, across the tables that hold them. */
 export function countRows(userId: string): number {
   const id = userId.replace(/'/g, "''");
-  const query = `SELECT (SELECT count(*) FROM users WHERE id = '${id}') + (SELECT count(*) FROM lists WHERE user_id = '${id}') + (SELECT count(*) FROM todos WHERE user_id = '${id}') AS n`;
-  const [flags] = d1Targets();
-  const out = wrangler([
-    "d1",
-    "execute",
-    "DB",
-    ...flags,
-    "--json",
-    "--command",
-    query,
-  ]);
-  const parsed = JSON.parse(out) as { results: { n: number }[] }[];
-  return parsed[0]?.results[0]?.n ?? Number.NaN;
+  const [[n] = []] = execute(
+    `SELECT (SELECT count(*) FROM users WHERE id = '${id}') + (SELECT count(*) FROM lists WHERE user_id = '${id}') + (SELECT count(*) FROM todos WHERE user_id = '${id}') AS n`,
+  );
+  return typeof n === "number" ? n : Number.NaN;
 }
