@@ -27,7 +27,6 @@ final class UserPreferencesService {
     /// its Gmail section, with Disconnect Gmail, while there's one.
     var gmailAccounts: [String] = []
     var isLoading: Bool = false
-    var error: Error?
 
     /// Set once the account's preferences have loaded, so a device-zone report
     /// never runs against defaults and overwrites a manual choice.
@@ -81,7 +80,6 @@ final class UserPreferencesService {
 
     func fetchPreferences() async {
         isLoading = true
-        error = nil
 
         do {
             let user = try await apiService.getMe()
@@ -92,7 +90,6 @@ final class UserPreferencesService {
             hasLoaded = true
             persist()
         } catch {
-            self.error = error
             print("Failed to fetch user preferences: \(error)")
         }
 
@@ -115,18 +112,21 @@ final class UserPreferencesService {
         }
     }
 
-    func setTheme(_ newTheme: String) async {
+    /// Pick a theme. On failure the old one comes back, and the result says
+    /// so: the caller shows "Couldn’t change the theme" (`ToastCopy`).
+    @discardableResult
+    func setTheme(_ newTheme: String) async -> Bool {
         let previousTheme = theme
         theme = newTheme
-        error = nil
 
         do {
             let user = try await apiService.updateMe(UpdateUserRequest(theme: newTheme))
             theme = user.theme ?? "system"
+            return true
         } catch {
             theme = previousTheme
-            self.error = error
             print("Failed to update theme: \(error)")
+            return false
         }
     }
 
@@ -166,29 +166,35 @@ final class UserPreferencesService {
     }
 
     /// Pick a zone by hand. Turns automatic off so travelling doesn't undo it.
-    func setManualTimezone(_ zone: String) async {
+    /// False if it didn't save (`updateTimezone`).
+    @discardableResult
+    func setManualTimezone(_ zone: String) async -> Bool {
         await updateTimezone(zone: zone, isAutomatic: false)
     }
 
-    /// Hand the zone back to the device.
-    func setAutomaticTimezone(device: String = UserPreferencesService.deviceTimeZone) async {
+    /// Hand the zone back to the device. False if it didn't save.
+    @discardableResult
+    func setAutomaticTimezone(device: String = UserPreferencesService.deviceTimeZone) async -> Bool {
         await updateTimezone(zone: device, isAutomatic: true)
     }
 
-    private func updateTimezone(zone: String, isAutomatic: Bool) async {
+    /// On failure the old zone and automatic setting come back, and the
+    /// result says so: the caller shows "Couldn’t change the timezone"
+    /// (`ToastCopy`).
+    private func updateTimezone(zone: String, isAutomatic: Bool) async -> Bool {
         let previous = (timezone, timezoneAuto)
         timezone = zone
         timezoneAuto = isAutomatic
-        error = nil
 
         do {
             apply(try await apiService.updateMe(
                 UpdateUserRequest(timezone: zone, timezoneAuto: isAutomatic)
             ))
+            return true
         } catch {
             (timezone, timezoneAuto) = previous
-            self.error = error
             print("Failed to update timezone: \(error)")
+            return false
         }
     }
 

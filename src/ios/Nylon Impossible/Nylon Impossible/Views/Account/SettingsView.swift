@@ -18,6 +18,10 @@ struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    /// The board's toasts, drawn again over this sheet, which covers the
+    /// board's own: a theme or zone change that didn't save says so here.
+    let toasts: ToastCenter
+
     /// Closes the Settings sheet, back to the board: Done, and once the
     /// account is gone, so the way back to sign-in is one movement (#884).
     var close: () -> Void = {}
@@ -51,6 +55,11 @@ struct SettingsView: View {
             .padding(.bottom, Theme.Space.s16)
         }
         .background(Theme.Colors.canvas)
+        .overlay(alignment: .bottom) {
+            ToastView(toasts: toasts)
+                .padding(.bottom, Theme.Space.s4)
+        }
+        .toastMagicTap(toasts)
         .inlineNavigationBar()
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
@@ -109,7 +118,11 @@ struct SettingsView: View {
 
     private func themeChip(_ title: String, value: String, icon: String) -> some View {
         ChipButton(text: title, systemImage: icon, isOn: preferences.theme == value, strong: true) {
-            Task { await preferences.setTheme(value) }
+            Task {
+                if !(await preferences.setTheme(value)) {
+                    toasts.showError(ToastCopy.themeFailed)
+                }
+            }
         }
     }
 
@@ -117,7 +130,7 @@ struct SettingsView: View {
 
     private var timezone: some View {
         NavigationLink {
-            TimezonePickerView()
+            TimezonePickerView(toasts: toasts)
         } label: {
             PlainRow(title: preferences.timezoneAuto ? "Automatic" : "Set by hand") {
                 Text(TimezoneLabel.text(preferences.timezoneAuto ? UserPreferencesService.deviceTimeZone : preferences.timezone))
@@ -285,6 +298,8 @@ enum AccountDeletion {
 struct TimezonePickerView: View {
     @Environment(UserPreferencesService.self) private var preferences
     @Environment(\.dismiss) private var dismiss
+    /// Settings' toasts: the picker closes at once, so a failure shows there.
+    let toasts: ToastCenter
     @State private var query = ""
 
     private var zones: [String] {
@@ -304,12 +319,12 @@ struct TimezonePickerView: View {
                         detail: TimezoneLabel.text(UserPreferencesService.deviceTimeZone),
                         isOn: preferences.timezoneAuto
                     ) {
-                        Task { await preferences.setAutomaticTimezone() }
+                        save { await preferences.setAutomaticTimezone() }
                     }
                 }
                 ForEach(zones, id: \.self) { zone in
                     choice(TimezoneLabel.text(zone), isOn: !preferences.timezoneAuto && preferences.timezone == zone) {
-                        Task { await preferences.setManualTimezone(zone) }
+                        save { await preferences.setManualTimezone(zone) }
                     }
                 }
             }
@@ -318,6 +333,15 @@ struct TimezonePickerView: View {
         .background(Theme.Colors.canvas)
         .alwaysSearchable(text: $query, prompt: "Search")
         .inlineNavigationBar(background: false)
+    }
+
+    /// Runs a zone change, and toasts if it didn't save.
+    private func save(_ change: @escaping () async -> Bool) {
+        Task {
+            if !(await change()) {
+                toasts.showError(ToastCopy.timezoneFailed)
+            }
+        }
     }
 
     private func choice(_ title: String, detail: String? = nil, isOn: Bool, action: @escaping () -> Void) -> some View {

@@ -215,7 +215,7 @@ extension ContentView {
             viewModel.page = .thisWeek
             viewModel.newTaskText = "Call the dentist friday"
             focusComposer = true
-        case .detail, .notesmax, .notescode, .notescodeedit, .done, .settings:
+        case .detail, .notesmax, .notescode, .notescodeedit, .done, .settings, .settingserror:
             Task {
                 try? await Task.sleep(for: .milliseconds(400))
                 switch route {
@@ -230,6 +230,9 @@ extension ContentView {
                     viewModel.page = .done
                 default:
                     showsSettings = true
+                    #if DEBUG
+                    actions.toasts.showForScreenshot(route)
+                    #endif
                 }
             }
         }

@@ -117,7 +117,7 @@ enum MacScreenRouteWindow {
         // The window's own chrome follows the route's appearance too.
         NSApp.appearance = NSAppearance(named: ScreenRoute.forcesDark ? .darkAqua : .aqua)
         let window: NSWindow
-        if route == .settings || route == .account {
+        if route == .settings || route == .account || route == .settingserror {
             // Sized once, to fit: following the form's preferred size as it
             // lays out runs AppKit out of constraint passes.
             let hosting = NSHostingController(rootView: ScreenRouteRoot(route: route))

@@ -195,7 +195,7 @@ struct ContentView: View {
             // keeps the system bar, with Done in it: hiding it made that
             // push jump 16pt when it ended (#907).
             NavigationStack {
-                SettingsView(close: { showsSettings = false })
+                SettingsView(toasts: actions.toasts, close: { showsSettings = false })
             }
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)

@@ -28,6 +28,12 @@ enum ToastCopy {
     static func dueInSentence(_ label: String) -> String {
         ["Today", "Tomorrow", "Yesterday"].contains(label) ? label.lowercased() : label
     }
+
+    /// A theme or timezone change in Settings didn't save, and the old one
+    /// came back. The web's words (`SettingsScreen.tsx`). The iPhone toasts
+    /// them; the Mac's Settings window shows them in red under the control.
+    static let themeFailed = "Couldn’t change the theme"
+    static let timezoneFailed = "Couldn’t change the timezone"
 }
 
 @MainActor
