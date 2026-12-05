@@ -56,6 +56,7 @@ LANE_WAIT="${FOREMAN_LANE_WAIT:-1800}" # how long fix-shots waits for the iOS la
 LANE_POLL="${FOREMAN_LANE_POLL:-15}"
 DERIVED_CAP_KB=$(( ${FOREMAN_DERIVED_CAP_GB:-15} * 1048576 )) # ~/.foreman/derived is pruned to this after each iOS job
 MIN_FREE_KB=$(( ${FOREMAN_MIN_FREE_GB:-10} * 1048576 ))       # no iOS job starts with less free than this
+WARN_FREE_KB=$(( ${FOREMAN_WARN_FREE_GB:-20} * 1048576 ))     # under this, each tick warns (once a day) before the lane stops
 CF_ACCOUNT_ID="${FOREMAN_CF_ACCOUNT_ID:-1f12960834ae2c36ac08812df07167c2}" # Cloudflare Email Sending sends it
 # The column specs are argued in. The owner may rename it "Define" on the
 # board at any time, so each run reads which one it has (spec_column).
@@ -88,7 +89,8 @@ MAC_VM="${FOREMAN_MAC_VM:-nylon-capture}" # the VM the Mac shots run in
 MAC_VM_WAIT="${FOREMAN_MAC_VM_WAIT:-90}"  # seconds for its guest agent to answer after it starts
 LANE="$JOBS/ios-lane"     # the pid holding the iOS lane: a UI test run, a capture or fix-shots
 IOS="$HOME_DIR/ios"       # the lane's state: main's last UI test run, the last capture, failures in a row
-DERIVED="$HOME_DIR/derived" # DerivedData per kind of iOS job, kept warm under $DERIVED_CAP_KB
+DERIVED="$HOME_DIR/derived" # DerivedData per kind of iOS job, kept warm under $DERIVED_CAP_KB; and wt-<worktree> per agent worktree, gone with it
+XCODE_DERIVED="${FOREMAN_XCODE_DERIVED:-$HOME/Library/Developer/Xcode/DerivedData}" # Xcode's default, which nothing here should fill (#960)
 OPERATOR_PLISTS="${FOREMAN_OPERATOR_PLISTS:-$HOME/Library/LaunchAgents}" # where the operator's jobs live
 TOKEN_FILE="${FOREMAN_TOKEN_FILE:-$HOME_DIR/github-token}" # $AGENT's token, chmod 600
 CF_TOKEN_FILE="${FOREMAN_CF_TOKEN_FILE:-$HOME_DIR/cloudflare-email-token}" # Email Sending, for the digest; chmod 600
@@ -748,11 +750,14 @@ ready_issues() { # board_json -> buildable Ready issue numbers, in board order
     | .content.number' <<<"$1"
 }
 
-rm_worktree() {
+rm_worktree() { # name -> the worktree gone, and the DerivedData its agents built into
   local dir="$WORKTREES/$1"
+  rm -rf "$(worktree_derived "$1")"
   [ -d "$dir" ] || return 0
   git -C "$CLONE" worktree remove --force "$dir" 2>/dev/null || rm -rf "$dir"
 }
+
+worktree_derived() { echo "$DERIVED/wt-$1"; } # worktree name -> the DerivedData folder its agents' xcodebuild runs use
 
 # ---- specs -------------------------------------------------------------------
 # Nothing is built from a spec that still has open questions. The template and
@@ -1121,6 +1126,12 @@ headless_rules() { # what a headless run must know about ending; shared by build
   killed. Run builds, tests and waits in the foreground, with a timeout long
   enough for them (a Bash call may take up to 60 minutes), and finish the job
   (the PR, the spec, the push or the question) before you stop.
+- Every `xcodebuild` run (build, test, build-for-testing, the iPhone and
+  the Mac) passes `-derivedDataPath "$FOREMAN_DERIVED_DATA"`: a folder for
+  this worktree, set in your environment, which the foreman deletes with
+  it. Never let one use Xcode's default DerivedData, or a folder in
+  `/tmp` or the scratchpad: nothing cleans those up on this Mac, and they
+  filled its disk (#960). Run xcodebuild one at a time, not in parallel.
 EOF
 }
 
@@ -1140,7 +1151,8 @@ build_rules() { # issue [tracked-issue] -> how a build checks, opens its PR and 
   cat <<EOF
 - Run the checks that cover what you touched (\`bun run lint\`,
   \`bun run typecheck\`, the relevant \`*:test\`; for \`src/ios\`, build and
-  test with xcodebuild) and fix what fails before opening the PR.
+  test with xcodebuild, with \`-derivedDataPath "\$FOREMAN_DERIVED_DATA"\`)
+  and fix what fails before opening the PR.
 - Commit, push, and open a ready-for-review PR (not a draft) whose body
   starts with "$closes" (or "Part of #$1" for a first slice). Use the
   writing-change-descriptions skill.
@@ -1196,7 +1208,10 @@ RETRY_PROMPT="Your last run ended before it finished: no PR, spec, push or quest
 
 headless() { # timeout prompt [claude flag...] -> headless claude in the current directory, killed (exit 142) at the timeout
   local t="$1"; shift
-  env "${HEADLESS_ENV[@]}" perl -e 'alarm shift; exec @ARGV' "$t" "$SHIM" claude -p "$@"
+  # Its xcodebuild runs go in the worktree's own DerivedData, which goes
+  # with the worktree (#960). Created on first use, by xcodebuild.
+  env "${HEADLESS_ENV[@]}" FOREMAN_DERIVED_DATA="$(worktree_derived "$(basename "$PWD")")" \
+    perl -e 'alarm shift; exec @ARGV' "$t" "$SHIM" claude -p "$@"
 }
 
 run_claude() { # dir log prompt [claude flag...] -> headless claude in dir, within the build timeout; its exit status
@@ -2006,14 +2021,33 @@ disk_ok() { # -> 0 if there's room for an iOS job; otherwise says so once a day,
   return 1
 }
 
+disk_watch() { # each tick -> under $WARN_FREE_KB but not yet under $MIN_FREE_KB, says so once a day, before the iOS lane stops
+  local free; free=$(free_kb) || free=""
+  case "$free" in ''|*[!0-9]*) return 0 ;; esac
+  [ "$free" -lt "$WARN_FREE_KB" ] || return 0
+  [ "$free" -ge "$MIN_FREE_KB" ] || return 0 # disk_ok's alert says the lane has stopped
+  [ ! -e "$ONCE/disk-low-$(ymd)" ] || return 0
+  local note="$(( free / 1048576 ))GB free; the iOS lane stops under $(( MIN_FREE_KB / 1048576 ))GB" xcode
+  # The usual culprit: Xcode's default DerivedData, which nothing here cleans.
+  xcode=$(du -sk "$XCODE_DERIVED" 2>/dev/null | awk '{print $1}') || xcode=""
+  case "$xcode" in ''|*[!0-9]*) ;; *) note="$note. Xcode's default DerivedData holds $(( xcode / 1048576 ))GB" ;; esac
+  log "low on disk: $note"
+  dry && return 0
+  event disk_low "" "" "$note"
+  once "disk-low-$(ymd)" alert "the Mac mini is low on disk: $note ($XCODE_DERIVED)."
+}
+
 derived_prune() { # -> deletes the least recently used folders in $DERIVED until it's under $DERIVED_CAP_KB
   [ -d "$DERIVED" ] || return 0
   local d kb total=0 sizes=""
   # Oldest first: each job touches its own folder when it starts. The names
   # are the foreman's own (ui-test, marketing, fix-shots-*), so ls is safe.
+  # An agent's wt-<worktree> isn't counted or pruned: it may be mid-build,
+  # and it goes with its worktree (rm_worktree, cleanup_worktrees).
   # shellcheck disable=SC2045
   for d in $(ls -1tr "$DERIVED"); do
     [ -d "$DERIVED/$d" ] || continue
+    case "$d" in wt-*) continue ;; esac
     kb=$(du -sk "$DERIVED/$d" | awk '{print $1}')
     total=$((total + kb)); sizes="$sizes$d $kb"$'\n'
   done
@@ -3168,6 +3202,7 @@ digest_problems() { # since-epoch token-note -> "- " lines: what failed, and the
     elif .event == "routine" and .routine == "ui-test" and .outcome == "retry" then "- The iOS UI tests passed on \(.note | sub(": Passed, "; ": "))"
     elif .event == "routine" and .routine == "captures" and .outcome == "failed" then "- The iOS marketing captures failed (\(.note)); marketing.yml used the last good set"
     elif .event == "ios_skipped" then "- The iOS lane stopped: \(.note)"
+    elif .event == "disk_low" then "- The Mac mini is low on disk: \(.note)"
     elif .event == "routine" and .outcome == "failed" then "- Routine \(.routine) failed (\(.note))"
     else empty end'
   stalled_prs | sed -E 's/^stalled: (#[0-9]+) on (".*") since (.*)$/- \1 has waited on \2 since \3/'
@@ -3502,6 +3537,15 @@ cleanup_worktrees() { # remove worktrees whose issue no longer has an open PR or
     dry && { log "would remove worktree $n"; continue; }
     rm_worktree "$n"; log "removed worktree $n"
   done
+  # A worktree that went some other way (by hand, or a crash) leaves its
+  # agents' DerivedData behind: about 4GB each (#960).
+  for d in "$DERIVED"/wt-*; do
+    [ -d "$d" ] || continue
+    n=$(basename "$d"); n=${n#wt-}
+    [ ! -d "$WORKTREES/$n" ] || continue
+    dry && { log "would remove DerivedData wt-$n (no worktree)"; continue; }
+    rm -rf "$d"; log "removed DerivedData wt-$n: its worktree has gone"
+  done
 }
 
 # ---- staying up -----------------------------------------------------------------
@@ -3629,6 +3673,7 @@ cmd_tick() {
   ios_status_pass "$off"
   merge_pass "$board"
   cleanup_worktrees
+  disk_watch
   ios_pass "$off"
   # No model, so every waiting draft converts now; their spec runs start
   # next tick, one per tick, from a board that shows them as issues.

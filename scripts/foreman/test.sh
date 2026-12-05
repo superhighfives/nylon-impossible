@@ -691,6 +691,16 @@ kill "$JOBPID" 2>/dev/null; rm -rf "$JOBS/77"
 mkdir -p "$WORKTREES/11" "$WORKTREES/13"; mkdir -p "$JOBS/11"; echo "$LIVE" > "$JOBS/11/pid"
 REMOVED=$( ( gh() { :; }; rm_worktree() { echo "$1"; }; log() { :; }; cleanup_worktrees ) | paste -sd' ' -)
 expect "cleanup leaves a running job's worktree alone"          "13"  "$REMOVED"
+# #960: an agent's DerivedData goes with its worktree, however it went.
+mkdir -p "$DERIVED/wt-11" "$DERIVED/wt-gone" "$DERIVED/ui-test"
+( gh() { :; }; rm_worktree() { :; }; log() { :; }; cleanup_worktrees )
+expect "cleanup removes a wt- folder whose worktree has gone, and only that" "no yes yes" \
+  "$([ -d "$DERIVED/wt-gone" ] && echo yes || echo no) $([ -d "$DERIVED/wt-11" ] && echo yes) $([ -d "$DERIVED/ui-test" ] && echo yes)"
+mkdir -p "$DERIVED/wt-13"
+( unset -f rm_worktree; eval "$(sed -n '/^rm_worktree() {/,/^}/p' "$here/foreman.sh")"; rm_worktree 13 )
+expect "rm_worktree takes the worktree's DerivedData with it" "no gone" \
+  "$([ -d "$DERIVED/wt-13" ] && echo yes || echo no) $([ -d "$WORKTREES/13" ] && echo there || echo gone)"
+rm -rf "$DERIVED/wt-11" "$DERIVED/ui-test"
 kill "$LIVE" 2>/dev/null; rm -rf "$JOBS" "$WORKTREES/11" "$WORKTREES/13"
 
 SPEC_BODY="" SPEC_LABELS="" COMMENT_IDS=""
@@ -1298,6 +1308,7 @@ cat > "$SHIM" <<'EOF'
 #!/usr/bin/env bash
 n=$(( $(cat "$SHIM_COUNT" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$SHIM_COUNT"
 echo "env ${CLAUDE_CODE_DISABLE_BACKGROUND_TASKS:-unset} ${BASH_MAX_TIMEOUT_MS:-unset}" >> "$SHIM_LOG"
+echo "derived ${FOREMAN_DERIVED_DATA:-unset}" >> "$SHIM_LOG"
 for a in "$@"; do case "$a" in --session-id|--resume|--disallowedTools|--restricted) printf 'flag %s\n' "$a" >> "$SHIM_LOG" ;; esac; done
 [ "$n" != "$SHIM_ACT_ON" ] || eval "$SHIM_ACT"
 exit "$SHIM_EXIT"
@@ -1336,6 +1347,10 @@ gh() {
 shim_reset
 real_run_claude "$tmp" "$tmp/run.log" "hi"
 expect "run_claude: no background tasks, an hour per Bash call"  "env 1 3600000"  "$(shim_envs)"
+mkdir -p "$WORKTREES/42"; shim_reset
+real_run_claude "$WORKTREES/42" "$tmp/run.log" "hi"
+expect "and its xcodebuild runs go in the worktree's own DerivedData (#960)"  "derived $DERIVED/wt-42"  "$(grep '^derived ' "$SHIM_LOG")"
+rm -rf "$WORKTREES/42"
 
 shim_reset
 routine_claude scout "hi" --restricted >/dev/null
@@ -1454,6 +1469,14 @@ expect "and the round prompt"                "yes"  "$(round_prompt 9 foreman/9-
 expect "and the spec prompt"                 "yes"  "$(spec_prompt 9 draft | grep -q "$headless_line" && echo yes)"
 expect "the preview wait is one foreground loop"  "yes no"  \
   "$(build_rules 9 | tr '\n' ' ' | grep -q 'one *foreground loop' && echo yes) $(build_rules 9 | tr '\n' ' ' | grep -qE 'Wait for it \(up to 20 *minutes\)' && echo yes || echo no)"
+# #960: an xcodebuild without a DerivedData path fills Xcode's default
+# folder, one ~4GB folder per worktree, and nothing deletes them.
+# shellcheck disable=SC2016 # the prompt's text, unexpanded
+dd_flag='-derivedDataPath "$FOREMAN_DERIVED_DATA"'
+expect "the build prompt names the DerivedData path"  "yes yes"  \
+  "$(build_rules 9 | tr '\n' ' ' | grep -qF "test with xcodebuild, with \`$dd_flag\`" && echo yes) $(prompt_for 9 | grep -qF "$dd_flag" && echo yes)"
+expect "and so do the triage, round and spec prompts"  "yes yes yes"  \
+  "$(feedback_prompt 9 | grep -qF "$dd_flag" && echo yes) $(round_prompt 9 foreman/9-x 9 1 'r' '' | grep -qF "$dd_flag" && echo yes) $(spec_prompt 9 draft | grep -qF "$dd_flag" && echo yes)"
 event() { :; }
 
 echo "before/after shots"
@@ -1729,7 +1752,7 @@ tick_routines() { # paused-variable -> whether a tick reached the routines
   (
     PAUSEDV=$1
     use_token() { :; }; ensure_clone() { :; }; self_update() { :; }; board_json() { echo '{}'; }
-    merge_pass() { :; }; cleanup_worktrees() { :; }; spec_pass() { :; }; agent_pr_count() { echo 3; }
+    merge_pass() { :; }; cleanup_worktrees() { :; }; disk_watch() { :; }; spec_pass() { :; }; agent_pr_count() { echo 3; }
     spec_column() { :; }; convert_drafts() { :; }; label_unspecced() { :; }
     gh() { case "$*" in "variable get FOREMAN_PAUSED"*) echo "$PAUSEDV" ;; esac; }
     routines_pass() { touch "$tmp/tick-routines"; }
@@ -2462,6 +2485,12 @@ expect "under the cap, nothing more goes" "marketing ui-test" "$(derived_now)"
 # shellcheck disable=SC2012 # the folder names are fixed
 expect "a job's folder is marked used when it starts" "$DERIVED/fix-shots-ios yes" \
   "$(derived_for fix-shots-ios) $([ "$(ls -1t "$DERIVED" | head -1)" = fix-shots-ios ] && echo yes)"
+# An agent's worktree DerivedData (#960) isn't the cap's: it may be mid-build.
+mkdir -p "$DERIVED/wt-7"; touch -t 202610010100 "$DERIVED/wt-7"
+DU_KB="$DU_KB wt-7=$((30 * 1048576))"
+derived_prune
+expect "an agent's wt- folder is neither counted nor pruned" "fix-shots-ios ui-test wt-7" "$(derived_now)"
+rm -rf "$DERIVED/wt-7"
 unset -f du
 
 FREE_KB=$((8 * 1048576))
@@ -2482,6 +2511,26 @@ expect "and the gate's note goes" no "$([ -e "$IOS/low-disk" ] && echo yes || ec
 lane_busy() { return 0; }; : > "$CALLS"
 ios_pass ""
 expect "a busy lane starts nothing" no "$(called start_ios_job)"
+
+# #960: a warning before the lane stops, not after.
+XCODE_DERIVED="$tmp/xcode-derived"; mkdir -p "$XCODE_DERIVED"
+du() { printf '%s\t%s\n' "$((40 * 1048576))" "${*: -1}"; }
+FREE_KB=$((25 * 1048576)); rm -rf "$ONCE"; : > "$CALLS"
+disk_watch
+expect "with 25GB free, no warning" "no no" "$(called alert) $(called 'event ')"
+FREE_KB=$((15 * 1048576)); : > "$CALLS"
+disk_watch
+expect "under 20GB, the owner hears, with a disk_low event" "yes yes" \
+  "$(called "alert the Mac mini is low on disk: 15GB free; the iOS lane stops under 10GB. Xcode's default DerivedData holds 40GB") $(called 'event disk_low')"
+: > "$CALLS"; disk_watch
+expect "once a day" "no no" "$(called alert) $(called 'event ')"
+FREE_KB=$((8 * 1048576)); rm -rf "$ONCE"; : > "$CALLS"
+disk_watch
+expect "under 10GB it's the lane's own alert, not this one" "no" "$(called alert)"
+unset -f du
+expect "the digest lists the warning" "- The Mac mini is low on disk: 15GB free" \
+  "$(printf '%s\n' '{"ts":"2026-11-01T07:00:00Z","event":"disk_low","issue":null,"pr":null,"note":"15GB free"}' > "$tmp/disk-events"
+     ( stalled_prs() { :; }; EVENTS="$tmp/disk-events"; digest_problems 0 ) | grep 'low on disk')"
 unset -f df
 
 # ---- the tidy ----
@@ -2547,7 +2596,7 @@ tick_beats() { # paused-variable lock-held -> the gh calls that set the heartbea
   (
     PAUSEDV=$1
     use_token() { :; }; ensure_clone() { :; }; self_update() { :; }; board_json() { echo '{}'; }
-    merge_pass() { :; }; cleanup_worktrees() { :; }; spec_pass() { :; }; agent_pr_count() { echo 3; }
+    merge_pass() { :; }; cleanup_worktrees() { :; }; disk_watch() { :; }; spec_pass() { :; }; agent_pr_count() { echo 3; }
     spec_column() { :; }; convert_drafts() { :; }; label_unspecced() { :; }; routines_pass() { :; }
     ios_status_pass() { :; }; ios_pass() { :; }; settle_pass() { :; }; shots_pass() { :; }; waiting_pass() { :; }
     start_pass() { :; }; routines_off_var() { :; }

@@ -308,6 +308,17 @@ build is incremental. Nothing goes to `/tmp`.
 - With under 10GB free (`FOREMAN_MIN_FREE_GB`), no iOS job starts: an alert
   and an `ios_skipped` event, once a day. PRs then wait on the status, and
   the gate's wait says why.
+- Agents' xcodebuild runs (builds, triage, rounds, specs, routines) go in
+  `~/.foreman/derived/wt-<worktree>`: `headless` sets
+  `FOREMAN_DERIVED_DATA` to it, and the shared prompt rules say to pass it as
+  `-derivedDataPath`. Without one, Xcode makes a ~4GB folder in its default
+  DerivedData for each worktree path, which nothing deletes (#960). The
+  folder goes with its worktree (`rm_worktree`, and each tick's cleanup
+  catches any whose worktree has gone). The 15GB cap doesn't count or prune
+  these, since an agent may be building in one.
+- With under 20GB free (`FOREMAN_WARN_FREE_GB`), each tick warns before the
+  lane stops: an alert and a `disk_low` event, once a day, naming the free
+  space and the size of Xcode's default DerivedData. The digest lists it.
 - The simulators stay created and are shut down after each job, and
   `xcrun simctl delete unavailable` runs. `.xcresult` bundles go after 7 days.
 
