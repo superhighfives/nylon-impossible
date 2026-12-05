@@ -224,6 +224,14 @@ struct FeedbackTests {
         #expect(feedback.images.count == 1)
     }
 
+    @Test("Bytes that aren't an image say so, in the web's words")
+    func unreadableImage() async {
+        let feedback = FeedbackService(apiService: MockAPIService())
+        await feedback.add(data: Data("not an image".utf8))
+        #expect(feedback.images.isEmpty)
+        #expect(feedback.errorMessage == "Couldn’t read that image")
+    }
+
     @Test("Images added at once stop at four")
     func concurrentImageLimit() async throws {
         let feedback = FeedbackService(apiService: MockAPIService())
