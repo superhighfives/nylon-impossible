@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as BoardRouteImport } from './routes/_board'
 import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as SupportRouteImport } from './routes/support'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as BoardIndexRouteImport } from './routes/_board.index'
 import { Route as BoardListsRouteImport } from './routes/_board.lists'
@@ -30,6 +31,11 @@ const BoardRoute = BoardRouteImport.update({
 const PrivacyRoute = PrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SupportRoute = SupportRouteImport.update({
+  id: '/support',
+  path: '/support',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TermsRoute = TermsRouteImport.update({
@@ -91,6 +97,7 @@ const BoardTodoIdRoute = BoardTodoIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof BoardIndexRoute
   '/privacy': typeof PrivacyRoute
+  '/support': typeof SupportRoute
   '/terms': typeof TermsRoute
   '/lists': typeof BoardListsRoute
   '/someday': typeof BoardSomedayRoute
@@ -104,6 +111,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/privacy': typeof PrivacyRoute
+  '/support': typeof SupportRoute
   '/terms': typeof TermsRoute
   '/lists': typeof BoardListsRoute
   '/someday': typeof BoardSomedayRoute
@@ -120,6 +128,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_board': typeof BoardRouteWithChildren
   '/privacy': typeof PrivacyRoute
+  '/support': typeof SupportRoute
   '/terms': typeof TermsRoute
   '/_board/lists': typeof BoardListsRoute
   '/_board/someday': typeof BoardSomedayRoute
@@ -137,6 +146,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/privacy'
+    | '/support'
     | '/terms'
     | '/lists'
     | '/someday'
@@ -150,6 +160,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/privacy'
+    | '/support'
     | '/terms'
     | '/lists'
     | '/someday'
@@ -165,6 +176,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/_board'
     | '/privacy'
+    | '/support'
     | '/terms'
     | '/_board/lists'
     | '/_board/someday'
@@ -181,6 +193,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   BoardRoute: typeof BoardRouteWithChildren
   PrivacyRoute: typeof PrivacyRoute
+  SupportRoute: typeof SupportRoute
   TermsRoute: typeof TermsRoute
   ConnectGmailAddonRoute: typeof ConnectGmailAddonRoute
   DocsApiRoute: typeof DocsApiRoute
@@ -201,6 +214,13 @@ declare module '@tanstack/react-router' {
       path: '/privacy'
       fullPath: '/privacy'
       preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/support': {
+      id: '/support'
+      path: '/support'
+      fullPath: '/support'
+      preLoaderRoute: typeof SupportRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/terms': {
@@ -308,6 +328,7 @@ const BoardRouteWithChildren = BoardRoute._addFileChildren(BoardRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   BoardRoute: BoardRouteWithChildren,
   PrivacyRoute: PrivacyRoute,
+  SupportRoute: SupportRoute,
   TermsRoute: TermsRoute,
   ConnectGmailAddonRoute: ConnectGmailAddonRoute,
   DocsApiRoute: DocsApiRoute,
