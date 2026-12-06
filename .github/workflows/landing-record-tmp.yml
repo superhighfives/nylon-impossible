@@ -52,3 +52,11 @@ jobs:
           name: landing-media
           path: src/marketing/output/landing/
           if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: landing-debug
+          path: |
+            src/marketing/source/debug-*
+          if-no-files-found: ignore

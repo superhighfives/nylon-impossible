@@ -1,0 +1,8 @@
+# Gitignored local files Claude Code copies into each new worktree, so
+# captures and dev servers there have the same keys as the main checkout.
+.env
+.env.local
+src/marketing/.env
+src/web/.dev.vars
+src/api/.dev.vars
+src/admin/.dev.vars

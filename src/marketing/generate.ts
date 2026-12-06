@@ -622,7 +622,42 @@ async function withWebSession(
     const signIn = async (page: PlaywrightPage, name: string) => {
       // clerk.signIn with emailAddress uses CLERK_SECRET_KEY to create a
       // ticket internally — no manual token fetch needed.
-      await clerk.signIn({ page, emailAddress });
+      // Keep the page's console, so a Clerk that never loads says why.
+      const consoleLines: string[] = [];
+      page.on("console", (m) => {
+        if (consoleLines.length < 50)
+          consoleLines.push(`${m.type()}: ${m.text()}`);
+      });
+      page.on("pageerror", (e) => consoleLines.push(`pageerror: ${e.message}`));
+      page.on("requestfailed", (r) =>
+        consoleLines.push(
+          `requestfailed: ${r.url()} ${r.failure()?.errorText}`,
+        ),
+      );
+      try {
+        await clerk.signIn({ page, emailAddress });
+      } catch (err) {
+        const debugPng = join(SOURCE_DIR, `debug-signin-${name}.png`);
+        await page
+          .screenshot({ path: debugPng, fullPage: true })
+          .catch(() => {});
+        writeFileSync(
+          join(SOURCE_DIR, `debug-signin-${name}.html`),
+          await page.content().catch(() => ""),
+        );
+        const clerkState = await page
+          .evaluate(() => {
+            const c = (window as unknown as { Clerk?: { loaded?: boolean } })
+              .Clerk;
+            return c ? `loaded=${c.loaded}` : "undefined";
+          })
+          .catch(() => "unknown");
+        console.log(
+          `  [${name}] Clerk didn't sign in at ${page.url()} (window.Clerk ${clerkState}); page console:`,
+        );
+        for (const line of consoleLines) console.log(`    ${line}`);
+        throw err;
+      }
 
       // The dev server's first authenticated D1 access may lazily create a
       // sibling sqlite file the migrate/seed step never touched (see
