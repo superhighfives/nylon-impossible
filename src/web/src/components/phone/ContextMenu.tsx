@@ -24,6 +24,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Keys } from "@/components/ui/Keys";
 import { RAISED } from "@/components/ui/styles";
 import type { TodoWithUrls } from "@/types/database";
 import { Calendar } from "./Calendar";
@@ -277,7 +278,7 @@ export function ContextMenu({
                         aria-hidden="true"
                         className={`font-n-text ${compact ? "text-n-wide-meta" : "text-n-phone-meta"} text-n-ink-muted`}
                       >
-                        {c.hint}
+                        <Keys keys={c.hint} />
                       </span>
                       {commandIcon(c.id, current.pinned, iconSize)}
                     </button>

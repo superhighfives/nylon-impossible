@@ -1,6 +1,7 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { Search } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useState } from "react";
+import { Keys } from "@/components/ui/Keys";
 
 export interface PaletteItem {
   id: string;
@@ -191,7 +192,7 @@ export function CommandPalette({
                           aria-hidden="true"
                           className="shrink-0 text-n-wide-meta text-n-ink-muted"
                         >
-                          {item.hint}
+                          <Keys keys={item.hint} />
                         </span>
                       )}
                     </div>
@@ -204,8 +205,12 @@ export function CommandPalette({
             aria-hidden="true"
             className="m-0 flex gap-4 border-t border-n-hairline px-[1.125rem] py-2.5 text-n-wide-caption text-n-ink-muted"
           >
-            <span>↑↓ to choose</span>
-            <span>↵ to run</span>
+            <span className="inline-flex items-center gap-1">
+              <Keys keys="↑↓" /> to choose
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <Keys keys="↵" /> to run
+            </span>
             <span>esc to close</span>
           </p>
         </Dialog.Popup>

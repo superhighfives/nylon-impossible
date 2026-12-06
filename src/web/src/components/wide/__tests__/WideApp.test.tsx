@@ -24,6 +24,7 @@ import {
   makeUrl,
 } from "@/components/phone/__tests__/fixtures";
 import { LONG_PRESS_MS } from "@/components/phone/TodoRow";
+import { keysText } from "@/test/keys";
 import type { TodoWithUrls } from "@/types/database";
 
 const update = vi.fn();
@@ -1242,6 +1243,11 @@ describe("WideApp", () => {
       ["Due…", "D"],
       ["Delete", "⌫"],
     ]);
+    // The hint draws ⌫ as Lucide's Delete icon, not the symbol (#969).
+    const remove = within(menu).getByRole("menuitem", { name: /^Delete/ });
+    expect(remove.querySelector("svg.lucide-delete")).not.toBeNull();
+    expect(keysText(remove)).toBe("Delete⌫");
+    expect(remove.textContent).toBe("Delete");
   });
 
   it("right-click on a todo with a link reads the canonical todo menu", async () => {
@@ -1283,10 +1289,11 @@ describe("WideApp", () => {
       name: "Keyboard shortcuts",
     });
     const dialogKeys = (label: string) =>
-      within(dialog)
-        .getByText(label, { selector: "dt" })
-        .nextElementSibling?.querySelector("span")
-        ?.textContent?.replace(/\s/g, "");
+      keysText(
+        within(dialog)
+          .getByText(label, { selector: "dt" })
+          .nextElementSibling?.querySelector("span"),
+      ).replace(/\s/g, "");
     expect(dialogKeys("Mark done")).toBe("X");
     expect(dialogKeys("Move to a list…")).toBe("M");
     expect(dialogKeys("New list")).toBe("⇧N");
@@ -1317,6 +1324,13 @@ describe("WideApp", () => {
     expect(dialogKeys("Bold")).toBe("⌘B");
     expect(dialogKeys("Italic")).toBe("⌘I");
     expect(dialogKeys("Code")).toBe("⌘E");
+    // The symbols are drawn as Lucide icons, named for the key (#969).
+    const shift = within(dialog)
+      .getByText("New list", { selector: "dt" })
+      .nextElementSibling?.querySelector("[role=img]");
+    expect(shift).toHaveAttribute("aria-label", "Shift");
+    expect(shift?.querySelector("svg.lucide-arrow-big-up")).not.toBeNull();
+    expect(dialog.textContent).not.toMatch(/[⌘⇧⌥↵↩⌫⇥↑↓←→]/);
     fireEvent.keyDown(document.activeElement ?? window, { key: "Escape" });
     await act(async () => {});
 
@@ -1328,7 +1342,11 @@ describe("WideApp", () => {
       within(palette).getByRole("option", { name });
     expect(option(/Mark “Review PR” done/)).toHaveTextContent("X");
     expect(option(/Move “Review PR” to…/)).toHaveTextContent("M");
-    expect(option(/^New list/)).toHaveTextContent("⇧N");
+    expect(keysText(option(/^New list/))).toMatch(/⇧N$/);
+    expect(
+      within(option(/^New list/)).getByRole("img", { hidden: true }),
+    ).toHaveAttribute("aria-label", "Shift");
+    expect(palette.textContent).not.toMatch(/[⌘⇧⌥↵↩⌫⇥↑↓←→]/);
   });
 
   it("⌘N opens quick add on the selection's column, ⇧N the New list popover", async () => {
@@ -3015,9 +3033,10 @@ describe("WideApp", () => {
         name: "Keyboard shortcuts",
       });
       const dialogKeys = (label: string) =>
-        within(dialog)
-          .getByText(label, { selector: "dt" })
-          .nextElementSibling?.textContent?.replace(/\s/g, "");
+        keysText(
+          within(dialog).getByText(label, { selector: "dt" })
+            .nextElementSibling,
+        ).replace(/\s/g, "");
       expect(dialogKeys("Next section")).toBe("⇥");
       expect(dialogKeys("Previous section")).toBe("⇧⇥");
       expect(dialogKeys("Step in, or open")).toBe("↵");
@@ -4820,9 +4839,9 @@ describe("WideApp reordering your lists", () => {
       name: "Keyboard shortcuts",
     });
     const keysFor = (label: string) =>
-      within(dialog)
-        .getByText(label, { selector: "dt" })
-        .nextElementSibling?.textContent?.replace(/\s/g, "");
+      keysText(
+        within(dialog).getByText(label, { selector: "dt" }).nextElementSibling,
+      ).replace(/\s/g, "");
     expect(keysFor("Move list up")).toBe("⌥↑");
     expect(keysFor("Move list down")).toBe("⌥↓");
   });
