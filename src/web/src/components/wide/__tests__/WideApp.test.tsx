@@ -24,7 +24,7 @@ import {
   makeUrl,
 } from "@/components/phone/__tests__/fixtures";
 import { LONG_PRESS_MS } from "@/components/phone/TodoRow";
-import { keysText } from "@/components/ui/Keys";
+import { keysText } from "@/test/keys";
 import type { TodoWithUrls } from "@/types/database";
 
 const update = vi.fn();

@@ -1,7 +1,8 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { COMMANDS } from "@/components/wide/commands";
-import { KEY_ICONS, Keys, keysText, splitKeys } from "../Keys";
+import { keysText } from "@/test/keys";
+import { KEY_ICONS, Keys, splitKeys } from "../Keys";
 
 describe("Keys", () => {
   it("splits symbols from the text around them", () => {
