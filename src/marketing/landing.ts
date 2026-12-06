@@ -1,7 +1,9 @@
 /**
  * The landing page's stills (#968), cut from the captures in source/ and
- * written to output/landing/ at 1× and 2×, in light and dark. Copy them into
- * src/web/public/images/landing/ to refresh what the page shows.
+ * written to output/landing/ at 1× and 2×, in light and dark. marketing.yml
+ * uploads that folder as the `landing-images` artifact, and the foreman's
+ * weekly `landing` routine copies it over src/web/public/images/landing/ in a
+ * refresh PR (scripts/foreman/README.md, "Routines").
  *
  * What each still is, and the size the page shows it at, is
  * src/shared/src/landing-media.ts. The 2× file is twice the widest the page

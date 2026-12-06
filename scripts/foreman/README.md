@@ -611,6 +611,7 @@ each one is for is in the `routines` skill (`.claude/skills/routines/SKILL.md`).
 | `deps` | Mondays, from 09:00 | Claude, `dependabot-bundle` skill |
 | `scout` | Thursdays, from 03:00 | Claude, read-only |
 | `digest` | daily, from 08:00 | shell |
+| `landing` | Sundays, from 10:00 | shell |
 
 **Schedules.** A routine is due when its latest scheduled time is after its
 last run, kept in `~/.foreman/routines/<name>`. So it runs on the first tick
@@ -623,10 +624,10 @@ Mac that was asleep, runs it on the next tick.
 `claude` in a fresh detached worktree of `origin/main`, within
 `FOREMAN_ROUTINE_TIMEOUT` (an hour). If more than one is due, the first in the
 table runs and the others wait for later ticks, so a tick can't hold up the
-merge pass for hours. `dispatch` and `digest` don't use the slot.
+merge pass for hours. `dispatch`, `digest` and `landing` don't use the slot.
 
-**The PR limit.** `deps` opens a PR, so it counts toward the 5 agent PRs.
-While 3 are open it stays due and runs on a later tick.
+**The PR limit.** `deps` and `landing` open PRs, so they count toward the 5
+agent PRs. While 5 are open each stays due and runs on a later tick.
 
 **What the model may do.** `sentry` and `scout` run Claude `--restricted`
 in `dontAsk` mode with an allow-list (`read_only_args`): reading and
@@ -652,6 +653,30 @@ Once a bundle has merged, every tick checks the open dependabot PRs. It
 closes one only if a merged `foreman/deps-*` PR by `nylon-foreman` names it
 and every change it makes outside `bun.lock` is already on main. That's
 checked by reverse-applying its diff to main in a scratch index.
+
+**Landing** keeps the web landing page's stills and clips current (#968).
+`marketing.yml` cuts them on every run and uploads `output/landing/` as the
+`landing-images` artifact, with `revision.txt`, the commit they were
+captured from. The routine takes the newest unexpired one from a `main` run
+of this repo (`pick_landing_artifact`) and skips it, with the reason in the
+event, when:
+- a `foreman/landing-*` PR is still open;
+- its commit isn't on main, or main changed `src/shared/src/landing-media.ts`
+  since (each file's name and size), so a later run is needed;
+- the images on main were committed after its commit;
+- nothing under `src/web/src`, `src/shared`, `src/ios` or `src/marketing`
+  changed between the last commit to `src/web/public/images/landing/` and
+  its commit. Every capture is dated the day it's taken, so the files differ
+  on every run, and a 6MB commit is only worth it when the app has changed.
+
+Otherwise it copies each `.webp` and `.mp4` over the committed file of the
+same name, in a worktree of `origin/main`. It never adds or deletes one: a
+still the page doesn't show stays out, and one the run didn't capture keeps
+its committed file. If anything changed, it pushes `foreman/landing-<date>`
+and opens "Web: refresh the landing page's images (<date>)", with a **Try
+it** section. CI's `landing-images.test.ts` checks every file against the
+page, and the PR merges on green checks and a 🟢 review like any agent PR.
+A dry run downloads and compares, and says what it would push.
 
 **Dispatch** starts an operator on each open agent PR without a job (a
 `com.operator.superhighfives-nylon-impossible-<pr>` plist), with
