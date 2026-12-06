@@ -1,7 +1,18 @@
 import { SignInButton } from "@clerk/tanstack-react-start";
+import {
+  LANDING_MODES,
+  LANDING_STILLS,
+  type LandingMode,
+  type LandingStill,
+  type LandingStillKey,
+  landingStillPath,
+} from "@nylon-impossible/shared/landing-media";
 import { Link } from "@tanstack/react-router";
-import { Fragment } from "react";
+import { type CSSProperties, Fragment } from "react";
+import { useHints } from "@/hooks/useHints";
 import { Button } from "./ui";
+import { Keys } from "./ui/Keys";
+import { commandById } from "./wide/commands";
 
 /** The headline and subhead, kept together so they're easy to change. */
 export const LANDING_COPY = {
@@ -28,24 +39,68 @@ const horizons = [
   },
 ];
 
-const features = [
+/**
+ * What Nylon does, one row each (#968), with "Small on purpose" folded in.
+ * Each row's still comes from the shared demo data, like every platform's
+ * (principle 5).
+ */
+export const FEATURES: {
+  id: string;
+  title: string;
+  body: string;
+  still: LandingStillKey;
+  /** The phone layout's still, where the wide crop is too small to read. */
+  phoneStill?: LandingStillKey;
+  alt: string;
+}[] = [
   {
+    id: "add",
+    title: "Add in one motion",
+    body: "Type “Call the dentist friday” and it's due Friday. Paste a link and it titles itself.",
+    still: "add",
+    phoneStill: "addPhone",
+    alt: "“Call the dentist friday” typed into this week's Add.",
+  },
+  {
+    id: "done",
     title: "Done means gone",
     body: "Tick a todo and it leaves straight away, with Undo if you need it.",
+    still: "done",
+    alt: "A todo marked done has left today, and a toast offers Undo.",
   },
   {
-    title: "Add in one motion",
-    body: "Type “Call Sam tomorrow” and it's due tomorrow. Paste a link and it titles itself.",
+    id: "detail",
+    title: "The open todo",
+    body: "Open a todo for its subtasks, links, notes and Repeat. Every edit saves as you make it.",
+    still: "detail",
+    phoneStill: "detailPhone",
+    alt: "Plan Lisbon trip, open beside this week, with its subtasks, a link and notes.",
   },
   {
+    id: "lists",
     title: "Lists that stay put",
-    body: "Groceries, a project, a trip. Your own lists never age.",
+    body: "Groceries, a project, a trip. Your own lists sit beside the time lists and never age.",
+    still: "lists",
+    alt: "Groceries, a list that never ages, as a column beside someday.",
   },
   {
+    id: "keyboard",
     title: "Keyboard first",
     body: "On a wide screen or in the menu bar, everything you can click has a key.",
+    still: "keyboard",
+    alt: "A todo in today selected from the keyboard.",
   },
 ];
+
+/** Keyboard first's keys, from the board's own command list. */
+export const KEYBOARD_COMMANDS = [
+  "next",
+  "open",
+  "back",
+  "done",
+  "pin",
+  "palette",
+].map(commandById);
 
 /** Where Nylon runs, all synced as you type and fine offline. */
 const platforms = [
@@ -71,46 +126,92 @@ const platforms = [
   },
 ];
 
+const BOARD_ALT =
+  "Nylon on the web: today, this week and someday side by side, with a sidebar of lists.";
+const PHONE_ALT = "Nylon on iPhone, showing today.";
+const COLUMNS_ALT =
+  "Today, this week and someday as three columns, each with its own todos.";
+export const MAC_TODAY_ALT = "Nylon in the Mac menu bar, showing today.";
+export const MAC_QUICK_ADD_ALT =
+  "Quick add in the Mac menu bar, with “Call the dentist friday” typed in.";
+
 const linkClass =
   "rounded-sm transition-colors duration-(--n-duration-fast) active:text-n-ink pointer-fine:hover:text-n-ink n-focus";
 
-/** One product shot in each theme; the app's class-based dark mode picks. */
-function Shot({
-  name,
+const PHONE_FRAME = "overflow-clip rounded-[14%/6.5%] border border-n-hairline";
+const WIDE_FRAME = "overflow-clip rounded-n-field border border-n-hairline";
+
+function srcSet(still: LandingStill, mode: LandingMode): string {
+  return `${landingStillPath(still, mode, 1)} 1x, ${landingStillPath(still, mode, 2)} 2x`;
+}
+
+/**
+ * A still in each theme, at 1× and 2×; the app's class-based dark mode picks
+ * which shows. The theme the server resolved loads first (eagerly, for
+ * `priority`); the other stays lazy, so a hidden image isn't fetched until
+ * the theme flips. `phone` swaps in an iPhone still below `sm`.
+ */
+function Still({
+  still: key,
+  phone,
   alt,
-  width,
-  height,
-  className,
+  className = "",
   priority = false,
 }: {
-  name: string;
+  still: LandingStillKey;
+  phone?: LandingStillKey;
   alt: string;
-  width: number;
-  height: number;
-  className: string;
+  className?: string;
   priority?: boolean;
 }) {
-  const common = {
-    width,
-    height,
-    decoding: "async" as const,
-    loading: priority ? ("eager" as const) : ("lazy" as const),
-  };
+  const { colorScheme } = useHints();
+  const still = LANDING_STILLS[key];
+  const phoneStill = phone ? LANDING_STILLS[phone] : undefined;
   return (
     <>
-      <img
-        {...common}
-        src={`/images/landing/${name}-light.webp`}
-        alt={alt}
-        className={`${className} dark:hidden`}
-      />
-      <img
-        {...common}
-        src={`/images/landing/${name}-dark.webp`}
-        alt={alt}
-        className={`${className} hidden dark:block`}
-      />
+      {LANDING_MODES.map((mode) => {
+        const eager = priority && mode === colorScheme;
+        return (
+          <picture
+            key={mode}
+            className={
+              mode === "light" ? "contents dark:hidden" : "hidden dark:contents"
+            }
+          >
+            {phoneStill && (
+              <source
+                media="(max-width: 639px)"
+                srcSet={srcSet(phoneStill, mode)}
+                width={phoneStill.width}
+                height={phoneStill.height}
+              />
+            )}
+            <img
+              src={landingStillPath(still, mode, 1)}
+              srcSet={srcSet(still, mode)}
+              width={still.width}
+              height={still.height}
+              alt={alt}
+              decoding="async"
+              loading={eager ? "eager" : "lazy"}
+              fetchPriority={eager ? "high" : undefined}
+              data-still={still.name}
+              data-mode={mode}
+              className={`block h-auto w-full ${className}`}
+            />
+          </picture>
+        );
+      })}
     </>
+  );
+}
+
+/** A key as a keycap, the way Keyboard first shows the board's keys. */
+function Keycap({ children }: { children: string }) {
+  return (
+    <kbd className="inline-flex h-7 min-w-7 items-center justify-center rounded-n-chip border border-b-2 border-n-hairline bg-n-surface px-1.5 font-n-text text-n-landing-caption text-n-ink">
+      <Keys keys={children} />
+    </kbd>
   );
 }
 
@@ -160,24 +261,13 @@ export function LandingPage() {
           {/* Phone width shows the iPhone alone, large enough to read; wider
               screens put it over the desktop board. */}
           <figure className="relative mb-10 pb-4 sm:mb-0 sm:pb-16">
-            <div className="hidden overflow-clip rounded-n-field border border-n-hairline sm:block">
-              <Shot
-                name="board"
-                alt="Nylon on the web: today, this week and someday side by side, with a sidebar of lists."
-                width={1600}
-                height={1000}
-                className="block h-auto w-full"
-                priority
-              />
+            <div className={`hidden sm:block ${WIDE_FRAME}`}>
+              <Still still="board" alt={BOARD_ALT} priority />
             </div>
-            <div className="mx-auto w-[72%] max-w-72 overflow-clip rounded-[14%/6.5%] border border-n-hairline bg-n-canvas sm:absolute sm:right-8 sm:bottom-6 sm:w-[30%] sm:max-w-64">
-              <Shot
-                name="phone"
-                alt="Nylon on iPhone, showing today."
-                width={660}
-                height={1434}
-                className="block h-auto w-full"
-              />
+            <div
+              className={`mx-auto w-[72%] max-w-72 bg-n-canvas sm:absolute sm:right-8 sm:bottom-6 sm:w-[30%] sm:max-w-64 ${PHONE_FRAME}`}
+            >
+              <Still still="phone" alt={PHONE_ALT} priority />
             </div>
           </figure>
 
@@ -206,6 +296,86 @@ export function LandingPage() {
                 </li>
               ))}
             </ol>
+            <figure className={`mt-10 sm:mt-14 ${WIDE_FRAME}`}>
+              <Still still="columns" alt={COLUMNS_ALT} />
+            </figure>
+          </section>
+
+          <section
+            aria-labelledby="landing-features"
+            className="border-t border-n-hairline py-14 sm:py-20"
+          >
+            <h2
+              id="landing-features"
+              className="font-n-display text-n-landing-section"
+            >
+              Small on purpose
+            </h2>
+            <ul className="mt-8">
+              {FEATURES.map((feature, index) => (
+                <li
+                  key={feature.id}
+                  aria-labelledby={`landing-feature-${feature.id}`}
+                  data-feature={feature.id}
+                  className="grid gap-6 border-t border-n-hairline py-10 sm:py-14 lg:grid-cols-12 lg:items-center lg:gap-16"
+                >
+                  <div className="lg:col-span-5">
+                    <h3
+                      id={`landing-feature-${feature.id}`}
+                      className="font-n-display text-n-landing-card-title"
+                    >
+                      {feature.title}
+                    </h3>
+                    <p className="mt-2 text-n-landing-body text-n-ink-muted text-pretty">
+                      {feature.body}
+                    </p>
+                    {feature.id === "keyboard" && (
+                      <ul
+                        aria-label="Keys"
+                        className="mt-6 grid gap-3 text-n-landing-caption text-n-ink-muted"
+                      >
+                        {KEYBOARD_COMMANDS.map((command) => (
+                          <li
+                            key={command.id}
+                            data-command={command.id}
+                            className="flex items-center gap-3"
+                          >
+                            <span className="flex gap-1">
+                              {command.keys[0].map((key) => (
+                                <Keycap key={key}>{key}</Keycap>
+                              ))}
+                            </span>
+                            {command.label}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                  {/* Sides alternate on wide screens; on a phone the text is
+                      always above its picture. */}
+                  <figure
+                    style={
+                      {
+                        "--n-still-max": `${LANDING_STILLS[feature.still].width}px`,
+                      } as CSSProperties
+                    }
+                    className={`w-full max-w-(--n-still-max) lg:col-span-7 ${
+                      index % 2 === 1 ? "lg:order-first" : ""
+                    } ${
+                      feature.phoneStill
+                        ? `max-sm:mx-auto max-sm:max-w-72 max-sm:rounded-[14%/6.5%] ${WIDE_FRAME}`
+                        : WIDE_FRAME
+                    }`}
+                  >
+                    <Still
+                      still={feature.still}
+                      phone={feature.phoneStill}
+                      alt={feature.alt}
+                    />
+                  </figure>
+                </li>
+              ))}
+            </ul>
           </section>
 
           <section
@@ -221,6 +391,24 @@ export function LandingPage() {
             <p className="mt-2 text-n-landing-body text-n-ink-muted">
               Synced as you type, and fine offline.
             </p>
+            <div className="mt-8 grid gap-6">
+              <figure className={WIDE_FRAME}>
+                <Still still="board" alt={BOARD_ALT} />
+              </figure>
+              <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,5fr)] items-start gap-4 sm:gap-6">
+                <figure className={PHONE_FRAME}>
+                  <Still still="phone" alt={PHONE_ALT} />
+                </figure>
+                <div className="grid grid-cols-2 gap-4 sm:gap-6">
+                  <figure className={WIDE_FRAME}>
+                    <Still still="macToday" alt={MAC_TODAY_ALT} />
+                  </figure>
+                  <figure className={WIDE_FRAME}>
+                    <Still still="macQuickAdd" alt={MAC_QUICK_ADD_ALT} />
+                  </figure>
+                </div>
+              </div>
+            </div>
             <ul className="mt-8 grid sm:grid-cols-2 sm:gap-x-10 lg:grid-cols-3">
               {platforms.map((platform) => (
                 <li
@@ -232,31 +420,6 @@ export function LandingPage() {
                   </h3>
                   <p className="mt-1 text-n-landing-body text-n-ink-muted">
                     {platform.body}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          </section>
-
-          <section
-            aria-labelledby="landing-features"
-            className="border-t border-n-hairline py-14 sm:py-20"
-          >
-            <h2
-              id="landing-features"
-              className="font-n-display text-n-landing-section"
-            >
-              Small on purpose
-            </h2>
-            <ul className="mt-8 grid sm:grid-cols-2 sm:gap-x-10">
-              {features.map((feature) => (
-                <li
-                  key={feature.title}
-                  className="border-t border-n-hairline py-5"
-                >
-                  <h3 className="font-medium">{feature.title}</h3>
-                  <p className="mt-1 text-n-landing-body text-n-ink-muted">
-                    {feature.body}
                   </p>
                 </li>
               ))}

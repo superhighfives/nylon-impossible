@@ -76,6 +76,7 @@ import {
 } from "@nylon-impossible/shared/seed-account";
 import dotenv from "dotenv";
 import sharp from "sharp";
+import { writeLandingImages } from "./landing";
 import { LANDING_STATES } from "./landing-states";
 import {
   appPid,
@@ -1494,34 +1495,13 @@ async function writeMacAppStoreSet(): Promise<void> {
   }
 }
 
-/**
- * WebP product shots for the web app's signed-out landing page. Copy them
- * into src/web/public/images/landing/ to refresh what the page shows.
- */
-async function writeLandingImages(): Promise<void> {
-  mkdirSync(LANDING_DIR, { recursive: true });
-  const shots: [string, string, number][] = [
-    ["board", "web-desktop", 1600],
-    ["phone", "ios-iphone-today", 660],
-  ];
-  for (const [name, asset, width] of shots) {
-    for (const mode of MODES) {
-      const src = sourcePath(`${asset}-${mode}`);
-      if (!existsSync(src)) continue;
-      const dest = join(LANDING_DIR, `${name}-${mode}.webp`);
-      await sharp(src).resize(width).webp({ quality: 82 }).toFile(dest);
-      console.log(`  → ${dest}`);
-    }
-  }
-}
-
 async function runWebStep(): Promise<void> {
   console.log("\n── Web composites ───────────────────────────────");
   for (const mode of MODES) await compositeBrowser(mode);
   console.log("\n── App Store set ────────────────────────────────");
   await writeAppStoreSet();
   console.log("\n── Landing images ───────────────────────────────");
-  await writeLandingImages();
+  await writeLandingImages(SOURCE_DIR, LANDING_DIR);
 }
 
 // ---------------------------------------------------------------------------
