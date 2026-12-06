@@ -53,7 +53,8 @@
  *   output/app-store/   raw device screenshots per App Store size, and the
  *                       Mac set in mac/, for a manual upload to App Store
  *                       Connect
- *   output/landing/     WebP product shots for the web landing page
+ *   output/landing/     WebP product shots and MP4 clips for the web landing
+ *                       page
  */
 
 import { execFileSync, execSync, spawn, spawnSync } from "node:child_process";
@@ -61,6 +62,7 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -68,6 +70,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -76,7 +79,14 @@ import {
 } from "@nylon-impossible/shared/seed-account";
 import dotenv from "dotenv";
 import sharp from "sharp";
-import { writeLandingImages } from "./landing";
+import { writeLandingClips, writeLandingImages } from "./landing";
+import {
+  CLIP_SCENES,
+  clipContextOptions,
+  clipPageSetup,
+  encodeClip,
+  recordClip,
+} from "./landing-clips";
 import { LANDING_STATES } from "./landing-states";
 import {
   appPid,
@@ -791,6 +801,69 @@ async function captureLandingPhase(): Promise<void> {
   }
 }
 
+/** The landing page's clips (landing-clips.ts), encoded, with first frames. */
+const CLIPS_DIR = join(SOURCE_DIR, "clips");
+
+/**
+ * Record and encode each clip, in each theme, on the wide board. Each is
+ * best-effort on its own: a clip that fails, or a Mac without ffmpeg,
+ * leaves the page its committed clip, with a warning.
+ */
+async function captureClipsPhase(): Promise<void> {
+  try {
+    execFileSync("ffmpeg", ["-version"], { stdio: "ignore" });
+  } catch {
+    console.log(
+      "::warning title=No landing clips::ffmpeg isn't installed; the landing page keeps its committed clips",
+    );
+    return;
+  }
+  const framesRoot = mkdtempSync(join(tmpdir(), "nylon-clips-"));
+  try {
+    await withWebSession(async ({ browser, signIn }) => {
+      for (const mode of MODES) {
+        const context = await browser.newContext(
+          clipContextOptions(mode, manifest.timeZone),
+        );
+        await clipPageSetup(context);
+        const page = await context.newPage();
+        // A step or undo that can't find its target fails that clip alone.
+        page.setDefaultTimeout(15_000);
+        await page.goto(WEB_URL);
+        await signIn(page, `clips-${mode}`);
+        for (const scene of CLIP_SCENES) {
+          const name = `${scene.clip}-${mode}`;
+          try {
+            await page.goto(WEB_URL);
+            await page
+              .getByText(READY_TEXT)
+              .first()
+              .waitFor({ state: "visible" });
+            await page
+              .locator("[data-wide-ready]")
+              .waitFor({ state: "attached", timeout: 30_000 });
+            await hideDevtools(page);
+            await settle(page);
+            const frames = join(framesRoot, name);
+            await recordClip(page, scene, frames);
+            // Leave the data as seeded for the next clip and theme.
+            await scene.undo?.(page);
+            encodeClip(scene.clip, mode, frames, CLIPS_DIR);
+            console.log(`  → clip ${name}`);
+          } catch (err) {
+            console.error(`  ✘ clip ${name}: ${describeError(err)}`);
+          }
+        }
+        await context.close();
+      }
+    });
+  } catch (err) {
+    console.error(`  ✘ clip capture failed: ${describeError(err)}`);
+  } finally {
+    rmSync(framesRoot, { recursive: true, force: true });
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Capture — iOS simulator
 // ---------------------------------------------------------------------------
@@ -1283,6 +1356,7 @@ async function runCaptureStep(opts: {
   mkdirSync(SOURCE_DIR, { recursive: true });
   if (opts.web) await capturePhase("web", WEB_ASSETS, captureWebScreenshots);
   if (opts.web) await captureLandingPhase();
+  if (opts.web) await captureClipsPhase();
   if (opts.ios) await captureIOSPhases();
   if (opts.parityIOS) await captureParityIOSPhase();
   finishCapture();
@@ -1502,6 +1576,7 @@ async function runWebStep(): Promise<void> {
   await writeAppStoreSet();
   console.log("\n── Landing images ───────────────────────────────");
   await writeLandingImages(SOURCE_DIR, LANDING_DIR);
+  await writeLandingClips(CLIPS_DIR, LANDING_DIR);
 }
 
 // ---------------------------------------------------------------------------

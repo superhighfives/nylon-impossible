@@ -9,12 +9,20 @@
  * 1600px file shown at up to 1152 CSS px).
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import {
+  LANDING_CLIPS,
   LANDING_MAC_DESKTOP,
   LANDING_MODES,
   LANDING_STILLS,
+  type LandingClip,
   type LandingCrop,
   type LandingMode,
   type LandingStill,
@@ -122,6 +130,70 @@ export async function writeLandingImages(
       .webp({ quality: QUALITY })
       .toBuffer();
     writeFileSync(join(outDir, f.file), image);
+    console.log(`  → ${f.file}`);
+  }
+}
+
+export interface LandingClipFile {
+  file: string;
+  clip: LandingClip;
+  mode: LandingMode;
+  density: 1 | 2;
+  kind: "video" | "poster";
+  width: number;
+  height: number;
+}
+
+/**
+ * Every file a clip has: the MP4 and its first-frame poster, at 1× and 2×,
+ * in light and dark, each the size of the still it stands in for.
+ */
+export function landingClipFiles(): LandingClipFile[] {
+  return Object.values(LANDING_CLIPS).flatMap((clip: LandingClip) => {
+    const still = LANDING_STILLS[clip.still];
+    return LANDING_MODES.flatMap((mode) =>
+      ([1, 2] as const).flatMap((density) =>
+        (["video", "poster"] as const).map((kind) => ({
+          file: `${clip.name}-${mode}${density === 2 ? "@2x" : ""}.${kind === "video" ? "mp4" : "webp"}`,
+          clip,
+          mode,
+          density,
+          kind,
+          width: still.width * density,
+          height: still.height * density,
+        })),
+      ),
+    );
+  });
+}
+
+/**
+ * Write each clip into `outDir`: its MP4s, copied from `clipsDir` (where
+ * encodeClip put them), and its WebP posters, made from the first frame it
+ * wrote beside them (`<clip>-<mode>-first.png`). A clip that wasn't recorded
+ * is skipped with a warning; the page keeps its committed one.
+ */
+export async function writeLandingClips(
+  clipsDir: string,
+  outDir: string,
+): Promise<void> {
+  mkdirSync(outDir, { recursive: true });
+  for (const f of landingClipFiles()) {
+    const first = join(clipsDir, `${f.clip.name}-${f.mode}-first.png`);
+    const video = join(clipsDir, f.file);
+    if (!existsSync(first) || (f.kind === "video" && !existsSync(video))) {
+      console.log(`::warning title=No landing clip::${f.file} wasn't recorded`);
+      continue;
+    }
+    if (f.kind === "video") {
+      copyFileSync(video, join(outDir, f.file));
+    } else {
+      const image = await sharp(readFileSync(first))
+        .resize(f.width, f.height, { fit: "cover" })
+        .webp({ quality: QUALITY })
+        .toBuffer();
+      writeFileSync(join(outDir, f.file), image);
+    }
     console.log(`  → ${f.file}`);
   }
 }

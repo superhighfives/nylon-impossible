@@ -1,14 +1,26 @@
 import { SignInButton } from "@clerk/tanstack-react-start";
 import {
+  LANDING_CLIPS,
   LANDING_MODES,
   LANDING_STILLS,
+  type LandingClip,
+  type LandingClipKey,
   type LandingMode,
   type LandingStill,
   type LandingStillKey,
+  landingClipPath,
   landingStillPath,
+  litKeyAt,
 } from "@nylon-impossible/shared/landing-media";
 import { Link } from "@tanstack/react-router";
-import { type CSSProperties, Fragment } from "react";
+import {
+  type CSSProperties,
+  Fragment,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "./ui";
 import { Keys } from "./ui/Keys";
 import { commandById } from "./wide/commands";
@@ -40,65 +52,64 @@ const horizons = [
 
 /**
  * What Nylon does, one row each (#968), with "Small on purpose" folded in.
- * Each row's still comes from the shared demo data, like every platform's
+ * Each row's clip and still come from the shared demo data, like every platform's
  * (principle 5).
  */
 export const FEATURES: {
   id: string;
   title: string;
   body: string;
-  still: LandingStillKey;
+  /** The looping clip, recorded over the still's region. */
+  clip: LandingClipKey;
   /** The phone layout's still, where the wide crop is too small to read. */
   phoneStill?: LandingStillKey;
   alt: string;
 }[] = [
   {
     id: "add",
+    clip: "add",
     title: "Add in one motion",
     body: "Type “Call the dentist friday” and it's due Friday. Paste a link and it titles itself.",
-    still: "add",
     phoneStill: "addPhone",
     alt: "“Call the dentist friday” typed into this week's Add.",
   },
   {
     id: "done",
+    clip: "done",
     title: "Done means gone",
     body: "Tick a todo and it leaves straight away, with Undo if you need it.",
-    still: "done",
     alt: "A todo marked done has left today, and a toast offers Undo.",
   },
   {
     id: "detail",
+    clip: "detail",
     title: "The open todo",
     body: "Open a todo for its subtasks, links, notes and Repeat. Every edit saves as you make it.",
-    still: "detail",
     phoneStill: "detailPhone",
     alt: "Plan Lisbon trip, open beside this week, with its subtasks, a link and notes.",
   },
   {
     id: "lists",
+    clip: "lists",
     title: "Lists that stay put",
     body: "Groceries, a project, a trip. Your own lists sit beside the time lists and never age.",
-    still: "lists",
     alt: "Groceries, a list that never ages, as a column beside someday.",
   },
   {
     id: "keyboard",
+    clip: "keyboard",
     title: "Keyboard first",
     body: "On a wide screen or in the menu bar, everything you can click has a key.",
-    still: "keyboard",
     alt: "A todo in today selected from the keyboard.",
   },
 ];
 
-/** Keyboard first's keys, from the board's own command list. */
+/**
+ * Keyboard first's keys: each command its clip presses, once, in the order
+ * it first presses them, from the board's own command list.
+ */
 export const KEYBOARD_COMMANDS = [
-  "next",
-  "open",
-  "back",
-  "done",
-  "pin",
-  "palette",
+  ...new Set(LANDING_CLIPS.keyboard.keys.map((press) => press.command)),
 ].map(commandById);
 
 /** Where Nylon runs, all synced as you type and fine offline. */
@@ -202,16 +213,219 @@ function Still({
   );
 }
 
-/** A key as a keycap, the way Keyboard first shows the board's keys. */
-function Keycap({ children }: { children: string }) {
+function prefersReducedMotion(): boolean {
   return (
-    <kbd className="inline-flex h-7 min-w-7 items-center justify-center rounded-n-chip border border-b-2 border-n-hairline bg-n-surface px-1.5 font-n-text text-n-landing-caption text-n-ink">
+    document.documentElement.dataset.reducedMotion === "reduce" ||
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true
+  );
+}
+
+/** How far ahead of the viewport a clip starts loading. */
+const CLIP_NEAR = "50% 0px";
+/** How much of a clip has to be on screen for it to play. */
+const CLIP_ON_SCREEN = 0.25;
+
+/**
+ * One theme's clip, over its still. Nothing loads until it's near the
+ * viewport, and it plays only while on screen; no `autoPlay`. A clip that's
+ * hidden (the other theme's, the phone layout's, or any under reduced
+ * motion, by CSS) never intersects, so it never loads or plays. `onTime`
+ * hears the playhead while it plays, and `undefined` when it stops.
+ */
+function ClipVideo({
+  clip,
+  mode,
+  className,
+  onTime,
+}: {
+  clip: LandingClip;
+  mode: LandingMode;
+  className: string;
+  onTime?: (time: number | undefined) => void;
+}) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const onScreen = useRef(false);
+  const [density, setDensity] = useState<1 | 2>();
+  const still = LANDING_STILLS[clip.still];
+
+  useEffect(() => {
+    const video = ref.current;
+    if (!video || typeof IntersectionObserver === "undefined") return;
+    if (prefersReducedMotion()) return;
+    const near = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry?.isIntersecting) return;
+        setDensity(window.devicePixelRatio >= 1.5 ? 2 : 1);
+        near.disconnect();
+      },
+      { rootMargin: CLIP_NEAR },
+    );
+    const visible = new IntersectionObserver(
+      ([entry]) => {
+        onScreen.current = !!entry?.isIntersecting;
+        if (onScreen.current && video.currentSrc && !prefersReducedMotion()) {
+          video.play().catch(() => {});
+        } else {
+          video.pause();
+        }
+      },
+      { threshold: CLIP_ON_SCREEN },
+    );
+    near.observe(video);
+    visible.observe(video);
+    return () => {
+      // A removed video pauses by itself.
+      near.disconnect();
+      visible.disconnect();
+    };
+  }, []);
+
+  // Once its source is set, a clip that's already on screen starts.
+  useEffect(() => {
+    const video = ref.current;
+    if (!video || !density || !onScreen.current) return;
+    video.play().catch(() => {});
+  }, [density]);
+
+  useEffect(() => {
+    const video = ref.current;
+    if (!video || !onTime) return;
+    let frame = 0;
+    const tick = () => {
+      onTime(video.currentTime);
+      frame = requestAnimationFrame(tick);
+    };
+    const start = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(tick);
+    };
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      onTime(undefined);
+    };
+    video.addEventListener("playing", start);
+    video.addEventListener("pause", stop);
+    return () => {
+      video.removeEventListener("playing", start);
+      video.removeEventListener("pause", stop);
+      cancelAnimationFrame(frame);
+    };
+  }, [onTime]);
+
+  return (
+    <video
+      ref={ref}
+      muted
+      loop
+      playsInline
+      preload={density ? "auto" : "none"}
+      poster={density && landingClipPath(clip, mode, density, "poster")}
+      src={density && landingClipPath(clip, mode, density)}
+      width={still.width}
+      height={still.height}
+      aria-hidden="true"
+      tabIndex={-1}
+      data-clip={clip.name}
+      data-mode={mode}
+      className={`absolute inset-0 h-full w-full motion-reduce:hidden in-data-[reduced-motion=reduce]:hidden ${className}`}
+    />
+  );
+}
+
+/**
+ * A clip in each theme over its still (#968). The still is the picture
+ * until the clip is near, under reduced motion, and on a phone where the
+ * feature has an iPhone still instead (`phone`).
+ */
+function Clip({
+  clip: key,
+  phone,
+  alt,
+  onTime,
+}: {
+  clip: LandingClipKey;
+  phone?: LandingStillKey;
+  alt: string;
+  onTime?: (time: number | undefined) => void;
+}) {
+  const clip: LandingClip = LANDING_CLIPS[key];
+  return (
+    <div className="relative">
+      <Still still={clip.still} phone={phone} alt={alt} />
+      {LANDING_MODES.map((mode) => (
+        <ClipVideo
+          key={mode}
+          clip={clip}
+          mode={mode}
+          onTime={onTime}
+          className={`${mode === "light" ? "dark:hidden" : "not-dark:hidden"} ${phone ? "max-sm:hidden" : ""}`}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** A key as a keycap, the way Keyboard first shows the board's keys. */
+function Keycap({ children, lit }: { children: string; lit: boolean }) {
+  return (
+    <kbd
+      className={`inline-flex h-7 min-w-7 items-center justify-center rounded-n-chip border border-b-2 px-1.5 font-n-text text-n-landing-caption transition-colors duration-(--n-duration-fast) ${
+        lit
+          ? "border-n-ink bg-n-ink text-n-canvas"
+          : "border-n-hairline bg-n-surface text-n-ink"
+      }`}
+    >
       <Keys keys={children} />
     </kbd>
   );
 }
 
+/**
+ * Keyboard first's keys, each lit while its clip presses it
+ * (LANDING_CLIPS.keyboard), and none while the clip isn't playing.
+ */
+function KeyboardKeys({ lit }: { lit: string | undefined }) {
+  return (
+    <ul
+      aria-label="Keys"
+      className="mt-6 grid gap-3 text-n-landing-caption text-n-ink-muted"
+    >
+      {KEYBOARD_COMMANDS.map((command) => (
+        <li
+          key={command.id}
+          data-command={command.id}
+          data-lit={lit === command.id ? "" : undefined}
+          className={`flex items-center gap-3 transition-colors duration-(--n-duration-fast) ${
+            lit === command.id ? "text-n-ink" : ""
+          }`}
+        >
+          <span className="flex gap-1">
+            {command.keys[0].map((key) => (
+              <Keycap key={key} lit={lit === command.id}>
+                {key}
+              </Keycap>
+            ))}
+          </span>
+          {command.label}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Which of Keyboard first's commands is lit, from its clip's playhead. */
+function useLitCommand() {
+  const [lit, setLit] = useState<string>();
+  const onTime = useCallback((time: number | undefined) => {
+    const keys = LANDING_CLIPS.keyboard.keys;
+    const index = time === undefined ? undefined : litKeyAt(keys, time);
+    setLit(index === undefined ? undefined : keys[index].command);
+  }, []);
+  return { lit, onTime };
+}
+
 export function LandingPage() {
+  const keyboard = useLitCommand();
   return (
     <div className="min-h-dvh bg-n-canvas text-n-ink">
       <div className="mx-auto max-w-6xl pr-[max(1rem,env(safe-area-inset-right,0px))] pl-[max(1rem,env(safe-area-inset-left,0px))] sm:pr-[max(2rem,env(safe-area-inset-right,0px))] sm:pl-[max(2rem,env(safe-area-inset-left,0px))]">
@@ -258,7 +472,7 @@ export function LandingPage() {
               screens put it over the desktop board. */}
           <figure className="relative mb-10 pb-4 sm:mb-0 sm:pb-16">
             <div className={`hidden sm:block ${WIDE_FRAME}`}>
-              <Still still="board" alt={BOARD_ALT} />
+              <Clip clip="hero" alt={BOARD_ALT} />
             </div>
             <div
               className={`mx-auto w-[72%] max-w-72 bg-n-canvas sm:absolute sm:right-8 sm:bottom-6 sm:w-[30%] sm:max-w-64 ${PHONE_FRAME}`}
@@ -326,25 +540,7 @@ export function LandingPage() {
                       {feature.body}
                     </p>
                     {feature.id === "keyboard" && (
-                      <ul
-                        aria-label="Keys"
-                        className="mt-6 grid gap-3 text-n-landing-caption text-n-ink-muted"
-                      >
-                        {KEYBOARD_COMMANDS.map((command) => (
-                          <li
-                            key={command.id}
-                            data-command={command.id}
-                            className="flex items-center gap-3"
-                          >
-                            <span className="flex gap-1">
-                              {command.keys[0].map((key) => (
-                                <Keycap key={key}>{key}</Keycap>
-                              ))}
-                            </span>
-                            {command.label}
-                          </li>
-                        ))}
-                      </ul>
+                      <KeyboardKeys lit={keyboard.lit} />
                     )}
                   </div>
                   {/* Sides alternate on wide screens; on a phone the text is
@@ -352,7 +548,7 @@ export function LandingPage() {
                   <figure
                     style={
                       {
-                        "--n-still-max": `${LANDING_STILLS[feature.still].width}px`,
+                        "--n-still-max": `${LANDING_STILLS[LANDING_CLIPS[feature.clip].still].width}px`,
                       } as CSSProperties
                     }
                     className={`w-full max-w-(--n-still-max) lg:col-span-7 ${
@@ -363,10 +559,13 @@ export function LandingPage() {
                         : WIDE_FRAME
                     }`}
                   >
-                    <Still
-                      still={feature.still}
+                    <Clip
+                      clip={feature.clip}
                       phone={feature.phoneStill}
                       alt={feature.alt}
+                      onTime={
+                        feature.id === "keyboard" ? keyboard.onTime : undefined
+                      }
                     />
                   </figure>
                 </li>

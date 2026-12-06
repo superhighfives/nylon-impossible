@@ -151,3 +151,85 @@ export function landingStillPath(
 ): string {
   return `/images/landing/${still.name}-${mode}${density === 2 ? "@2x" : ""}.webp`;
 }
+
+/**
+ * A key the Keyboard first clip presses, `at` seconds in. The page lights
+ * the matching keycap from then until `at + LANDING_KEY_HOLD` (or the next
+ * key), so the keycaps keep time with the clip. `command` is an id in the
+ * web board's command list (src/web/src/components/wide/commands.ts).
+ */
+export interface LandingKeyPress {
+  command: string;
+  at: number;
+}
+
+/** How long a keycap stays lit after its key is pressed, in seconds. */
+export const LANDING_KEY_HOLD = 0.6;
+
+/**
+ * A looping clip (#968, slice 2): recorded from the wide board by
+ * src/marketing/landing-clips.ts, cut to the same region as its still, and
+ * shown at the still's size. Every clip is `<name>-<mode>.mp4` (1×) and
+ * `<name>-<mode>@2x.mp4` (2×), with a first-frame poster beside each,
+ * `<name>-<mode>[@2x].webp`, in light and dark. The still stays the
+ * picture under reduced motion and before the clip loads.
+ */
+export interface LandingClip {
+  /** The file name's stem, `clip-<…>`, so it can't collide with a still. */
+  name: string;
+  /** The still it replaces while playing: its crop and size. */
+  still: LandingStillKey;
+  /** How long the loop runs, in seconds. */
+  duration: number;
+  /** Keyboard first's keys, in the order the clip presses them. */
+  keys?: LandingKeyPress[];
+}
+
+export const LANDING_CLIPS = {
+  /** The hero: a todo added in this week, then one in today marked done. */
+  hero: { name: "clip-hero", still: "board", duration: 8 },
+  add: { name: "clip-add", still: "add", duration: 6 },
+  done: { name: "clip-done", still: "done", duration: 6 },
+  detail: { name: "clip-detail", still: "detail", duration: 7 },
+  lists: { name: "clip-lists", still: "lists", duration: 6 },
+  keyboard: {
+    name: "clip-keyboard",
+    still: "keyboard",
+    duration: 10,
+    keys: [
+      { command: "next", at: 0.8 },
+      { command: "next", at: 1.4 },
+      { command: "open", at: 2.4 },
+      { command: "back", at: 4.0 },
+      { command: "done", at: 5.0 },
+      { command: "pin", at: 6.2 },
+      { command: "palette", at: 7.4 },
+      { command: "back", at: 9.0 },
+    ],
+  },
+} satisfies Record<string, LandingClip>;
+
+export type LandingClipKey = keyof typeof LANDING_CLIPS;
+
+/** `/images/landing/<clip>-<mode>[@2x].mp4`, or its poster, `.webp`. */
+export function landingClipPath(
+  clip: LandingClip,
+  mode: LandingMode,
+  density: 1 | 2,
+  kind: "video" | "poster" = "video",
+): string {
+  return `/images/landing/${clip.name}-${mode}${density === 2 ? "@2x" : ""}.${kind === "video" ? "mp4" : "webp"}`;
+}
+
+/** Which keypress, by index into `keys`, is lit at `time` seconds in. */
+export function litKeyAt(
+  keys: LandingKeyPress[],
+  time: number,
+): number | undefined {
+  for (let i = keys.length - 1; i >= 0; i--) {
+    if (time >= keys[i].at) {
+      return time < keys[i].at + LANDING_KEY_HOLD ? i : undefined;
+    }
+  }
+  return undefined;
+}

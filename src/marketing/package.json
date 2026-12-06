@@ -5,7 +5,7 @@
   "scripts": {
     "capture": "tsx generate.ts --capture",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test appstore.test.ts fix-shots.test.ts gmail-listing.test.ts landing.test.ts mac-shots.test.ts mac.test.ts",
+    "test": "tsx --test appstore.test.ts fix-shots.test.ts gmail-listing.test.ts landing.test.ts landing-clips.test.ts mac-shots.test.ts mac.test.ts",
     "gmail-listing": "tsx gmail-listing.ts",
     "web": "tsx generate.ts --web",
     "publish": "tsx generate.ts --publish",

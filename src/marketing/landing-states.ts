@@ -24,7 +24,7 @@ export interface LandingState {
 
 const wide = (page: Page) => page.locator('[data-layout="wide"]');
 
-function column(page: Page, name: string) {
+export function column(page: Page, name: string) {
   return wide(page)
     .locator("section[data-column]")
     .filter({
