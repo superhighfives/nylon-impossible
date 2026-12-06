@@ -3026,7 +3026,8 @@ routine_landing() {
   landing_copy "$dl" "$dir/$LANDING_PATH" >/dev/null
   rm -rf "$dl"
   changed=$(git -C "$dir" status --porcelain -- "$LANDING_PATH" | grep -c . || true)
-  total=$(find "$dir/$LANDING_PATH" -maxdepth 1 -type f | grep -c . || true)
+  # Media only, as landing_copy copies, so "N of M files" counts like for like.
+  total=$(find "$dir/$LANDING_PATH" -maxdepth 1 -type f \( -name '*.webp' -o -name '*.mp4' \) | grep -c . || true)
   if [ "$changed" = 0 ]; then
     rm_worktree routine-landing
     log "landing: run $run matches main's images"; dry || routine_event landing ok "run $run matches main's images"; return 0

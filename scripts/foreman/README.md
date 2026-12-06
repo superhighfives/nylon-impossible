@@ -676,7 +676,9 @@ its committed file. If anything changed, it pushes `foreman/landing-<date>`
 and opens "Web: refresh the landing page's images (<date>)", with a **Try
 it** section. CI's `landing-images.test.ts` checks every file against the
 page, and the PR merges on green checks and a 🟢 review like any agent PR.
-A dry run downloads and compares, and says what it would push.
+A dry run downloads and compares, and says what it would push. It writes
+nothing to GitHub, but it still fetches main into the clone and makes (then
+removes) the `routine-landing` worktree to compare in.
 
 **Dispatch** starts an operator on each open agent PR without a job (a
 `com.operator.superhighfives-nylon-impossible-<pr>` plist), with
