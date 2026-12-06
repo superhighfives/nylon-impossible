@@ -289,6 +289,10 @@ interface Frame {
   t: number;
 }
 
+function frameFile(index: number): string {
+  return `f${String(index).padStart(5, "0")}.jpg`;
+}
+
 const sleep = (ms: number) =>
   new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
 
@@ -340,13 +344,13 @@ export async function recordClip(
   const kept = frames.filter((f) => f.t < clip.duration);
   const lines = ["ffconcat version 1.0"];
   kept.forEach((frame, i) => {
-    const file = `f${String(i).padStart(5, "0")}.jpg`;
+    const file = frameFile(i);
     writeFileSync(join(framesDir, file), frame.data);
     const until = kept[i + 1]?.t ?? clip.duration;
     lines.push(`file ${file}`, `duration ${(until - frame.t).toFixed(4)}`);
   });
   // The concat demuxer drops the last entry's duration without a repeat.
-  lines.push(`file ${`f${String(kept.length - 1).padStart(5, "0")}.jpg`}`);
+  lines.push(`file ${frameFile(kept.length - 1)}`);
   writeFileSync(join(framesDir, "frames.txt"), `${lines.join("\n")}\n`);
 }
 

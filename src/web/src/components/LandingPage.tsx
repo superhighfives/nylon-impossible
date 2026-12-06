@@ -16,6 +16,7 @@ import { Link } from "@tanstack/react-router";
 import {
   type CSSProperties,
   Fragment,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -415,11 +416,11 @@ function KeyboardKeys({ lit }: { lit: string | undefined }) {
 /** Which of Keyboard first's commands is lit, from its clip's playhead. */
 function useLitCommand() {
   const [lit, setLit] = useState<string>();
-  const onTime = useRef((time: number | undefined) => {
+  const onTime = useCallback((time: number | undefined) => {
     const keys = LANDING_CLIPS.keyboard.keys;
     const index = time === undefined ? undefined : litKeyAt(keys, time);
     setLit(index === undefined ? undefined : keys[index].command);
-  }).current;
+  }, []);
   return { lit, onTime };
 }
 
