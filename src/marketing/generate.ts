@@ -25,6 +25,10 @@
  *                  route's window at 2×. The Mac mini runs this after the
  *                  iOS captures, as a step of its own, so a Mac failure never
  *                  holds the iPhone set back. --web puts them on the desktop.
+ *   --landing      The landing page's media alone: capture the web (its shots,
+ *                  the landing states and clips), then write output/landing/.
+ *                  Publishes nothing. Run it on macOS, where the board's text
+ *                  is SF; copy output/landing/ over src/web/public/images/landing/.
  *   --skip-ios     Use the iOS screenshots already in source/ and never start
  *                  a simulator; a missing one reads "missing".
  *   --strict       Fail if any asset had to fall back to a previous capture.
@@ -74,6 +78,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  LANDING_STILLS,
+  type LandingStill,
+} from "@nylon-impossible/shared/landing-media";
+import {
   buildSeedSql,
   findClerkUserId,
 } from "@nylon-impossible/shared/seed-account";
@@ -81,11 +89,13 @@ import dotenv from "dotenv";
 import sharp from "sharp";
 import { writeLandingClips, writeLandingImages } from "./landing";
 import {
+  assertClipFont,
   CLIP_SCENES,
   clipContextOptions,
   clipPageSetup,
   encodeClip,
   recordClip,
+  sizeForClip,
 } from "./landing-clips";
 import { LANDING_STATES } from "./landing-states";
 import {
@@ -246,6 +256,7 @@ const runPublish = flag("--publish") || flag("--all");
 const runParity = flag("--parity");
 const runCaptureParityIOS = flag("--capture-parity-ios");
 const runCaptureMac = flag("--capture-mac");
+const runLanding = flag("--landing");
 
 // Capture is best-effort by default (see capturePhase): a flake degrades to the
 // screenshots already in source/ instead of failing the run. --strict turns
@@ -264,15 +275,16 @@ if (
   !runCaptureMac &&
   !runWeb &&
   !runPublish &&
-  !runParity
+  !runParity &&
+  !runLanding
 ) {
   console.error(
-    "Error: specify at least one of --capture, --capture-web, --capture-ios, --capture-parity-ios, --capture-mac, --web, --publish, --parity, or --all",
+    "Error: specify at least one of --capture, --capture-web, --capture-ios, --capture-parity-ios, --capture-mac, --web, --publish, --parity, --landing, or --all",
   );
   process.exit(1);
 }
 
-if (runCapture || runCaptureWeb || runParity) {
+if (runCapture || runCaptureWeb || runParity || runLanding) {
   const missing = [
     "VITE_CLERK_PUBLISHABLE_KEY",
     "CLERK_SECRET_KEY",
@@ -280,7 +292,7 @@ if (runCapture || runCaptureWeb || runParity) {
   ].filter((k) => !process.env[k]);
   if (missing.length > 0) {
     console.error(
-      `Error: missing env vars for --capture / --capture-web / --parity / --all: ${missing.join(", ")}`,
+      `Error: missing env vars for --capture / --capture-web / --parity / --landing / --all: ${missing.join(", ")}`,
     );
     process.exit(1);
   }
@@ -752,6 +764,11 @@ async function captureLandingStates(): Promise<void> {
       for (const state of LANDING_STATES) {
         const name = `web-landing-${state.name}-${mode}`;
         try {
+          // A still with its own window (landing-media.ts) is captured in it.
+          const stills: Record<string, LandingStill> = LANDING_STILLS;
+          await page.setViewportSize(
+            stills[state.name]?.viewport ?? shot.viewport,
+          );
           await page.goto(WEB_URL);
           await page
             .getByText(READY_TEXT)
@@ -785,6 +802,7 @@ async function captureLandingStates(): Promise<void> {
 async function captureLandingPhase(): Promise<void> {
   const before = new Map(LANDING_ASSETS.map((a) => [a, sourceStamp(a)]));
   try {
+    assertClipFont();
     await captureLandingStates();
   } catch (err) {
     console.error(`  ✘ landing capture failed: ${describeError(err)}`);
@@ -811,6 +829,14 @@ const CLIPS_DIR = join(SOURCE_DIR, "clips");
  */
 async function captureClipsPhase(): Promise<void> {
   try {
+    assertClipFont();
+  } catch (err) {
+    console.log(
+      `::warning title=No landing clips::${describeError(err)}; the landing page keeps its committed clips`,
+    );
+    return;
+  }
+  try {
     execFileSync("ffmpeg", ["-version"], { stdio: "ignore" });
   } catch {
     console.log(
@@ -834,6 +860,7 @@ async function captureClipsPhase(): Promise<void> {
         for (const scene of CLIP_SCENES) {
           const name = `${scene.clip}-${mode}`;
           try {
+            await sizeForClip(page, scene.clip);
             await page.goto(WEB_URL);
             await page
               .getByText(READY_TEXT)
@@ -1574,6 +1601,10 @@ async function runWebStep(): Promise<void> {
   for (const mode of MODES) await compositeBrowser(mode);
   console.log("\n── App Store set ────────────────────────────────");
   await writeAppStoreSet();
+  await runLandingStep();
+}
+
+async function runLandingStep(): Promise<void> {
   console.log("\n── Landing images ───────────────────────────────");
   await writeLandingImages(SOURCE_DIR, LANDING_DIR);
   await writeLandingClips(CLIPS_DIR, LANDING_DIR);
@@ -1956,6 +1987,8 @@ async function waitForUrl(url: string, timeoutMs: number): Promise<void> {
 
   if (runCapture) {
     await runCaptureStep({ web: true, ios: true });
+  } else if (runLanding) {
+    await runCaptureStep({ web: true, ios: false });
   } else if (runCaptureWeb || runCaptureIOS || runCaptureParityIOS) {
     await runCaptureStep({
       web: runCaptureWeb,
@@ -1975,6 +2008,7 @@ async function waitForUrl(url: string, timeoutMs: number): Promise<void> {
     }
   }
   if (runWeb) await runWebStep();
+  else if (runLanding) await runLandingStep();
   if (runPublish) runPublishStep();
   if (runParity) await runParityStep();
 

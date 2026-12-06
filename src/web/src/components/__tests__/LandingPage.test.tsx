@@ -235,11 +235,10 @@ describe("LandingPage", () => {
       "Step in, or open",
       "Step out, or close",
       "Mark done",
-      "Pin or unpin",
       "Search and commands",
     ]);
     // Each key is its own keycap; symbols are drawn as named icons.
-    expect(keys.querySelectorAll("kbd").length).toBe(7);
+    expect(keys.querySelectorAll("kbd").length).toBe(6);
     expect(
       within(keys).getByRole("img", { name: "Return" }),
     ).toBeInTheDocument();

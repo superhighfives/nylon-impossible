@@ -8,7 +8,8 @@
  *
  * Every still is written to `src/web/public/images/landing/` as
  * `<name>-<mode>.webp` (1×, `width`×`height`) and `<name>-<mode>@2x.webp`
- * (2×), in light and dark.
+ * (2×), in light and dark. A clip's still keeps both sides even, as H.264
+ * needs, and its crop scales to it evenly (800 CSS px to 672).
  */
 
 export type LandingMode = "light" | "dark";
@@ -31,6 +32,12 @@ export interface LandingStill {
    * desktop (`mac-landing-<window>`, composed by writeLandingImages).
    */
   source: string;
+  /**
+   * The board's window when it's captured, in CSS px (drawn at 2×), when
+   * it isn't the `desktop` shot's 1440×900: a shorter one brings the toast
+   * up to the rows, a narrower one fits the sidebar beside the columns.
+   */
+  viewport?: { width: number; height: number };
   /** The part of the capture to keep, in its pixels; all of it when absent. */
   crop?: LandingCrop;
   /**
@@ -68,13 +75,17 @@ export const LANDING_STILLS = {
     width: 1088,
     height: 408,
   },
-  /** Add in one motion: "Call the dentist friday" in This week's composer. */
+  /**
+   * Add in one motion: "Call the dentist friday" in This week's composer.
+   * Today and This week whole, from under the toolbar: a crop ends on a
+   * column's edge, never through its text.
+   */
   add: {
     name: "add",
     source: "web-landing-add",
-    crop: web(240, 110, 840, 560),
+    crop: web(240, 64, 800, 550),
     width: 672,
-    height: 448,
+    height: 462,
   },
   /** The same, on iPhone, for the phone layout. */
   addPhone: {
@@ -83,21 +94,25 @@ export const LANDING_STILLS = {
     width: 330,
     height: 717,
   },
-  /** Done means gone: the todo has left, and the Undo toast shows. */
+  /**
+   * Done means gone: the todo has left, and the Undo toast shows. A shorter
+   * window keeps the toast, which sits at its foot, near the rows.
+   */
   done: {
     name: "done",
     source: "web-landing-done",
-    crop: web(240, 110, 840, 790),
+    viewport: { width: 1440, height: 664 },
+    crop: web(240, 64, 800, 600),
     width: 672,
-    height: 632,
+    height: 504,
   },
-  /** The open todo: Plan Lisbon trip's sheet. */
+  /** The open todo: Plan Lisbon trip's sheet, beside This week. */
   detail: {
     name: "detail",
     source: "web-landing-detail",
-    crop: web(600, 60, 840, 840),
+    crop: web(640, 50, 800, 850),
     width: 672,
-    height: 672,
+    height: 714,
   },
   /** The same, on iPhone, for the phone layout. */
   detailPhone: {
@@ -106,21 +121,28 @@ export const LANDING_STILLS = {
     width: 330,
     height: 717,
   },
-  /** Lists that stay put: Groceries' column, beside someday. */
+  /**
+   * Lists that stay put: Groceries' column, beside someday. The whole
+   * board, in a smaller window, so the sidebar the list is picked from is
+   * in the picture with the column it brings in.
+   */
   lists: {
     name: "lists",
     source: "web-landing-lists",
-    crop: web(600, 70, 840, 560),
+    viewport: { width: 1056, height: 660 },
     width: 672,
-    height: 448,
+    height: 420,
   },
-  /** Keyboard first: a row selected from the keyboard. */
+  /**
+   * Keyboard first: a row selected from the keyboard. Today and This week,
+   * where the open todo's sheet and the palette both land.
+   */
   keyboard: {
     name: "keyboard",
     source: "web-landing-keyboard",
-    crop: web(0, 70, 840, 560),
+    crop: web(220, 64, 820, 615),
     width: 672,
-    height: 448,
+    height: 504,
   },
   /** Everywhere you are: the menu bar popover, on the drawn desktop. */
   macToday: {
@@ -179,32 +201,38 @@ export interface LandingClip {
   name: string;
   /** The still it replaces while playing: its crop and size. */
   still: LandingStillKey;
-  /** How long the loop runs, in seconds. */
+  /**
+   * How long the loop runs, in seconds. Its last LANDING_CLIP_FADE seconds
+   * fade back to its first frame, so the loop never jumps.
+   */
   duration: number;
   /** Keyboard first's keys, in the order the clip presses them. */
   keys?: LandingKeyPress[];
 }
 
+/** The fade from a clip's last frames back to its first, in seconds. */
+export const LANDING_CLIP_FADE = 0.5;
+
 export const LANDING_CLIPS = {
   /** The hero: a todo added in this week, then one in today marked done. */
-  hero: { name: "clip-hero", still: "board", duration: 8 },
-  add: { name: "clip-add", still: "add", duration: 6 },
-  done: { name: "clip-done", still: "done", duration: 6 },
-  detail: { name: "clip-detail", still: "detail", duration: 7 },
-  lists: { name: "clip-lists", still: "lists", duration: 6 },
+  hero: { name: "clip-hero", still: "board", duration: 10 },
+  add: { name: "clip-add", still: "add", duration: 7 },
+  done: { name: "clip-done", still: "done", duration: 7 },
+  detail: { name: "clip-detail", still: "detail", duration: 9 },
+  lists: { name: "clip-lists", still: "lists", duration: 8 },
   keyboard: {
     name: "clip-keyboard",
     still: "keyboard",
-    duration: 10,
+    duration: 11,
+    // A beat between keys, so each one's effect lands before the next.
     keys: [
-      { command: "next", at: 0.8 },
-      { command: "next", at: 1.4 },
-      { command: "open", at: 2.4 },
-      { command: "back", at: 4.0 },
-      { command: "done", at: 5.0 },
-      { command: "pin", at: 6.2 },
-      { command: "palette", at: 7.4 },
-      { command: "back", at: 9.0 },
+      { command: "next", at: 1.0 },
+      { command: "next", at: 1.8 },
+      { command: "open", at: 2.8 },
+      { command: "back", at: 4.8 },
+      { command: "done", at: 6.0 },
+      { command: "palette", at: 7.6 },
+      { command: "back", at: 9.6 },
     ],
   },
 } satisfies Record<string, LandingClip>;

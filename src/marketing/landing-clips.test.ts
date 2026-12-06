@@ -24,11 +24,15 @@ import { chromium } from "playwright";
 import sharp from "sharp";
 import { landingClipFiles, writeLandingClips } from "./landing";
 import {
+  assertClipFont,
   CLIP_SCENES,
   CLIP_VIEWPORT,
+  click,
   clipContextOptions,
   clipPageSetup,
+  clipViewport,
   encodeClip,
+  installPointer,
   recordClip,
 } from "./landing-clips";
 
@@ -43,6 +47,30 @@ test("every clip has a scene, and every scene a clip", () => {
       assert.ok(step.at >= 0 && step.at < duration, `${scene.clip} ${step.at}`);
     }
   }
+});
+
+test("a scene that clicks has a pointer to show it, resting inside its clip's frame", () => {
+  for (const scene of CLIP_SCENES) {
+    if (scene.clip === "keyboard") {
+      assert.equal(scene.pointer, undefined);
+      continue;
+    }
+    const at = scene.pointer;
+    assert.ok(at, scene.clip);
+    const still = LANDING_STILLS[LANDING_CLIPS[scene.clip].still];
+    const area = clipViewport(scene.clip);
+    const crop = "crop" in still ? still.crop : undefined;
+    const [left, top, width, height] = crop
+      ? [crop.left / 2, crop.top / 2, crop.width / 2, crop.height / 2]
+      : [0, 0, area.width, area.height];
+    assert.ok(at.x > left && at.x < left + width, `${scene.clip} x`);
+    assert.ok(at.y > top && at.y < top + height, `${scene.clip} y`);
+  }
+});
+
+test("clips and stills are only recorded on macOS, where the text is SF", () => {
+  assert.doesNotThrow(() => assertClipFont("darwin"));
+  assert.throws(() => assertClipFont("linux"), /macOS/);
 });
 
 test("each clip file is its still's size, so the 2× one is twice the page's width", () => {
@@ -78,6 +106,35 @@ test("Keyboard first presses each key inside the clip, lit no longer than the ga
     }
   }
   assert.equal(litKeyAt(keys, 0), undefined);
+});
+
+test("the drawn pointer glides to what it clicks, on the zoomed board", async () => {
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext(
+      clipContextOptions("light", "UTC"),
+    );
+    await clipPageSetup(context);
+    const page = await context.newPage();
+    await page.route("https://clip.test/", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: "<html><head></head><body style='margin:0'><button id=b style='position:absolute;left:600px;top:300px;width:100px;height:40px' onclick='this.dataset.hit=1'>Go</button></body></html>",
+      }),
+    );
+    await page.goto("https://clip.test/");
+    await installPointer(page, { x: 100, y: 100 });
+    await click(page, page.locator("#b"));
+    assert.equal(await page.locator("#b").getAttribute("data-hit"), "1");
+    // The arrow's tip, 3 CSS px into its box, sits on the button's centre.
+    const box = await page.locator("#nylon-pointer").boundingBox();
+    assert.ok(box);
+    const zoom = CLIP_VIEWPORT.scale;
+    assert.ok(Math.abs(box.x / zoom + 3 - 650) <= 1, `x ${box.x / zoom}`);
+    assert.ok(Math.abs(box.y / zoom + 3 - 320) <= 1, `y ${box.y / zoom}`);
+  } finally {
+    await browser.close();
+  }
 });
 
 function hasFfmpeg(): boolean {

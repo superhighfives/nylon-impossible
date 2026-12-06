@@ -10,6 +10,13 @@
  * clip's still's region (src/shared/src/landing-media.ts), and writes the
  * first frame as a PNG for the poster (landing.ts makes it WebP).
  *
+ * A clip is read without sound or captions, so each shows what makes it
+ * move: a drawn pointer glides to what's clicked (installPointer), each
+ * change gets a beat to land before the next, and the last moments fade
+ * back to the first frame, so the loop never jumps. Record on macOS: the
+ * board's text is the system font, and anywhere else that's a stand-in
+ * (assertClipFont).
+ *
  * Only Playwright's `Page` type is imported, so a throwaway smoke spec can
  * record the same scenes against a PR's preview.
  */
@@ -18,13 +25,20 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  LANDING_CLIP_FADE,
   LANDING_CLIPS,
   LANDING_STILLS,
   type LandingClip,
   type LandingClipKey,
   type LandingMode,
+  type LandingStill,
 } from "@nylon-impossible/shared/landing-media";
-import type { BrowserContext, BrowserContextOptions, Page } from "playwright";
+import type {
+  BrowserContext,
+  BrowserContextOptions,
+  Locator,
+  Page,
+} from "playwright";
 import { column } from "./landing-states";
 
 /**
@@ -35,6 +49,41 @@ import { column } from "./landing-states";
  * board lays out at 1440×900 and draws at 2×, as the stills do.
  */
 export const CLIP_VIEWPORT = { width: 1440, height: 900, scale: 2 };
+
+/** The board's window for a clip: its still's, or the `desktop` shot's. */
+export function clipViewport(key: LandingClipKey): {
+  width: number;
+  height: number;
+} {
+  const still: LandingStill = LANDING_STILLS[LANDING_CLIPS[key].still];
+  return still.viewport ?? CLIP_VIEWPORT;
+}
+
+/** Size the page to a clip's window, at 2× (clipPageSetup's zoom). */
+export async function sizeForClip(
+  page: Page,
+  key: LandingClipKey,
+): Promise<void> {
+  const { width, height } = clipViewport(key);
+  await page.setViewportSize({
+    width: width * CLIP_VIEWPORT.scale,
+    height: height * CLIP_VIEWPORT.scale,
+  });
+}
+
+/**
+ * The board's text is the system font, which is SF only on Apple's
+ * platforms; elsewhere Chromium falls back to whatever the machine has
+ * (DejaVu Sans on Ubuntu), and the clips stop looking like Nylon. Throws
+ * off macOS, so a capture there keeps the committed clips.
+ */
+export function assertClipFont(platform: string = process.platform): void {
+  if (platform !== "darwin") {
+    throw new Error(
+      `The landing clips and stills are recorded on macOS, where the board's system font is SF; this is ${platform}`,
+    );
+  }
+}
 
 /** The context a clip is recorded in. */
 export function clipContextOptions(
@@ -83,6 +132,12 @@ export interface ClipStep {
 
 export interface ClipScene {
   clip: LandingClipKey;
+  /**
+   * Where the drawn pointer rests, in the board's CSS px, when the scene
+   * clicks anything. It starts and ends there, so the fade back to the
+   * first frame doesn't move it. Keyboard first has none.
+   */
+  pointer?: { x: number; y: number };
   steps: ClipStep[];
   /** Put back what the steps changed, after the recording. */
   undo?: (page: Page) => Promise<void>;
@@ -98,10 +153,102 @@ const toast = (page: Page) =>
     .getByRole("region", { name: "Notifications" })
     .getByRole("dialog", { name: "Done" });
 
-/** Click, then take the pointer away so no row keeps a hover tint. */
-async function click(page: Page, target: ReturnType<Page["locator"]>) {
-  await target.click();
-  await page.mouse.move(0, 0);
+/** How long the drawn pointer takes to reach what it clicks, in ms. */
+const POINTER_GLIDE = 550;
+
+/**
+ * Draw a pointer on the page, resting at `at` (CSS px): an arrow, in the
+ * document so the screencast records it, above everything and never hit.
+ * `window.__nylonPointer` glides it to a point and presses it; the real
+ * mouse follows it (pointTo), so rows tint under it as they would.
+ */
+export async function installPointer(
+  page: Page,
+  at: { x: number; y: number },
+): Promise<void> {
+  await page.evaluate(
+    ({ x, y, glide }) => {
+      document.getElementById("nylon-pointer")?.remove();
+      const el = document.createElement("div");
+      el.id = "nylon-pointer";
+      el.setAttribute("aria-hidden", "true");
+      el.innerHTML =
+        '<svg width="22" height="28" viewBox="0 0 22 28" style="display:block;transform-origin:3px 3px;transition:transform 120ms ease-out"><path d="M3 2.5v20.2l5.1-4.9 3.4 7.9 3.6-1.5-3.4-7.8H19z" fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+      Object.assign(el.style, {
+        position: "fixed",
+        left: "0",
+        top: "0",
+        zIndex: "2147483647",
+        pointerEvents: "none",
+        filter: "drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.3))",
+        transform: `translate(${x - 3}px, ${y - 3}px)`,
+        transition: `transform ${glide}ms cubic-bezier(0.3, 0, 0.2, 1)`,
+      });
+      document.body.append(el);
+      const arrow = el.firstElementChild as SVGElement;
+      (window as unknown as Record<string, unknown>).__nylonPointer = {
+        to(tx: number, ty: number) {
+          el.style.transform = `translate(${tx - 3}px, ${ty - 3}px)`;
+        },
+        press(down: boolean) {
+          arrow.style.transform = down ? "scale(0.82)" : "";
+        },
+      };
+    },
+    { ...at, glide: POINTER_GLIDE },
+  );
+}
+
+/**
+ * Glide the drawn pointer to a point (CSS px), then bring the real mouse
+ * there, so hover follows it. Without a drawn pointer, only the mouse moves.
+ */
+async function glideTo(page: Page, x: number, y: number) {
+  const moved = await page.evaluate(
+    ({ x, y }) => {
+      const pointer = (window as unknown as Record<string, unknown>)
+        .__nylonPointer as { to: (x: number, y: number) => void } | undefined;
+      pointer?.to(x, y);
+      return Boolean(pointer);
+    },
+    { x, y },
+  );
+  if (moved) await sleep(POINTER_GLIDE);
+  await page.mouse.move(x * CLIP_VIEWPORT.scale, y * CLIP_VIEWPORT.scale);
+}
+
+/** Glide to a target's centre (or `dx` px into it from its left edge). */
+async function pointTo(page: Page, target: Locator, dx?: number) {
+  const box = await target.boundingBox();
+  if (!box) throw new Error(`Nothing to point at: ${target}`);
+  const zoom = CLIP_VIEWPORT.scale;
+  const x = (box.x + (dx === undefined ? box.width / 2 : dx * zoom)) / zoom;
+  const y = (box.y + box.height / 2) / zoom;
+  await glideTo(page, x, y);
+}
+
+/** Glide to a target and click it, with the drawn pointer pressing. */
+export async function click(page: Page, target: Locator, dx?: number) {
+  await pointTo(page, target, dx);
+  const press = (down: boolean) =>
+    page.evaluate((down) => {
+      const pointer = (window as unknown as Record<string, unknown>)
+        .__nylonPointer as { press: (down: boolean) => void } | undefined;
+      pointer?.press(down);
+    }, down);
+  await press(true);
+  await page.mouse.down();
+  await sleep(90);
+  await page.mouse.up();
+  await press(false);
+}
+
+/** Send the drawn pointer back to where it rests. */
+function park(scene: () => ClipScene): ClipStep["run"] {
+  return async (page) => {
+    const at = scene().pointer;
+    if (at) await glideTo(page, at.x, at.y);
+  };
 }
 
 function composer(page: Page) {
@@ -110,11 +257,12 @@ function composer(page: Page) {
   });
 }
 
+async function focusComposer(page: Page) {
+  await click(page, composer(page), 40);
+}
+
 async function typeNewTodo(page: Page) {
-  const field = composer(page);
-  await field.click();
-  await page.mouse.move(0, 0);
-  await field.pressSequentially(NEW_TODO, { delay: 55 });
+  await composer(page).pressSequentially(NEW_TODO, { delay: 55 });
 }
 
 /**
@@ -178,25 +326,61 @@ async function untick(page: Page) {
     .waitFor({ state: "visible" });
 }
 
+const LISBON = "Plan Lisbon trip";
+const SUBTASK = "Buy a travel adapter";
+
+const sheet = (page: Page) => page.getByRole("dialog", { name: "Todo" });
+
+async function openLisbon(page: Page, glide = true) {
+  const row = column(page, "This week").getByRole("button", {
+    name: LISBON,
+    exact: true,
+  });
+  if (glide) {
+    // The first click selects the row, the second opens it.
+    await click(page, row, 60);
+    await sleep(250);
+    await click(page, row, 60);
+  } else {
+    await row.click();
+    await row.click();
+  }
+  await sheet(page).waitFor({ state: "visible" });
+}
+
+const subtask = (page: Page) =>
+  sheet(page).getByRole("button", { name: SUBTASK, exact: true });
+
 /** The board's key for each command Keyboard first presses. */
 const KEY_FOR: Record<string, string> = {
   next: "j",
   open: "Enter",
   back: "Escape",
   done: "x",
-  pin: "p",
   palette: "ControlOrMeta+k",
 };
 
+const scene = (key: LandingClipKey) => () =>
+  CLIP_SCENES.find((s) => s.clip === key) as ClipScene;
+
+/*
+ * Each scene holds still for a second before anything moves, so the
+ * picture reads first; gives each change at least a second and a half to
+ * land; and ends with the pointer back where it started, still, before the
+ * fade.
+ */
 export const CLIP_SCENES: ClipScene[] = [
   {
     // The hero: a todo typed into this week lands there, then one in today
     // is marked done and leaves.
     clip: "hero",
+    pointer: { x: 1180, y: 620 },
     steps: [
-      { at: 0.8, run: typeNewTodo },
-      { at: 3.0, run: (page) => page.keyboard.press("Enter") },
-      { at: 4.6, run: tick },
+      { at: 1.0, run: focusComposer },
+      { at: 1.8, run: typeNewTodo },
+      { at: 4.0, run: (page) => page.keyboard.press("Enter") },
+      { at: 5.4, run: tick },
+      { at: 7.4, run: park(scene("hero")) },
     ],
     undo: async (page) => {
       await untick(page);
@@ -204,61 +388,74 @@ export const CLIP_SCENES: ClipScene[] = [
     },
   },
   {
-    // Add in one motion: typed into the composer, and it lands.
+    // Add in one motion: typed into the composer, the date turns into a
+    // chip as it's typed, and the todo lands with it.
     clip: "add",
+    pointer: { x: 900, y: 480 },
     steps: [
-      { at: 0.6, run: typeNewTodo },
-      { at: 2.8, run: (page) => page.keyboard.press("Enter") },
+      { at: 1.0, run: focusComposer },
+      { at: 1.8, run: typeNewTodo },
+      { at: 4.2, run: (page) => page.keyboard.press("Enter") },
+      { at: 5.0, run: park(scene("add")) },
     ],
     undo: deleteNewTodo,
   },
   {
-    // Done means gone: ticked, it leaves; Undo brings it back.
+    // Done means gone: ticked, it leaves; Undo brings it back, so the clip
+    // ends as it began.
     clip: "done",
+    pointer: { x: 760, y: 470 },
     steps: [
-      { at: 0.8, run: tick },
+      { at: 1.0, run: tick },
       {
-        at: 3.4,
+        at: 3.6,
         run: (page) =>
           click(page, toast(page).getByRole("button", { name: "Undo" })),
       },
+      { at: 5.2, run: park(scene("done")) },
     ],
     undo: async (page) => {
       if (await toast(page).isVisible()) await untick(page);
     },
   },
   {
-    // The open todo: Plan Lisbon trip's sheet opens, and closes again.
+    // The open todo: Plan Lisbon trip's sheet opens, a subtask is ticked
+    // off in it, and it closes on a row that counts it.
     clip: "detail",
+    pointer: { x: 900, y: 760 },
     steps: [
+      { at: 1.0, run: (page) => openLisbon(page) },
+      { at: 3.4, run: (page) => click(page, subtask(page)) },
       {
-        at: 0.8,
-        run: async (page) => {
-          const row = column(page, "This week").getByRole("button", {
-            name: "Plan Lisbon trip",
-            exact: true,
-          });
-          await row.click();
-          await row.click();
-          await page.mouse.move(0, 0);
-        },
+        at: 5.4,
+        run: (page) =>
+          click(page, sheet(page).getByRole("button", { name: "Close" })),
       },
-      { at: 5.8, run: (page) => page.keyboard.press("Escape") },
+      { at: 6.6, run: park(scene("detail")) },
     ],
-    undo: (page) => page.keyboard.press("Escape"),
+    undo: async (page) => {
+      if (!(await sheet(page).isVisible())) await openLisbon(page, false);
+      if ((await subtask(page).getAttribute("aria-pressed")) === "true") {
+        await subtask(page).click();
+      }
+      await page.keyboard.press("Escape");
+    },
   },
   {
     // Lists that stay put: picked in the sidebar, each list's column comes
-    // into view beside the time lists.
+    // into view beside the time lists; Today brings them back.
     clip: "lists",
+    pointer: { x: 140, y: 600 },
     steps: [
-      { at: 0.8, run: (page) => pickList(page, "Groceries") },
-      { at: 3.2, run: (page) => pickList(page, "Studio") },
+      { at: 1.0, run: (page) => pickList(page, "Groceries") },
+      { at: 3.0, run: (page) => pickList(page, "Studio") },
+      { at: 5.0, run: (page) => pickList(page, "Today") },
+      { at: 6.4, run: park(scene("lists")) },
     ],
   },
   {
     // Keyboard first: each key at the time LANDING_CLIPS gives it, so the
-    // page's keycaps light in step.
+    // page's keycaps light in step. No pointer: the keys do it all.
     clip: "keyboard",
     steps: LANDING_CLIPS.keyboard.keys.map(({ command, at }) => ({
       at,
@@ -266,20 +463,22 @@ export const CLIP_SCENES: ClipScene[] = [
     })),
     undo: async (page) => {
       await page.keyboard.press("Escape");
-      // Unpin, then bring the todo marked done back.
-      await page.keyboard.press("z");
+      // Bring the todo marked done back.
       await page.keyboard.press("z");
     },
   },
 ];
 
+const sidebar = (page: Page) =>
+  page.getByRole("complementary", { name: "Sidebar" });
+
 async function pickList(page: Page, name: string) {
   await click(
     page,
-    page
-      .getByRole("complementary", { name: "Sidebar" })
+    sidebar(page)
       .getByRole("navigation", { name: "Lists" })
       .getByRole("button", { name, exact: true }),
+    40,
   );
 }
 
@@ -308,6 +507,13 @@ export async function recordClip(
   framesDir: string,
 ): Promise<void> {
   const clip: LandingClip = LANDING_CLIPS[scene.clip];
+  if (scene.pointer) {
+    await installPointer(page, scene.pointer);
+    await page.mouse.move(
+      scene.pointer.x * CLIP_VIEWPORT.scale,
+      scene.pointer.y * CLIP_VIEWPORT.scale,
+    );
+  }
   const cdp = await page.context().newCDPSession(page);
   const frames: Frame[] = [];
   let first: number | undefined;
@@ -317,11 +523,12 @@ export async function recordClip(
     frames.push({ data: Buffer.from(data, "base64"), t: stamp - first });
     cdp.send("Page.screencastFrameAck", { sessionId }).catch(() => {});
   });
+  const area = clipViewport(scene.clip);
   await cdp.send("Page.startScreencast", {
     format: "jpeg",
     quality: 95,
-    maxWidth: CLIP_VIEWPORT.width * CLIP_VIEWPORT.scale,
-    maxHeight: CLIP_VIEWPORT.height * CLIP_VIEWPORT.scale,
+    maxWidth: area.width * CLIP_VIEWPORT.scale,
+    maxHeight: area.height * CLIP_VIEWPORT.scale,
     everyNthFrame: 1,
   });
   // The screencast starts with the page as it is; wait for that frame.
@@ -338,6 +545,7 @@ export async function recordClip(
   await sleep(start + clip.duration * 1000 - Date.now());
   await cdp.send("Page.stopScreencast");
   await cdp.detach().catch(() => {});
+  await page.evaluate(() => document.getElementById("nylon-pointer")?.remove());
 
   rmSync(framesDir, { recursive: true, force: true });
   mkdirSync(framesDir, { recursive: true });
@@ -371,15 +579,25 @@ export function encodeClip(
 ): void {
   const clip: LandingClip = LANDING_CLIPS[key];
   const still = LANDING_STILLS[clip.still];
+  const area = clipViewport(key);
   const full = {
     left: 0,
     top: 0,
-    width: CLIP_VIEWPORT.width * CLIP_VIEWPORT.scale,
-    height: CLIP_VIEWPORT.height * CLIP_VIEWPORT.scale,
+    width: area.width * CLIP_VIEWPORT.scale,
+    height: area.height * CLIP_VIEWPORT.scale,
   };
   const crop = "crop" in still ? still.crop : full;
   const cut = `crop=${crop.width}:${crop.height}:${crop.left}:${crop.top}`;
   const input = ["-f", "concat", "-safe", "0", "-i", "frames.txt"];
+  // The last LANDING_CLIP_FADE seconds dissolve into the first frame, held,
+  // so the loop's end is its start.
+  const fadeFrames = Math.round(LANDING_CLIP_FADE * CLIP_FPS);
+  const loopFade = (size: string) =>
+    [
+      `[0:v]${cut},scale=${size}:flags=lanczos,fps=${CLIP_FPS},format=yuv420p,trim=duration=${clip.duration},setpts=PTS-STARTPTS,split[body][head]`,
+      `[head]trim=end_frame=1,loop=loop=${fadeFrames - 1}:size=1:start=0,setpts=N/${CLIP_FPS}/TB[first]`,
+      `[body][first]xfade=transition=fade:duration=${LANDING_CLIP_FADE}:offset=${clip.duration - LANDING_CLIP_FADE}[out]`,
+    ].join(";");
   mkdirSync(outDir, { recursive: true });
   for (const density of [1, 2] as const) {
     const out = join(
@@ -394,8 +612,10 @@ export function encodeClip(
         "-loglevel",
         "error",
         ...input,
-        "-vf",
-        `${cut},scale=${size}:flags=lanczos,fps=${CLIP_FPS},format=yuv420p`,
+        "-filter_complex",
+        loopFade(size),
+        "-map",
+        "[out]",
         "-t",
         String(clip.duration),
         "-c:v",
