@@ -74,7 +74,7 @@ function d1Target(): string[] {
  * `--sql=<sql>`, in one argument: as `--sql <sql>`, a value that starts with
  * a `--` comment is parsed as another flag.
  */
-export function execute(sql: string): unknown[][] {
+function execute(sql: string): unknown[][] {
   const out = cf(["d1", "raw", ...d1Target(), `--sql=${sql}`]);
   const parsed = JSON.parse(out) as { results?: { rows?: unknown[][] } }[];
   return parsed[0]?.results?.rows ?? [];
