@@ -118,9 +118,10 @@ async function typeNewTodo(page: Page) {
 }
 
 /**
- * Delete the todo the add scenes made, from the keyboard, then reload to
- * check the server agrees: a delete sent just after the add can lose to it,
- * which left the todo in every later clip.
+ * Delete the todo the add scenes made, from the keyboard. A delete is only
+ * sent once its Undo toast goes, so dismiss it, then reload to check the
+ * server agrees: a reload under the toast kept the todo for every later
+ * clip.
  */
 async function deleteNewTodo(page: Page) {
   const row = () =>
@@ -135,6 +136,14 @@ async function deleteNewTodo(page: Page) {
       await row().click();
       await page.keyboard.press("Backspace");
       await row().waitFor({ state: "detached" });
+      const toasts = page.getByRole("region", { name: "Notifications" });
+      const dismiss = toasts.getByRole("button", { name: "Dismiss" });
+      if ((await dismiss.count()) > 0) await dismiss.first().click();
+      await toasts
+        .getByRole("dialog")
+        .first()
+        .waitFor({ state: "detached", timeout: 15_000 })
+        .catch(() => {});
     }
     await page.waitForTimeout(2000);
     await page.reload();
