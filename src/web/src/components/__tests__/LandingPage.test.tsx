@@ -1,4 +1,7 @@
-import { LANDING_STILLS } from "@nylon-impossible/shared/landing-media";
+import {
+  LANDING_CLIPS,
+  LANDING_STILLS,
+} from "@nylon-impossible/shared/landing-media";
 import { render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -166,7 +169,7 @@ describe("LandingPage", () => {
         "light",
         "dark",
       ]);
-      const still = LANDING_STILLS[feature.still];
+      const still = LANDING_STILLS[LANDING_CLIPS[feature.clip].still];
       for (const img of images) {
         expect(img).toHaveAttribute(
           "srcset",

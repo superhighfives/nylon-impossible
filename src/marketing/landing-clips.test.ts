@@ -1,0 +1,171 @@
+/**
+ * The landing page's clips (#968, slice 2): each is cut from the region its
+ * still is, at twice the width the page shows it at 2×; Keyboard first
+ * presses only keys the board has, inside the clip; and recordClip and
+ * encodeClip make an MP4 of the right size from a real page, where ffmpeg
+ * is installed.
+ *
+ *   bun run marketing:test
+ */
+
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import {
+  LANDING_CLIPS,
+  LANDING_KEY_HOLD,
+  LANDING_STILLS,
+  litKeyAt,
+} from "@nylon-impossible/shared/landing-media";
+import { chromium } from "playwright";
+import sharp from "sharp";
+import { landingClipFiles, writeLandingClips } from "./landing";
+import {
+  CLIP_SCENES,
+  CLIP_VIEWPORT,
+  clipContextOptions,
+  clipPageSetup,
+  encodeClip,
+  recordClip,
+} from "./landing-clips";
+
+test("every clip has a scene, and every scene a clip", () => {
+  assert.deepEqual(
+    CLIP_SCENES.map((s) => s.clip).sort(),
+    Object.keys(LANDING_CLIPS).sort(),
+  );
+  for (const scene of CLIP_SCENES) {
+    const { duration } = LANDING_CLIPS[scene.clip];
+    for (const step of scene.steps) {
+      assert.ok(step.at >= 0 && step.at < duration, `${scene.clip} ${step.at}`);
+    }
+  }
+});
+
+test("each clip file is its still's size, so the 2× one is twice the page's width", () => {
+  for (const f of landingClipFiles()) {
+    const still = LANDING_STILLS[f.clip.still];
+    assert.equal(f.width, still.width * f.density, f.file);
+    assert.equal(f.height, still.height * f.density, f.file);
+    // yuv420p needs even sides.
+    assert.equal(f.width % 2, 0, f.file);
+    assert.equal(f.height % 2, 0, f.file);
+  }
+  const hero = landingClipFiles().find(
+    (f) => f.file === "clip-hero-light@2x.mp4",
+  );
+  assert.ok(hero && hero.width >= 2304);
+});
+
+test("Keyboard first presses each key inside the clip, lit no longer than the gap to the next", () => {
+  const { keys, duration } = LANDING_CLIPS.keyboard;
+  for (const [i, press] of keys.entries()) {
+    assert.ok(press.at + LANDING_KEY_HOLD <= duration, press.command);
+    const next = keys[i + 1];
+    // A key's light never runs into the next key's.
+    if (next) {
+      assert.ok(next.at - press.at >= LANDING_KEY_HOLD - 1e-9, press.command);
+    }
+    assert.equal(litKeyAt(keys, press.at), i);
+    assert.equal(litKeyAt(keys, press.at + LANDING_KEY_HOLD - 0.01), i);
+    const back2back =
+      next && Math.abs(next.at - (press.at + LANDING_KEY_HOLD)) < 1e-9;
+    if (!back2back) {
+      assert.equal(litKeyAt(keys, press.at + LANDING_KEY_HOLD), undefined);
+    }
+  }
+  assert.equal(litKeyAt(keys, 0), undefined);
+});
+
+function hasFfmpeg(): boolean {
+  try {
+    execFileSync("ffmpeg", ["-version"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** An MP4's display size, from its video track's `tkhd` box. */
+function mp4Size(path: string): { width: number; height: number } {
+  const b = readFileSync(path);
+  for (let i = b.indexOf("tkhd"); i !== -1; i = b.indexOf("tkhd", i + 1)) {
+    const version = b[i + 4];
+    // After the box's flags: times, track id and duration, then 52 bytes.
+    const base = i + 8 + (version === 1 ? 32 : 20) + 52;
+    const width = b.readUInt32BE(base) / 65536;
+    const height = b.readUInt32BE(base + 4) / 65536;
+    if (width && height) return { width, height };
+  }
+  throw new Error(`${path} has no video track`);
+}
+
+test("records a page at 2× and writes the clip's MP4s and posters at their sizes", {
+  skip: !hasFfmpeg() && "ffmpeg isn't installed",
+}, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "landing-clips-"));
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext(
+      clipContextOptions("light", "UTC"),
+    );
+    await clipPageSetup(context);
+    const page = await context.newPage();
+    await page.route("https://clip.test/", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: "<html><head></head><body style='margin:0'><p id=p style='margin:300px'>Nylon</p></body></html>",
+      }),
+    );
+    await page.goto("https://clip.test/");
+    // The board lays out at 1440 CSS px.
+    assert.equal(
+      await page.evaluate(() => document.documentElement.clientWidth),
+      CLIP_VIEWPORT.width,
+    );
+    const frames = join(dir, "frames");
+    await recordClip(
+      page,
+      {
+        clip: "add",
+        steps: [
+          {
+            at: 0.2,
+            run: (p) =>
+              p.evaluate(() => {
+                const p = document.getElementById("p");
+                if (p) p.textContent = "Call the dentist friday";
+              }),
+          },
+        ],
+      },
+      frames,
+    );
+    const first = await sharp(join(frames, "f00000.jpg")).metadata();
+    assert.equal(first.width, CLIP_VIEWPORT.width * CLIP_VIEWPORT.scale);
+    const clips = join(dir, "clips");
+    const out = join(dir, "out");
+    encodeClip("add", "light", frames, clips);
+    await writeLandingClips(clips, out);
+    for (const f of landingClipFiles()) {
+      const path = join(out, f.file);
+      if (f.clip.name !== "clip-add" || f.mode !== "light") {
+        assert.ok(!existsSync(path), f.file);
+        continue;
+      }
+      const size =
+        f.kind === "video"
+          ? mp4Size(path)
+          : await sharp(path)
+              .metadata()
+              .then((m) => ({ width: m.width, height: m.height }));
+      assert.deepEqual(size, { width: f.width, height: f.height }, f.file);
+    }
+  } finally {
+    await browser.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
