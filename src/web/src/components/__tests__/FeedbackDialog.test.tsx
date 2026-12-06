@@ -44,6 +44,19 @@ describe("FeedbackDialog", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("draws ⌘↵ in the send hint as Lucide icons", async () => {
+    renderDialog();
+    const hint = (await screen.findByText("to send")).closest("span");
+    expect(hint).not.toBeNull();
+    const icons = [...(hint as HTMLElement).querySelectorAll("[role=img]")];
+    expect(icons.map((i) => i.getAttribute("aria-label"))).toEqual([
+      "Command",
+      "Return",
+    ]);
+    expect(hint?.querySelectorAll("svg.lucide")).toHaveLength(2);
+    expect(hint?.textContent).not.toMatch(/[⌘↩↵]/);
+  });
+
   it("can't send until there's a description", async () => {
     renderDialog();
     const send = await screen.findByRole("button", { name: "Send" });

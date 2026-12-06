@@ -1,5 +1,6 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
+import { Keys } from "@/components/ui/Keys";
 import { GROUPS, visibleCommands } from "./commands";
 
 /** `?`: the wide board's keyboard map, read from the command registry. */
@@ -59,7 +60,7 @@ export function ShortcutsOverlay({
                                 key={k}
                                 className="inline-flex h-6 min-w-6 items-center justify-center rounded-n-chip border border-n-hairline bg-n-surface px-1.5 font-n-text font-medium text-n-ink"
                               >
-                                {k}
+                                <Keys keys={k} />
                               </kbd>
                             ))}
                           </span>

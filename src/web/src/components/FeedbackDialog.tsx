@@ -1,6 +1,7 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { ImagePlus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { Keys } from "@/components/ui/Keys";
 import { useSendFeedback } from "@/hooks/useFeedback";
 import { useUser } from "@/hooks/useUser";
 import {
@@ -266,8 +267,11 @@ export function FeedbackDialog({
           />
 
           <div className="mt-4 flex items-center justify-end gap-3">
-            <span className="mr-auto text-n-wide-caption text-n-ink-muted">
-              <kbd className="font-n-text">⌘↩</kbd> to send
+            <span className="mr-auto inline-flex items-center gap-1 text-n-wide-caption text-n-ink-muted">
+              <kbd className="font-n-text">
+                <Keys keys="⌘↵" />
+              </kbd>
+              to send
             </span>
             <button
               type="button"
