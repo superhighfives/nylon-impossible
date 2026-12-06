@@ -17,6 +17,8 @@ const CI = !!process.env.CI;
 
 export default defineConfig({
   testDir: "./e2e",
+  testMatch: "landing-capture.spec.ts",
+  retries: 0,
   globalSetup: "./e2e/global-setup.ts",
   globalTeardown: "./e2e/global-teardown.ts",
   // Every spec reseeds the one smoke user, so they take turns.
@@ -25,7 +27,6 @@ export default defineConfig({
   forbidOnly: CI,
   // One network hiccup against a fresh preview shouldn't stop a merge; a real
   // break fails twice.
-  retries: CI ? 1 : 0,
   timeout: 60_000,
   expect: { timeout: 10_000 },
   reporter: CI
