@@ -273,6 +273,10 @@ The rest lives in `.claude/skills/` and loads when the work comes up:
   bundle, dispatch, scout, daily digest), and how to turn each off.
 - `prd`: the spec template, what makes a question open, and how Decisions
   are recorded. Load it before drafting or revising any spec.
+- `oracles-*`: oracle tests (`@tanstack/oracles`, a preview) for the shared
+  logic, in `src/shared/tests/`. Their rules are in
+  [src/shared/CLAUDE.md](src/shared/CLAUDE.md): read it before changing an
+  oracle or code one owns (`todo-date.ts`, for now).
 
 **The operator on `foreman/*` PRs** (it was called pastor, and dispatch,
 which starts it, was the shepherd): it acts as `nylon-foreman` there, in

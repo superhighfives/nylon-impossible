@@ -12,10 +12,13 @@ import Foundation
 /// Typed dates: "Pay rent tomorrow" → title "Pay rent", due tomorrow.
 ///
 /// - "today", "tonight", "tomorrow" and "tmrw" count anywhere.
-/// - Weekdays (optionally "on/by/due fri"), "next week" and month dates
-///   ("oct 30", "30 oct") count only at the end of the text.
+/// - Weekdays, "next week" and month dates ("oct 30", "30 oct") count only at
+///   the end of the text.
+/// - "on", "by" or "due" may come before any of them ("on fri", "by
+///   tomorrow") and goes with it.
 /// - A weekday equal to today means next week; "next week" is the Monday after
-///   today; a month date already passed this year means next year.
+///   today; a month date means the first time that month and day comes round,
+///   today included, so Feb 29 means the next leap year's.
 /// - The title is never empty: if stripping the date would leave nothing,
 ///   nothing is parsed.
 enum TodoDateParser {
@@ -62,7 +65,7 @@ enum TodoDateParser {
     private static let nextWeekRE = regex("(?:^|\\s)(\(prefix)next\\s+week)\\s*$")
     private static let monthDayRE = regex("(?:^|\\s)(\(prefix)(\(monthAlt))\\s+(\\d{1,2})\(ordinal))\\s*$")
     private static let dayMonthRE = regex("(?:^|\\s)(\(prefix)(\\d{1,2})\(ordinal)\\s+(\(monthAlt)))\\s*$")
-    private static let relativeRE = regex("(?:^|\\s)((?:(?:by|due)\\s+)?(today|tonight|tomorrow|tmrw))(?![\\w'’-])")
+    private static let relativeRE = regex("(?:^|\\s)(\(prefix)(today|tonight|tomorrow|tmrw))(?![\\w'’-])")
 
     private static let utcCalendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
@@ -149,12 +152,14 @@ enum TodoDateParser {
            let month = months[monthName.lowercased()],
            let dayText = group(match, monthDay != nil ? 3 : 2, in: text),
            let day = Int(dayText) {
+            // The first time this month and day comes round, today included.
+            // Only Feb 29 can be more than a year away: at most eight.
             let year = utcCalendar.component(.year, from: today)
-            var due = validDay(year: year, month: month, day: day)
-            if due.map({ $0 < today }) ?? true {
-                due = validDay(year: year + 1, month: month, day: day)
+            for y in year...(year + 8) {
+                if let due = validDay(year: y, month: month, day: day), due >= today {
+                    return (span, due)
+                }
             }
-            if let due { return (span, due) }
         }
 
         if let match = firstMatch(relativeRE, in: text),
