@@ -59,6 +59,8 @@
     "api:check": "bun run --cwd src/api check",
     "api:check:fix": "bun run --cwd src/api check:fix",
     "api:probe": "bun run --cwd src/api probe",
+    "shared:oracles": "bun run --cwd src/shared oracles",
+    "shared:typecheck:oracles": "bun run --cwd src/shared typecheck:oracles",
     "admin:dev": "bun run --cwd src/admin dev",
     "admin:build": "bun run --cwd src/admin build",
     "admin:typecheck": "bun run --cwd src/admin typecheck",
