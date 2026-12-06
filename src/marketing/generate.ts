@@ -827,6 +827,8 @@ async function captureClipsPhase(): Promise<void> {
         );
         await clipPageSetup(context);
         const page = await context.newPage();
+        // A step or undo that can't find its target fails that clip alone.
+        page.setDefaultTimeout(15_000);
         await page.goto(WEB_URL);
         await signIn(page, `clips-${mode}`);
         for (const scene of CLIP_SCENES) {

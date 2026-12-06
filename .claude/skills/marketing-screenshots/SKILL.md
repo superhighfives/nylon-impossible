@@ -99,6 +99,16 @@ same weekday and date.
   `src/shared/src/landing-media.ts`; `landing.ts` writes each at 1× and 2×.
   The feature rows' web states are `landing-states.ts`, captured beside the
   desktop shot as `web-landing-<state>`; a missing one only warns.
+  The looping clips over those stills (the hero and the five feature rows)
+  are `landing-clips.ts`: a scene per clip, its steps at fixed times so
+  Keyboard first's keycaps can light in step (`LANDING_CLIPS` in
+  `landing-media.ts` holds the times). Chromium's screencast only sends
+  frames at CSS-px size, so clips are recorded on a 2880×1800 page at 1×
+  with the document zoomed to 2 (`clipPageSetup`, which also halves the
+  palette's `16dvh` top back). `encodeClip` needs `ffmpeg` with libx264 and
+  writes `clips/<clip>-<mode>[@2x].mp4` and a first frame in source/;
+  `writeLandingClips` copies the MP4s to `output/landing/` and makes the
+  WebP posters. No ffmpeg, or a failed scene, only warns.
 - `--parity` (never part of `--all`) captures `manifest.parity`'s screens on
   iOS and web at the same logical size and writes
   `output/parity/parity-{light,dark}.png`, each screen an "iOS | Web" pair.

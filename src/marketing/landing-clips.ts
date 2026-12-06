@@ -89,6 +89,8 @@ export interface ClipScene {
 }
 
 const NEW_TODO = "Call the dentist friday";
+/** What the board makes of it: "friday" becomes the due date. */
+const NEW_TODO_TITLE = "Call the dentist";
 const TICKED = "Call Mum about Sunday lunch";
 
 const toast = (page: Page) =>
@@ -120,7 +122,7 @@ async function deleteNewTodo(page: Page) {
   await page.keyboard.press("Escape");
   await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
   const row = column(page, "This week").getByRole("button", {
-    name: NEW_TODO,
+    name: NEW_TODO_TITLE,
     exact: true,
   });
   await row.click();
