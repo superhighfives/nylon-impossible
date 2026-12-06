@@ -79,8 +79,11 @@ isn't in the config will fail at runtime, not at build.
 Secrets are the exception: `CLERK_SECRET_KEY`, `SENTRY_DSN`
 and friends are typed in `Env["Bindings"]` but set with
 `cf workers secrets update <NAME> --worker <worker> --type secret_text`
-(it reads the value from a prompt or stdin), so they deliberately don't
-appear in `cloudflare.config.ts`.
+(it reads the value from a prompt or stdin), so their values never appear
+in `cloudflare.config.ts`. One the Worker needs in local dev is still
+declared there, as `bindings.secret()` (no value): undeclared, cf passes
+nothing from `.dev.vars`, `.env` or the environment, and the web Worker's
+every render threw "Missing secretKey" (CLERK_SECRET_KEY, after #948).
 
 ## Errors
 
