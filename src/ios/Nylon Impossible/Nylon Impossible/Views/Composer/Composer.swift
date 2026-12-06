@@ -379,6 +379,25 @@ struct Composer: View {
         keepWords = false
         // Keep focus for rapid entry.
         isFocused = true
+        if text.isEmpty { Self.resync(text: $text) }
+    }
+
+    /// Makes sure the field shows the cleared draft. Dictation (and any
+    /// keyboard that composes, like Japanese) commits its text as marked
+    /// text, and after that the field drops the next change it's given: the
+    /// draft was added and cleared, but its words stayed in the field (#973).
+    /// A second change, a turn later, gets through, so the cleared field is
+    /// written again by way of a space. `hasDraft` ignores the space, so the
+    /// send button doesn't flash. Each step stands down if the user has
+    /// typed in the meantime.
+    static func resync(text: Binding<String>) {
+        DispatchQueue.main.async {
+            guard text.wrappedValue.isEmpty else { return }
+            text.wrappedValue = " "
+            DispatchQueue.main.async {
+                if text.wrappedValue == " " { text.wrappedValue = "" }
+            }
+        }
     }
 
     private func takeFocusIfRequested() {
