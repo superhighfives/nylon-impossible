@@ -368,7 +368,7 @@ export function encodeClip(
         "-c:v",
         "libx264",
         "-preset",
-        "veryslow",
+        "slow",
         "-tune",
         "animation",
         "-crf",
