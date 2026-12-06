@@ -101,6 +101,28 @@
       }
     },
     {
+      "name": "on prefix on a relative word",
+      "text": "Plan on tomorrow",
+      "now": "2026-10-14T12:00:00Z",
+      "timeZone": "Europe/London",
+      "expected": {
+        "title": "Plan",
+        "dueDay": "2026-10-15",
+        "matched": "on tomorrow"
+      }
+    },
+    {
+      "name": "prefixed relative word alone would empty the title",
+      "text": "on today",
+      "now": "2026-10-14T12:00:00Z",
+      "timeZone": "Europe/London",
+      "expected": {
+        "title": "on today",
+        "dueDay": null,
+        "matched": null
+      }
+    },
+    {
       "name": "trailing punctuation joins the title",
       "text": "Pay rent tomorrow.",
       "now": "2026-10-14T12:00:00Z",
@@ -615,6 +637,28 @@
         "title": "Celebrate",
         "dueDay": "2028-02-29",
         "matched": "feb 29"
+      }
+    },
+    {
+      "name": "feb 29 two years before the next leap year",
+      "text": "Celebrate feb 29",
+      "now": "2026-12-05T15:00:00Z",
+      "timeZone": "UTC",
+      "expected": {
+        "title": "Celebrate",
+        "dueDay": "2028-02-29",
+        "matched": "feb 29"
+      }
+    },
+    {
+      "name": "29 feb typed the day after a leap day",
+      "text": "Celebrate 29 feb",
+      "now": "2024-03-01T12:00:00Z",
+      "timeZone": "UTC",
+      "expected": {
+        "title": "Celebrate",
+        "dueDay": "2028-02-29",
+        "matched": "29 feb"
       }
     },
     {
