@@ -2,7 +2,6 @@ import { LANDING_STILLS } from "@nylon-impossible/shared/landing-media";
 import { render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { HintsProvider } from "@/hooks/useHints";
 import {
   FEATURES,
   KEYBOARD_COMMANDS,
@@ -211,25 +210,13 @@ describe("LandingPage", () => {
     }
   });
 
-  it("loads the hero eagerly in the visitor's theme only, and the rest lazily", () => {
-    const { container } = render(
-      <HintsProvider
-        hints={{
-          colorScheme: "dark",
-          timeZone: "UTC",
-          reducedMotion: "no-preference",
-        }}
-      >
-        <LandingPage />
-      </HintsProvider>,
-    );
-    const eager = [...container.querySelectorAll('img[loading="eager"]')].map(
-      (img) =>
-        `${img.getAttribute("data-still")}-${img.getAttribute("data-mode")}`,
-    );
-    expect(eager).toEqual(["board-dark", "phone-dark"]);
-    for (const img of container.querySelectorAll('img[loading="eager"]')) {
-      expect(img).toHaveAttribute("fetchpriority", "high");
+  // A hidden lazy image is never fetched, so each visitor loads one theme's
+  // stills, and a phone never loads the hero's board.
+  it("loads every still lazily, with no preload", () => {
+    const { container } = render(<LandingPage />);
+    for (const img of container.querySelectorAll("img")) {
+      expect(img).toHaveAttribute("loading", "lazy");
+      expect(img).not.toHaveAttribute("fetchpriority");
     }
   });
 

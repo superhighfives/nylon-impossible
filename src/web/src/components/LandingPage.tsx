@@ -9,7 +9,6 @@ import {
 } from "@nylon-impossible/shared/landing-media";
 import { Link } from "@tanstack/react-router";
 import { type CSSProperties, Fragment } from "react";
-import { useHints } from "@/hooks/useHints";
 import { Button } from "./ui";
 import { Keys } from "./ui/Keys";
 import { commandById } from "./wide/commands";
@@ -147,30 +146,28 @@ function srcSet(still: LandingStill, mode: LandingMode): string {
 
 /**
  * A still in each theme, at 1× and 2×; the app's class-based dark mode picks
- * which shows. The theme the server resolved loads first (eagerly, for
- * `priority`); the other stays lazy, so a hidden image isn't fetched until
- * the theme flips. `phone` swaps in an iPhone still below `sm`.
+ * which shows. Every one is lazy, the hero's too: a lazy image that's hidden
+ * (the other theme's, or the board on a phone) is never fetched, and the
+ * server can't know the visitor's theme on a first visit, before client
+ * hints arrive, to load only the right one eagerly. `phone` swaps in an
+ * iPhone still below `sm`.
  */
 function Still({
   still: key,
   phone,
   alt,
   className = "",
-  priority = false,
 }: {
   still: LandingStillKey;
   phone?: LandingStillKey;
   alt: string;
   className?: string;
-  priority?: boolean;
 }) {
-  const { colorScheme } = useHints();
   const still = LANDING_STILLS[key];
   const phoneStill = phone ? LANDING_STILLS[phone] : undefined;
   return (
     <>
       {LANDING_MODES.map((mode) => {
-        const eager = priority && mode === colorScheme;
         return (
           <picture
             key={mode}
@@ -193,8 +190,7 @@ function Still({
               height={still.height}
               alt={alt}
               decoding="async"
-              loading={eager ? "eager" : "lazy"}
-              fetchPriority={eager ? "high" : undefined}
+              loading="lazy"
               data-still={still.name}
               data-mode={mode}
               className={`block h-auto w-full ${className}`}
@@ -262,12 +258,12 @@ export function LandingPage() {
               screens put it over the desktop board. */}
           <figure className="relative mb-10 pb-4 sm:mb-0 sm:pb-16">
             <div className={`hidden sm:block ${WIDE_FRAME}`}>
-              <Still still="board" alt={BOARD_ALT} priority />
+              <Still still="board" alt={BOARD_ALT} />
             </div>
             <div
               className={`mx-auto w-[72%] max-w-72 bg-n-canvas sm:absolute sm:right-8 sm:bottom-6 sm:w-[30%] sm:max-w-64 ${PHONE_FRAME}`}
             >
-              <Still still="phone" alt={PHONE_ALT} priority />
+              <Still still="phone" alt={PHONE_ALT} />
             </div>
           </figure>
 
