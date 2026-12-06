@@ -2,7 +2,8 @@
 # shellcheck disable=SC2016 # GraphQL $variables stay unexpanded in single quotes
 # foreman: triages the feedback reports the owner clears, builds Ready items from the
 # Nylon project board, merges its own PRs when CLAUDE.md's "Merging" rules
-# allow, and runs the routines (Sentry, Dependabot, dispatch, scout, digest).
+# allow, and runs the routines (Sentry, Dependabot, dispatch, scout, digest,
+# landing images).
 # See scripts/foreman/README.md.
 #
 #   foreman install [--interval sec]   launchd job, every 10 minutes by default, and the capture helper
@@ -43,7 +44,7 @@ WAIT_ALERT_SECONDS=7200 # how long a PR waits for the same reason before an aler
 PENDING_ALERT_SECONDS=43200 # the same, for `checks pending`
 SHOTS_TIMEOUT="${FOREMAN_SHOTS_TIMEOUT:-2700}" # seconds per side of the before/after shots
 ROUTINE_TIMEOUT="${FOREMAN_ROUTINE_TIMEOUT:-3600}" # seconds per model-driven routine run
-ROUTINES_ALL="dispatch sentry deps scout digest" # the order a tick considers them in
+ROUTINES_ALL="dispatch sentry deps scout digest landing" # the order a tick considers them in
 MAX_SENTRY_ISSUES=5 # per night
 MAX_SCOUT_ITEMS=5   # per week
 RECENTLY_CLOSED_DAYS=30 # a Sentry short ID in an issue closed this recently isn't filed again
@@ -2531,13 +2532,14 @@ routine_schedule() { # name -> "<hour> <weekday 0-6, or *>" in the Mini's local 
     deps)     echo "9 1" ;;
     scout)    echo "3 4" ;;
     digest)   echo "8 *" ;;
+    landing)  echo "10 0" ;;
   esac
 }
 
 is_routine() { case " $ROUTINES_ALL " in *" $1 "*) [ -n "$1" ] ;; *) return 1 ;; esac; }
 routine_name() { [ "$1" = shepherd ] && echo dispatch || echo "$1"; } # dispatch was "shepherd"
 model_routine() { case "$1" in sentry|deps|scout) return 0 ;; *) return 1 ;; esac; }
-opens_pr() { [ "$1" = deps ]; }
+opens_pr() { case "$1" in deps|landing) return 0 ;; *) return 1 ;; esac; }
 
 sched_time() { # now hour weekday prev|next -> the scheduled time at or before now (prev), or after it (next), as epoch seconds
   perl -MPOSIX=mktime -e '
@@ -2579,15 +2581,13 @@ routines_pass() { # board_json -> runs what's due: shell routines, and at most o
       [ "$name" = dispatch ] || log "routine $name is due, but off ($OFF_WHY)"
       continue
     fi
-    if model_routine "$name"; then
-      [ "$slot" = 0 ] || continue
-      # It stays due, so a later tick runs it once there's room.
-      if opens_pr "$name"; then
-        open=$(agent_pr_count) || open=$MAX_AGENT_PRS # can't count them: assume full
-        if [ "$open" -ge "$MAX_AGENT_PRS" ]; then log "routine $name is due, but $open agent PRs are open"; continue; fi
-      fi
-      if dry; then log "would run routine $name"; continue; fi
+    if model_routine "$name"; then [ "$slot" = 0 ] || continue; fi
+    # One that opens a PR stays due, so a later tick runs it once there's room.
+    if opens_pr "$name"; then
+      open=$(agent_pr_count) || open=$MAX_AGENT_PRS # can't count them: assume full
+      if [ "$open" -ge "$MAX_AGENT_PRS" ]; then log "routine $name is due, but $open agent PRs are open"; continue; fi
     fi
+    if model_routine "$name" && dry; then log "would run routine $name"; continue; fi
     USED_MODEL=0
     run_routine "$board" "$name"
     [ "$USED_MODEL" = 0 ] || slot=1
@@ -2603,6 +2603,7 @@ run_routine() { # board_json name -> runs it now; a live run counts as its run f
     deps)     routine_deps ;;
     scout)    routine_scout "$1" ;;
     digest)   routine_digest "$1" ;;
+    landing)  routine_landing ;;
   esac
 }
 
@@ -2906,6 +2907,149 @@ deps_tidy() {
     gh pr close "$n" -R "$OWNER/$REPO" --comment "Superseded by #$b, which bundled this update into main." >/dev/null || continue
     log "closed dependabot #$n (in #$b)"; routine_event deps closed "superseded by #$b" "#$n"
   done <<<"$open"
+}
+
+# ---- landing images ----
+# The landing page's stills and clips (#968) are cut by generate.ts on every
+# marketing.yml run, which uploads them as the `landing-images` artifact. They
+# only reach the page once they're committed to $LANDING_PATH, so once a week
+# this copies the newest main run's files over the committed ones and opens a
+# PR if any changed. It's shell, not Claude: there's nothing to decide.
+#
+# Every capture is dated the day it's taken, so the bytes differ on every run.
+# A refresh is only worth a commit (6MB) when the app it shows has changed,
+# so it waits until something under $LANDING_INPUTS has changed since the
+# images on main were last committed.
+
+LANDING_PATH=src/web/public/images/landing
+LANDING_ARTIFACT=landing-images
+LANDING_INPUTS="src/web/src src/shared src/ios src/marketing" # what the captures show, and how they're cut
+LANDING_MEDIA=src/shared/src/landing-media.ts # each file's name and size: a run from before a change to it can't be used
+
+pick_landing_artifact() { # the artifacts API's JSON (stdin) -> "<run-id>\t<sha>" of the newest unexpired one from a main run of this repo
+  jq -r --arg name "$LANDING_ARTIFACT" '
+    [.artifacts[] | select(.name == $name and (.expired | not))
+     | select(.workflow_run.head_branch == "main")
+     | select(.workflow_run.head_repository_id == .workflow_run.repository_id)
+     | select(.workflow_run.head_sha | test("^[0-9a-f]{40}$"))]
+    | sort_by(.created_at) | last // empty
+    | "\(.workflow_run.id)\t\(.workflow_run.head_sha)"'
+}
+
+open_landing_pr() { # -> the open foreman/landing-* PR, if any
+  gh pr list -R "$OWNER/$REPO" --state open --limit 100 --json number,headRefName,author \
+    --jq ".[] | select(.headRefName | startswith(\"foreman/landing-\")) | select(.author.login == \"$AGENT\") | .number" | head -1
+}
+
+landing_revision() { # download-dir run-head-sha -> the commit the images were captured from: revision.txt's, else the run's head
+  local r
+  r=$(head -1 "$1/revision.txt" 2>/dev/null | tr -d '[:space:]')
+  if [[ "$r" =~ ^[0-9a-f]{40}$ ]]; then echo "$r"; else echo "$2"; fi
+}
+
+landing_skip_why() { # sha -> why a run of that commit can't refresh main's images, or nothing; reads the clone's origin/main
+  local sha="$1" last
+  git -C "$CLONE" merge-base --is-ancestor "$sha" origin/main 2>/dev/null || { echo "${sha:0:7} isn't on main"; return; }
+  if ! git -C "$CLONE" diff --quiet "$sha" origin/main -- "$LANDING_MEDIA"; then
+    echo "main has changed $LANDING_MEDIA since ${sha:0:7}; waiting for a newer run"; return
+  fi
+  last=$(git -C "$CLONE" log -1 --format=%H origin/main -- "$LANDING_PATH")
+  [ -n "$last" ] || return 0
+  if ! git -C "$CLONE" merge-base --is-ancestor "$last" "$sha"; then
+    echo "main's images (${last:0:7}) are newer than ${sha:0:7}"; return
+  fi
+  # shellcheck disable=SC2086 # the inputs are a list of paths
+  if git -C "$CLONE" diff --quiet "$last" "$sha" -- $LANDING_INPUTS; then
+    echo "nothing they show has changed since main's images (${last:0:7})"
+  fi
+}
+
+landing_copy() { # from to -> copies each file of the artifact over the one of the same name in to; prints the names it copied
+  local f name
+  for f in "$1"/*; do
+    name=$(basename "$f")
+    # Only names the page already has: a still the page doesn't show, or
+    # anything else in the artifact, stays out of the repo.
+    [[ "$name" =~ ^[a-z0-9@-]+\.(webp|mp4)$ ]] || continue
+    [ -f "$f" ] && [ -f "$2/$name" ] || continue
+    cp "$f" "$2/$name" && echo "$name"
+  done
+}
+
+landing_body() { # run-id sha last-sha changed-count total-count -> the refresh PR's body
+  local short="${2:0:7}" since=""
+  [ -z "$3" ] || since=" The images on main were committed at ${3:0:7}; [what's changed since](https://github.com/$OWNER/$REPO/compare/$3...$2) in what they show is why this refresh is worth a commit."
+  cat <<EOB
+Part of #968's refresh path: the landing page's stills and clips, as [marketing run $1](https://github.com/$OWNER/$REPO/actions/runs/$1) captured them from main at $short.$since
+
+$4 of the page's $5 files changed. A file the run didn't capture (a failed state, or no ffmpeg for the clips) keeps its committed version, so nothing is deleted. CI's \`landing-images.test.ts\` checks each file's size against the page, and the 1.5MB and first-screen budgets.
+
+## Try it
+
+**Preview:** the "Preview Deployment" comment below.
+
+1. Open \`/\` signed out at a wide window, in light and then dark.
+2. The hero and the five feature rows should show the app as it is on main now: the clips loop, and the stills under them match.
+3. At phone width (390), adding and the open todo show the iPhone stills.
+
+The foreman's weekly \`landing\` routine opened this. It merges once its checks and review are green, like any agent PR. The routine won't open another while this one is open, or until the app changes again (\`scripts/foreman/README.md\`, "Routines").
+EOB
+}
+
+routine_landing() {
+  local pr pick run sha why dl dir branch changed total last url n
+  pr=$(open_landing_pr) || { routine_failed landing 1 "couldn't list the open PRs"; return 0; }
+  if [ -n "$pr" ]; then
+    log "landing: #$pr is still open"; dry || routine_event landing ok "#$pr is still open"; return 0
+  fi
+  pick=$(gh api "repos/$OWNER/$REPO/actions/artifacts?name=$LANDING_ARTIFACT&per_page=30" | pick_landing_artifact) \
+    || { routine_failed landing 1 "couldn't list the $LANDING_ARTIFACT artifacts"; return 0; }
+  if [ -z "$pick" ]; then
+    log "landing: no $LANDING_ARTIFACT artifact from main"; dry || routine_event landing ok "no $LANDING_ARTIFACT artifact from main"; return 0
+  fi
+  run="${pick%%$'\t'*}" sha="${pick#*$'\t'}"
+  dl=$(mktemp -d)
+  if ! gh run download "$run" -R "$OWNER/$REPO" -n "$LANDING_ARTIFACT" -D "$dl" >/dev/null 2>&1; then
+    rm -rf "$dl"; routine_failed landing 1 "couldn't download run $run's $LANDING_ARTIFACT"; return 0
+  fi
+  sha=$(landing_revision "$dl" "$sha")
+  git -C "$CLONE" fetch -q origin main || { rm -rf "$dl"; routine_failed landing 1 "couldn't fetch main"; return 0; }
+  why=$(landing_skip_why "$sha")
+  if [ -n "$why" ]; then
+    rm -rf "$dl"; log "landing: run $run: $why"; dry || routine_event landing ok "run $run: $why"; return 0
+  fi
+  branch="foreman/landing-$(ymd)" dir="$WORKTREES/routine-landing"
+  rm_worktree routine-landing; git -C "$CLONE" worktree prune
+  if ! git -C "$CLONE" worktree add -q -B "$branch" "$dir" origin/main >/dev/null 2>&1; then
+    rm -rf "$dl"; routine_failed landing 1 "couldn't make a worktree"; return 0
+  fi
+  landing_copy "$dl" "$dir/$LANDING_PATH" >/dev/null
+  rm -rf "$dl"
+  changed=$(git -C "$dir" status --porcelain -- "$LANDING_PATH" | grep -c . || true)
+  # Media only, as landing_copy copies, so "N of M files" counts like for like.
+  total=$(find "$dir/$LANDING_PATH" -maxdepth 1 -type f \( -name '*.webp' -o -name '*.mp4' \) | grep -c . || true)
+  if [ "$changed" = 0 ]; then
+    rm_worktree routine-landing
+    log "landing: run $run matches main's images"; dry || routine_event landing ok "run $run matches main's images"; return 0
+  fi
+  if dry; then
+    log "would push $branch with $changed changed file(s) from run $run (${sha:0:7}), and open one PR"
+    rm_worktree routine-landing; return 0
+  fi
+  last=$(git -C "$CLONE" log -1 --format=%H origin/main -- "$LANDING_PATH")
+  if ! { git -C "$dir" add -A -- "$LANDING_PATH" \
+         && git -C "$dir" commit -q -m "Web: refresh the landing page's images ($(ymd))" \
+              -m "From marketing run $run, which captured main at ${sha:0:7} (#968)." \
+         && git -C "$dir" push -q -f origin "HEAD:refs/heads/$branch"; }; then
+    rm_worktree routine-landing; routine_failed landing 1 "couldn't push $branch"; return 0
+  fi
+  rm_worktree routine-landing
+  url=$(gh pr create -R "$OWNER/$REPO" --base main --head "$branch" \
+          --title "Web: refresh the landing page's images ($(ymd))" \
+          --body "$(landing_body "$run" "$sha" "$last" "$changed" "$total")") \
+    || { routine_failed landing 1 "pushed $branch but couldn't open its PR"; return 0; }
+  n="${url##*/}"
+  log "landing: #$n"; routine_event landing ok "$changed file(s) from run $run" "#$n"; event pr_opened "" "$n"
 }
 
 # ---- dispatch ----

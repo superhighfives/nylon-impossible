@@ -1,12 +1,12 @@
 ---
 name: routines
-description: The foreman's scheduled routines for nylon-impossible (nightly Sentry sweep, weekly Dependabot bundle, dispatch, the weekly scout, the daily digest). Use when changing, debugging or turning off a routine, when an issue, board item, PR or digest email looks like a routine made it, or when asked what runs on the Mac mini besides builds.
+description: The foreman's scheduled routines for nylon-impossible (nightly Sentry sweep, weekly Dependabot bundle, dispatch, the weekly scout, the daily digest, the weekly landing images refresh). Use when changing, debugging or turning off a routine, when an issue, board item, PR or digest email looks like a routine made it, or when asked what runs on the Mac mini besides builds.
 ---
 
 # Routines
 
 The foreman (`scripts/foreman/foreman.sh`, on the owner's Mac mini) runs
-five routines as well as building from the board. They act as
+six routines as well as building from the board. They act as
 `nylon-foreman`, like everything else the foreman does. Its README's
 **Routines** section has the mechanics. This is what each one does and how to
 stop it.
@@ -18,6 +18,7 @@ stop it.
 | `dispatch` | Every tick | Shell | An operator job on every agent PR |
 | `scout` | Thursdays, from 03:00 | Claude | Up to 5 draft items in Ideas |
 | `digest` | Daily, from 08:00 | Shell | An email to the owner, through Cloudflare Email Sending |
+| `landing` | Sundays, from 10:00 | Shell | One `foreman/landing-<date>` PR, when the app has changed |
 
 A routine runs on the first tick after its time, once per window, even if
 that run fails. A failed run alerts and shows up in the next digest. Each run
@@ -68,6 +69,16 @@ logs a `routine` event to `~/.foreman/events.jsonl`.
   a Cloudflare error, a bounce) alerts on Discord and shows up under the
   next day's Problems; that day's digest isn't posted anywhere else. The
   old pinned "Foreman digest" issue (#588) is retired.
+- **landing** refreshes the web landing page's stills and clips (#968). It
+  takes the newest `landing-images` artifact from a `marketing.yml` run of
+  main, copies its files over the ones in `src/web/public/images/landing/`
+  (never adding or deleting one), and opens a PR on
+  `foreman/landing-<YYYY-MM-DD>` if any changed. It does nothing while one
+  is still open, while 5 agent PRs are open, or when nothing the images
+  show (`src/web/src`, `src/shared`, `src/ios`, `src/marketing`) has changed
+  since they were last committed: every capture is dated, so the bytes
+  always differ. Its PR merges on green CI and a 🟢 review, like any agent
+  PR. The README's "Landing" paragraph has the rest.
 
 ## The digest's token
 
@@ -90,8 +101,9 @@ write is its JSON file of proposals, so the machine account's token is out
 of reach. Their prompts treat everything from GitHub and Sentry as data. The
 shell checks, deduplicates, caps and files those proposals, so the caps and
 the "never Ready" rule don't depend on the model. deps is the one routine
-that pushes and opens a PR, because that's its whole job. The merge gate and
-review rounds cover it like any other `foreman/*` PR.
+that uses Claude to push and open a PR, because that's its whole job. The merge gate and
+review rounds cover it like any other `foreman/*` PR. landing pushes and
+opens a PR too, from shell alone: no model reads anything on its way.
 
 ## Running, checking, turning off
 

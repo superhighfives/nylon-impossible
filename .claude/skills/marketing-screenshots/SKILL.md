@@ -94,7 +94,10 @@ same weekday and date.
   captured window on a flat token-coloured desktop under a drawn menu bar
   with Nylon's icon, 2880×1800 (`mac-shots.ts`, `manifest.mac`; missing
   windows are a warning, not a failure), and WebP stills for the web landing page
-  in `output/landing/` (copy into `src/web/public/images/landing/`). Which
+  in `output/landing/`, which `marketing.yml` uploads as the
+  `landing-images` artifact (with `revision.txt`, the captured commit); the
+  foreman's weekly `landing` routine copies it over
+  `src/web/public/images/landing/` in a refresh PR (`routines` skill). Which
   still is cut from which capture, and the size the page shows it at, is
   `src/shared/src/landing-media.ts`; `landing.ts` writes each at 1× and 2×.
   The feature rows' web states are `landing-states.ts`, captured beside the
@@ -108,7 +111,8 @@ same weekday and date.
   palette's `16dvh` top back). `encodeClip` needs `ffmpeg` with libx264 and
   writes `clips/<clip>-<mode>[@2x].mp4` and a first frame in source/;
   `writeLandingClips` copies the MP4s to `output/landing/` and makes the
-  WebP posters. No ffmpeg, or a failed scene, only warns.
+  WebP posters. No ffmpeg, or a failed scene, only warns. `marketing.yml`
+  installs ffmpeg with Homebrew, best-effort.
 - `--parity` (never part of `--all`) captures `manifest.parity`'s screens on
   iOS and web at the same logical size and writes
   `output/parity/parity-{light,dark}.png`, each screen an "iOS | Web" pair.

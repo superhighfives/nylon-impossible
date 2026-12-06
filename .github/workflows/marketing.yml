@@ -191,6 +191,14 @@ jobs:
         run: npx playwright install chromium --with-deps
         working-directory: src/marketing
 
+      # The landing page's clips (landing-clips.ts) are encoded with ffmpeg.
+      # Without it generate.ts only warns and the page keeps its committed
+      # clips, so a failed install doesn't fail the job either.
+      - name: Install ffmpeg
+        continue-on-error: true
+        timeout-minutes: 15
+        run: command -v ffmpeg || brew install ffmpeg
+
       # No migrate/seed step here: generate.ts applies the D1 migrations and
       # writes the demo data (seed.ts) itself, inside the best-effort web
       # capture, because the seed needs the Clerk id of the capture account.
@@ -209,6 +217,28 @@ jobs:
           MARKETING_STRICT: ${{ inputs.strict && '1' || '' }}
         run: npx tsx generate.ts --all
         working-directory: src/marketing
+
+      # The landing page's stills and clips (#968). Nothing here commits them:
+      # the foreman's weekly `landing` routine copies the newest main run's
+      # over src/web/public/images/landing/ and opens a refresh PR when the
+      # app they show has changed (scripts/foreman/README.md, "Routines").
+      # The commit they were captured from, which on a workflow_run isn't
+      # the run's own head (that's main's head when the deploy finished).
+      - name: Record the landing images' commit
+        if: success()
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: if [ -d output/landing ]; then echo "$SHA" > output/landing/revision.txt; fi
+        working-directory: src/marketing
+
+      - name: Upload landing images
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: landing-images
+          path: src/marketing/output/landing/
+          if-no-files-found: ignore
+          retention-days: 30
 
       # The parity sheet: the same screens on iOS and web, side by side, for
       # review. It's never published, and a failure here doesn't fail the

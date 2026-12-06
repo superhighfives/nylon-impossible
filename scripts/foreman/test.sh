@@ -1690,6 +1690,9 @@ expect "deps: once that week"                         no  "$(due deps $((MON9 + 
 expect "scout: Thursday at 03:00"                     yes "$(due scout "$THU3" $((THU3 - 7 * D + 600)))"
 expect "scout: not on Wednesday"                      no  "$(due scout $((THU3 - D)) $((THU3 - 7 * D + 600)))"
 expect "dispatch: every tick"                         yes "$(due dispatch "$SUN8" "$SUN8")"
+expect "landing: not at 08:00 on Sunday"              no  "$(due landing "$SUN8" $((SUN8 - 7 * D + 3 * H)))"
+expect "landing: Sunday at 10:00"                     yes "$(due landing $((SUN8 + 2 * H)) $((SUN8 - 7 * D + 3 * H)))"
+expect "landing: once that week"                      no  "$(due landing $((SUN8 + 3 * D)) $((SUN8 + 3 * H)))"
 expect "the next digest is tomorrow at 08:00"         $((SUN8 + D))  "$(sched_time $((SUN8 + 600)) 8 '*' next)"
 expect "the next bundle is Monday at 09:00"           "$MON9"        "$(sched_time "$SUN8" 9 1 next)"
 # 2026-11-01 is the day the US leaves daylight time: 03:00 is still 03:00.
@@ -1737,16 +1740,19 @@ pass_run() { # now off-variable open-agent-PRs -> the routines that ran
   )
 }
 rm -rf "${ROUTINES:?}"; mkdir -p "$ROUTINES"
-expect "one model-driven routine a tick; the shell ones as well"  "dispatch sentry digest tidy"  "$(pass_run "$SUN8" "" 0)"
+expect "one model-driven routine a tick; the shell ones as well"  "dispatch sentry digest landing tidy"  "$(pass_run "$SUN8" "" 0)"
 expect "with 5 agent PRs open, the bundle waits"                  "dispatch scout tidy"          "$(pass_run "$SUN8" "" 5)"
 expect "and stays due"                                            "dispatch tidy"                "$(pass_run "$SUN8" "" 5)"
 expect "until there's room"                                       "dispatch deps tidy"           "$(pass_run "$SUN8" "" 4)"
 expect "then nothing more in this window"                         "dispatch tidy"                "$(pass_run "$SUN8" "" 0)"
 rm -rf "${ROUTINES:?}"; mkdir -p "$ROUTINES"
-expect "the variable stops exactly the ones it names"             "sentry"                       "$(pass_run "$SUN8" "dispatch,digest,deps" 0)"
+expect "the landing refresh opens a PR, so it waits too"          "dispatch sentry digest tidy"  "$(pass_run "$SUN8" "" 5)"
+expect "though it's shell, and takes no model slot"               "dispatch deps landing tidy"   "$(pass_run "$SUN8" "" 4)"
+rm -rf "${ROUTINES:?}"; mkdir -p "$ROUTINES"
+expect "the variable stops exactly the ones it names"             "sentry"                       "$(pass_run "$SUN8" "dispatch,digest,deps,landing" 0)"
 expect "and they stay due"                                        "no"                           "$([ -e "$ROUTINES/digest" ] && echo yes || echo no)"
 touch "$ROUTINES/scout.off"
-expect "a local off marker stops exactly that one"                "dispatch deps digest tidy"    "$(pass_run "$SUN8" "" 0)"
+expect "a local off marker stops exactly that one"                "dispatch deps digest landing tidy"  "$(pass_run "$SUN8" "" 0)"
 rm -f "${ROUTINES:?}/scout.off"
 
 tick_routines() { # paused-variable -> whether a tick reached the routines
@@ -2861,6 +2867,120 @@ job_proc() { # exit|term -> whether $JOBS/57 is still there after the job ends t
 expect "a job removes its folder when it exits"                  "gone"  "$(job_proc exit)"
 expect "but not when SIGTERM stops it, and it wrote its own pid" "kept own-pid" "$(job_proc term)"
 kill "$LIVE" 2>/dev/null; rm -rf "$JOBS" "$WORKTREES" "$LOCK"
+
+# ---- the landing images routine ----
+
+echo "the landing images routine"
+
+S40=0123456789abcdef0123456789abcdef01234567
+art() { # id name created expired branch head-repo sha -> one artifact, as the artifacts API lists it
+  jq -cn --argjson id "$1" --arg n "$2" --arg c "$3" --argjson e "$4" --arg b "$5" --argjson hr "$6" --arg s "$7" \
+    '{name:$n, expired:$e, created_at:$c, workflow_run:{id:$id, repository_id:1, head_repository_id:$hr, head_branch:$b, head_sha:$s}}'
+}
+ART_JSON="{\"artifacts\":[$(art 11 landing-images 2026-11-01T01:00:00Z false main 1 "$S40"),
+  $(art 12 landing-images 2026-11-01T03:00:00Z false main 1 "${S40/0123/4567}"),
+  $(art 13 landing-images 2026-11-01T04:00:00Z true main 1 "$S40"),
+  $(art 14 landing-images 2026-11-01T05:00:00Z false foreman/1-x 1 "$S40"),
+  $(art 15 landing-images 2026-11-01T06:00:00Z false main 2 "$S40"),
+  $(art 16 parity-sheet 2026-11-01T07:00:00Z false main 1 "$S40"),
+  $(art 17 landing-images 2026-11-01T08:00:00Z false main 1 main)]}"
+expect "the newest unexpired artifact from a main run of this repo"  "12	${S40/0123/4567}"  "$(pick_landing_artifact <<<"$ART_JSON")"
+expect "none: nothing"  ""  "$(pick_landing_artifact <<<'{"artifacts":[]}')"
+
+rd="$tmp/landing-rev"; mkdir -p "$rd"
+expect "no revision.txt: the run's head"           "$S40"  "$(landing_revision "$rd" "$S40")"
+echo "${S40/0123/4567}" > "$rd/revision.txt"
+expect "revision.txt names the captured commit"    "${S40/0123/4567}"  "$(landing_revision "$rd" "$S40")"
+echo "; rm -rf /" > "$rd/revision.txt"
+expect "anything but a sha in it is ignored"       "$S40"  "$(landing_revision "$rd" "$S40")"
+rm -rf "$rd"
+
+# main, as commits: none of the images yet, then the images, a change to
+# nothing they show, a change to the app, a change to the media table, and
+# a refresh.
+g fetch -q origin && g checkout -q main && g reset -q --hard origin/main
+LP=src/web/public/images/landing
+landing_commit() { # name command -> the commit, pushed to main
+  (cd "$tmp/seed" && eval "$2") && g add -A && g commit -qm "$1" && g push -q origin HEAD:main && g rev-parse HEAD
+}
+NONE=$(g rev-parse HEAD)
+fetch_all
+expect "no images on main yet: any run of main will do"  ""  "$(landing_skip_why "$NONE")"
+IMG=$(landing_commit images "mkdir -p $LP src/shared/src src/web/src && echo v1 > $LP/a-light.webp && echo v1 > $LP/clip-a-dark.mp4 && echo m1 > src/shared/src/landing-media.ts")
+DOCS=$(landing_commit docs "echo notes > NOTES.md")
+APP=$(landing_commit app "echo 'export {}' > src/web/src/App.tsx")
+fetch_all
+expect "a run of a branch's commit isn't used"  "$(case_sha plain | cut -c1-7) isn't on main"  "$(landing_skip_why "$(case_sha plain)")"
+expect "nothing they show changed since the images"  "nothing they show has changed since main's images (${IMG:0:7})"  "$(landing_skip_why "$DOCS")"
+expect "the app changed since: refresh"              ""  "$(landing_skip_why "$APP")"
+MEDIA=$(landing_commit media "echo m2 > src/shared/src/landing-media.ts")
+fetch_all
+expect "main changed the media table since the run"  "main has changed $LANDING_MEDIA since ${APP:0:7}; waiting for a newer run"  "$(landing_skip_why "$APP")"
+expect "a run with the change is fine"               ""  "$(landing_skip_why "$MEDIA")"
+REFRESH=$(landing_commit refresh "echo v2 > $LP/a-light.webp")
+fetch_all
+expect "a run older than main's images"  "main's images (${REFRESH:0:7}) are newer than ${MEDIA:0:7}"  "$(landing_skip_why "$MEDIA")"
+
+cd_from="$tmp/landing-from" cd_to="$tmp/landing-to"; mkdir -p "$cd_from" "$cd_to"
+echo new > "$cd_from/a-light.webp"; echo new > "$cd_from/other-dark.webp"; echo new > "$cd_from/notes.txt"; echo x > "$cd_from/revision.txt"
+echo new > "$cd_from/Evil Name.webp"; echo old > "$cd_to/a-light.webp"; echo old > "$cd_to/notes.txt"
+expect "only files the page already has, by their names"  "a-light.webp|new|old"  "$(landing_copy "$cd_from" "$cd_to" | paste -sd'|' -)|$(cat "$cd_to/a-light.webp")|$(cat "$cd_to/notes.txt")"
+expect "and nothing new appears"  "no"  "$([ -e "$cd_to/other-dark.webp" ] || [ -e "$cd_to/revision.txt" ] && echo yes || echo no)"
+rm -rf "$cd_from" "$cd_to"
+
+# The whole routine, against the fixture's origin, with gh stubbed. The
+# artifact holds a new a-light.webp, the same clip, a still main doesn't
+# have, and the commit it was captured from.
+APP2=$(landing_commit app2 "echo 'export const a = 1' > src/web/src/App.tsx")
+fetch_all
+mkdir -p "$WORKTREES"
+(
+  LP_OPEN="" LP_ART="{\"artifacts\":[$(art 42 landing-images 2026-11-01T03:00:00Z false main 1 "$S40")]}" LP_NEW=v3
+  open_landing_pr() { echo "$LP_OPEN"; }
+  gh() {
+    echo "gh $*" >> "$CALLS"
+    case "$1 $2" in
+      "api repos/"*) echo "$LP_ART" ;;
+      "run download")
+        local d="${*: -1}"; mkdir -p "$d"
+        echo "$LP_NEW" > "$d/a-light.webp"; echo v1 > "$d/clip-a-dark.mp4"; echo v9 > "$d/b-dark.webp"; echo "$APP2" > "$d/revision.txt" ;;
+      "pr create") echo "https://github.com/superhighfives/nylon-impossible/pull/321" ;;
+    esac
+  }
+  alert() { echo "alert $*" >> "$CALLS"; }; event() { echo "event $*" >> "$CALLS"; }
+  routine_event() { echo "routine_event $*" >> "$CALLS"; }
+  landed() { git --git-dir="$tmp/origin.git" show "foreman/landing-2026-11-01:$LP/$1" 2>/dev/null || echo none; }
+
+  : > "$CALLS"; LP_OPEN=320
+  routine_landing >/dev/null
+  expect "a refresh PR still open: nothing more"         "yes no"  "$(called 'routine_event landing ok #320 is still open') $(called 'gh api')"
+
+  : > "$CALLS"; LP_OPEN=""; DRY=1
+  routine_landing >/dev/null
+  DRY=0
+  expect "a dry run pushes and opens nothing"            "none no"  "$(landed a-light.webp) $(called 'pr create')"
+
+  : > "$CALLS"
+  routine_landing >/dev/null
+  expect "the changed still is pushed"                   "v3"      "$(landed a-light.webp)"
+  expect "on a branch of main, in one commit"            "$APP2"   "$(git --git-dir="$tmp/origin.git" rev-parse foreman/landing-2026-11-01^)"
+  expect "with only what changed"                        "$LP/a-light.webp"  "$(git --git-dir="$tmp/origin.git" diff --name-only "$APP2" foreman/landing-2026-11-01)"
+  expect "a still main doesn't have stays out"           "none"    "$(landed b-dark.webp)"
+  expect "it opens one PR from that branch"              "yes"     "$(called 'pr create -R superhighfives/nylon-impossible --base main --head foreman/landing-2026-11-01')"
+  expect "that's part of #968 and says what changed"     "yes yes"  "$(grep -q 'Part of #968' "$CALLS" && echo yes) $(grep -q "1 of the page's 2 files changed" "$CALLS" && echo yes)"
+  expect "and logs it"                                   "yes yes"  "$(called 'routine_event landing ok 1 file(s) from run 42 #321') $(called 'event pr_opened  321')"
+  expect "the worktree is gone"                          "no"      "$([ -d "$WORKTREES/routine-landing" ] && echo yes || echo no)"
+
+  : > "$CALLS"; LP_NEW=v2
+  git --git-dir="$tmp/origin.git" branch -q -D foreman/landing-2026-11-01
+  routine_landing >/dev/null
+  expect "files that match main's: no PR"               "no yes"  "$(called 'pr create') $(called 'matches main')"
+
+  : > "$CALLS"; LP_ART='{"artifacts":[]}'
+  routine_landing >/dev/null
+  expect "no artifact yet: nothing to do"               "yes"     "$(called 'no landing-images artifact from main')"
+)
+rm -rf "$WORKTREES"
 
 # ---- the job's PATH ----
 jp="$tmp/job-path"; mkdir -p "$jp/bin" "$jp/bun" "$jp/node"
