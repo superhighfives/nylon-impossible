@@ -117,17 +117,35 @@ async function typeNewTodo(page: Page) {
   await field.pressSequentially(NEW_TODO, { delay: 55 });
 }
 
-/** Delete the todo the add scenes made, from the keyboard. */
+/**
+ * Delete the todo the add scenes made, from the keyboard, then reload to
+ * check the server agrees: a delete sent just after the add can lose to it,
+ * which left the todo in every later clip.
+ */
 async function deleteNewTodo(page: Page) {
+  const row = () =>
+    column(page, "This week").getByRole("button", {
+      name: NEW_TODO_TITLE,
+      exact: true,
+    });
   await page.keyboard.press("Escape");
   await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
-  const row = column(page, "This week").getByRole("button", {
-    name: NEW_TODO_TITLE,
-    exact: true,
-  });
-  await row.click();
-  await page.keyboard.press("Backspace");
-  await row.waitFor({ state: "detached" });
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    if ((await row().count()) > 0) {
+      await row().click();
+      await page.keyboard.press("Backspace");
+      await row().waitFor({ state: "detached" });
+    }
+    await page.waitForTimeout(2000);
+    await page.reload();
+    await page
+      .locator("[data-wide-ready]")
+      .waitFor({ state: "attached", timeout: 30_000 });
+    await column(page, "Today").getByRole("button").first().waitFor();
+    await page.waitForTimeout(1000);
+    if ((await row().count()) === 0) return;
+  }
+  throw new Error(`“${NEW_TODO_TITLE}” is still on the board`);
 }
 
 async function tick(page: Page) {
@@ -324,7 +342,7 @@ export async function recordClip(
 }
 
 /** H.264 quality (lower is sharper and heavier); see the size test. */
-const CRF = 26;
+const CRF = 20;
 
 /**
  * Encode a recorded clip (recordClip's `framesDir`) into `outDir`:
