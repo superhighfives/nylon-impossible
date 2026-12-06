@@ -34,7 +34,6 @@ for (const mode of ["light", "dark"] as const) {
     const context = await browser.newContext(clipContextOptions(mode, TZ));
     await clipPageSetup(context as never);
     const page = await context.newPage();
-    page.setDefaultTimeout(15_000);
     await setupClerkTestingToken({ page });
     await page.goto("/");
     await clerk.signIn({ page, emailAddress: email });
@@ -60,6 +59,11 @@ for (const mode of ["light", "dark"] as const) {
             console.log(`undo ${scene.clip} ${mode} failed: ${err}`),
           );
         encodeClip(scene.clip, mode, frames, out);
+        // A sharp intermediate, to re-encode from if a clip is too heavy.
+        execSync(
+          `ffmpeg -y -loglevel error -f concat -safe 0 -i frames.txt -vf fps=30,format=yuv420p -c:v libx264 -preset veryfast -crf 10 -an ${out}/${scene.clip}-${mode}-master.mp4`,
+          { cwd: frames, stdio: "inherit" },
+        );
         execSync(`rm -rf ${frames}`);
         console.log(`clip ${scene.clip} ${mode} done`);
       } catch (err) {
