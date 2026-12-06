@@ -93,8 +93,12 @@ same weekday and date.
   App Store Connect upload is manual), with the Mac set in `mac/`: each
   captured window on a flat token-coloured desktop under a drawn menu bar
   with Nylon's icon, 2880×1800 (`mac-shots.ts`, `manifest.mac`; missing
-  windows are a warning, not a failure), and WebP shots for the web landing page
-  in `output/landing/` (copy into `src/web/public/images/landing/`).
+  windows are a warning, not a failure), and WebP stills for the web landing page
+  in `output/landing/` (copy into `src/web/public/images/landing/`). Which
+  still is cut from which capture, and the size the page shows it at, is
+  `src/shared/src/landing-media.ts`; `landing.ts` writes each at 1× and 2×.
+  The feature rows' web states are `landing-states.ts`, captured beside the
+  desktop shot as `web-landing-<state>`; a missing one only warns.
 - `--parity` (never part of `--all`) captures `manifest.parity`'s screens on
   iOS and web at the same logical size and writes
   `output/parity/parity-{light,dark}.png`, each screen an "iOS | Web" pair.

@@ -76,6 +76,8 @@ import {
 } from "@nylon-impossible/shared/seed-account";
 import dotenv from "dotenv";
 import sharp from "sharp";
+import { writeLandingImages } from "./landing";
+import { LANDING_STATES } from "./landing-states";
 import {
   appPid,
   captureMacWindow,
@@ -717,6 +719,78 @@ async function captureWebScreenshots(): Promise<void> {
   });
 }
 
+/** The landing page's feature states (landing-states.ts), on the desktop viewport. */
+const LANDING_ASSETS = LANDING_STATES.flatMap((state) =>
+  MODES.map((mode) => `web-landing-${state.name}-${mode}`),
+);
+
+async function captureLandingStates(): Promise<void> {
+  const shot = manifest.web.shots.find((s) => s.name === "desktop");
+  if (!shot) throw new Error("manifest.web has no desktop shot");
+  await withWebSession(async ({ browser, signIn }) => {
+    for (const mode of MODES) {
+      const context = await browser.newContext({
+        viewport: shot.viewport,
+        deviceScaleFactor: shot.scale,
+        colorScheme: mode,
+        timezoneId: manifest.timeZone,
+        locale: "en-US",
+      });
+      const page = await context.newPage();
+      await page.goto(WEB_URL);
+      await signIn(page, `landing-${mode}`);
+      for (const state of LANDING_STATES) {
+        const name = `web-landing-${state.name}-${mode}`;
+        try {
+          await page.goto(WEB_URL);
+          await page
+            .getByText(READY_TEXT)
+            .first()
+            .waitFor({ state: "visible" });
+          await page
+            .locator("[data-wide-ready]")
+            .waitFor({ state: "attached", timeout: 30_000 });
+          await sleep(500);
+          await hideDevtools(page);
+          await state.run(page);
+          await settle(page, state.keepFocus);
+          await page.screenshot({ path: sourcePath(name), fullPage: false });
+          console.log(`  → ${name}.png`);
+          // Leave the data as seeded for the next state and theme.
+          await state.undo?.(page);
+        } catch (err) {
+          console.error(`  ✘ ${name}: ${describeError(err)}`);
+        }
+      }
+      await context.close();
+    }
+  });
+}
+
+/**
+ * Best-effort, like the rest, but a landing state with nothing to fall back
+ * to only warns: the page keeps its committed image, so it's no reason to
+ * fail the run that publishes the App Store set.
+ */
+async function captureLandingPhase(): Promise<void> {
+  const before = new Map(LANDING_ASSETS.map((a) => [a, sourceStamp(a)]));
+  try {
+    await captureLandingStates();
+  } catch (err) {
+    console.error(`  ✘ landing capture failed: ${describeError(err)}`);
+  }
+  for (const asset of LANDING_ASSETS) {
+    const after = sourceStamp(asset);
+    if (after === undefined) {
+      console.log(
+        `::warning title=No landing screenshot::${asset}.png wasn't captured; the landing page keeps its committed image`,
+      );
+      continue;
+    }
+    captureStatus.set(asset, after === before.get(asset) ? "cached" : "fresh");
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Capture — iOS simulator
 // ---------------------------------------------------------------------------
@@ -1208,6 +1282,7 @@ async function runCaptureStep(opts: {
   console.log("\n── Capture ──────────────────────────────────────");
   mkdirSync(SOURCE_DIR, { recursive: true });
   if (opts.web) await capturePhase("web", WEB_ASSETS, captureWebScreenshots);
+  if (opts.web) await captureLandingPhase();
   if (opts.ios) await captureIOSPhases();
   if (opts.parityIOS) await captureParityIOSPhase();
   finishCapture();
@@ -1420,34 +1495,13 @@ async function writeMacAppStoreSet(): Promise<void> {
   }
 }
 
-/**
- * WebP product shots for the web app's signed-out landing page. Copy them
- * into src/web/public/images/landing/ to refresh what the page shows.
- */
-async function writeLandingImages(): Promise<void> {
-  mkdirSync(LANDING_DIR, { recursive: true });
-  const shots: [string, string, number][] = [
-    ["board", "web-desktop", 1600],
-    ["phone", "ios-iphone-today", 660],
-  ];
-  for (const [name, asset, width] of shots) {
-    for (const mode of MODES) {
-      const src = sourcePath(`${asset}-${mode}`);
-      if (!existsSync(src)) continue;
-      const dest = join(LANDING_DIR, `${name}-${mode}.webp`);
-      await sharp(src).resize(width).webp({ quality: 82 }).toFile(dest);
-      console.log(`  → ${dest}`);
-    }
-  }
-}
-
 async function runWebStep(): Promise<void> {
   console.log("\n── Web composites ───────────────────────────────");
   for (const mode of MODES) await compositeBrowser(mode);
   console.log("\n── App Store set ────────────────────────────────");
   await writeAppStoreSet();
   console.log("\n── Landing images ───────────────────────────────");
-  await writeLandingImages();
+  await writeLandingImages(SOURCE_DIR, LANDING_DIR);
 }
 
 // ---------------------------------------------------------------------------
