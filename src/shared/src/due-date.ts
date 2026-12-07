@@ -5,8 +5,10 @@
  *
  * Every writer stores that form, so stored values are already canonical.
  * Rounding to the *nearest* UTC midnight is a guard for stray non-midnight
- * values (a local-midnight instant maps back to its day for any offset within
- * ±12h). Every reader goes through `dueDayKey` rather than reading UTC or
+ * values: a local-midnight instant maps back to its day for offsets after
+ * UTC−12 up to UTC+12. Rounding can't keep both ends of ±12h (they tie at
+ * noon UTC), so UTC−12 itself, UTC+13 and UTC+14 read a day off.
+ * Every reader goes through `dueDayKey` (or `toDueDay`) rather than reading UTC or
  * local fields directly, and writers normalize with `toDueDay`.
  */
 
@@ -56,12 +58,12 @@ export function daysUntil(
   return daysBetweenKeys(dayKeyIn(now, timeZone), dueDayKey(dueDate));
 }
 
-/** Due days are UTC-midnight calendar days, so format them in UTC. */
+/** Due days are UTC-midnight calendar days, so format the rounded day in UTC. */
 export function formatDueDay(
   dueDate: string | Date,
   options: Intl.DateTimeFormatOptions,
 ): string {
-  return new Date(dueDate).toLocaleDateString("en-US", {
+  return toDueDay(new Date(dueDate)).toLocaleDateString("en-US", {
     ...options,
     timeZone: "UTC",
   });
