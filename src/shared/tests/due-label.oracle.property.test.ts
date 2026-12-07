@@ -24,9 +24,9 @@
  * and day ("Oct 30") from 7 on when the due day is in today's year, with the
  * year added ("Jan 5, 2027") when it is not, and "1 day overdue" or "N days
  * overdue" at a negative distance (due-date.ts, `dueLabel`; Swift
- * `DueLabel.text`). Overdue is true exactly when the distance is negative.
- * A label at distance 0 to 6 never shows a year (model.test.ts "never adds
- * a year to Today, Tomorrow or a weekday"). For every stored due value, as
+ * `DueLabel.text`), so a label from 0 to 6 never shows a year
+ * (model.test.ts "never adds a year to Today, Tomorrow or a weekday").
+ * Overdue is true exactly when the distance is negative. For every stored due value, as
  * a Date or an ISO string, its day is the UTC calendar day of the nearest
  * UTC midnight: a canonical midnight reads as itself, and a stray value up
  * to twelve hours either side of it, the earlier edge included, reads as
@@ -161,7 +161,6 @@ interface Expected {
   text: string;
   overdue: boolean;
   dayKey: string;
-  showsYear: boolean;
 }
 
 function model(plan: Plan): Expected {
@@ -174,19 +173,17 @@ function model(plan: Plan): Expected {
       text: `${late} ${late === 1 ? "day" : "days"} overdue`,
       overdue: true,
       dayKey,
-      showsYear: false,
     };
   }
   if (n === 0)
-    return { text: "Today", overdue: false, dayKey, showsYear: false };
+    return { text: "Today", overdue: false, dayKey };
   if (n === 1)
-    return { text: "Tomorrow", overdue: false, dayKey, showsYear: false };
+    return { text: "Tomorrow", overdue: false, dayKey };
   if (n < 7)
     return {
       text: WEEKDAYS[due.getUTCDay()] ?? "",
       overdue: false,
       dayKey,
-      showsYear: false,
     };
   const sameYear =
     due.getUTCFullYear() === new Date(plan.today).getUTCFullYear();
@@ -195,7 +192,6 @@ function model(plan: Plan): Expected {
     text: sameYear ? monthDay : `${monthDay}, ${due.getUTCFullYear()}`,
     overdue: false,
     dayKey,
-    showsYear: !sameYear,
   };
 }
 
@@ -399,9 +395,9 @@ oracleProperty({
   id: "due-label/what-the-row-says",
   law: {
     statement:
-      'For every due day, moment and zone, with the distance the calendar days from today in that zone to the due day: "Today" at 0, "Tomorrow" at 1, the short weekday from 2 to 6, "Oct 30" from 7 in today\'s year, "Jan 5, 2027" in another year, and "1 day overdue" or "N days overdue" below 0.',
+      'For every due day, moment and zone, with the distance the calendar days from today in that zone to the due day: "Today" at 0, "Tomorrow" at 1, the short weekday from 2 to 6, "Oct 30" from 7 in today\'s year, "Jan 5, 2027" in another year, and "1 day overdue" or "N days overdue" below 0; so a label from 0 to 6 never shows a year, even across the new year.',
     authority:
-      'src/due-date.ts dueLabel ("Today", "Tomorrow", a weekday within the week ("Fri"), otherwise "Oct 30", or "Jan 5, 2027" when the due day isn\'t in today\'s calendar year (in timeZone); past days read "3 days overdue"); src/web/src/components/phone/__tests__/model.test.ts "dueLabel".',
+      'src/due-date.ts dueLabel ("Today", "Tomorrow", a weekday within the week ("Fri"), otherwise "Oct 30", or "Jan 5, 2027" when the due day isn\'t in today\'s calendar year (in timeZone); past days read "3 days overdue"); src/web/src/components/phone/__tests__/model.test.ts "dueLabel", including "never adds a year to Today, Tomorrow or a weekday".',
     limits:
       "Moments from 2023 to 2032, distances within 800 days, nine zones. English labels only.",
   },
@@ -427,6 +423,13 @@ oracleProperty({
       law: TEXT,
       history: { constructed: "due seven days out" },
       corrupt: (trace) => corruptLabel(trace, (l) => ({ ...l, text: "Fri" })),
+    },
+    {
+      name: "Sat, 2027 across the new year",
+      law: TEXT,
+      history: { constructed: "Jan 2 seen from Dec 30" },
+      corrupt: (trace) =>
+        corruptLabel(trace, (l) => ({ ...l, text: `${l.text}, 2027` })),
     },
   ],
 });
@@ -510,43 +513,6 @@ oracleProperty({
               }
             : o,
         ),
-    },
-  ],
-});
-
-const NO_YEAR = "no year within a week";
-oracleProperty({
-  id: "due-label/no-year-within-a-week",
-  law: {
-    statement:
-      "For every due day from today to six days out, in any moment and zone, the label shows no year, even when the due day is in the next calendar year.",
-    authority:
-      'src/web/src/components/phone/__tests__/model.test.ts "never adds a year to Today, Tomorrow or a weekday".',
-    limits: "As for the label.",
-  },
-  owns: ["src/due-date.ts#dueLabel", "src/due-date.ts#dueDayKey"],
-  histories,
-  resolve,
-  model: (plan) => model(plan),
-  reached: (plan) => reached(plan),
-  driver,
-  check: (_plan, trace, expected) =>
-    crashed(trace, NO_YEAR) ??
-    differs(
-      "label",
-      NO_YEAR,
-      /\b\d{4}\b/.test(label(trace)?.text ?? ""),
-      expected.showsYear,
-      "the label shows a year where it should not, or hides one it owes",
-    ) ??
-    pass,
-  calibrations: [
-    {
-      name: "Sat, 2027 across the new year",
-      law: NO_YEAR,
-      history: { constructed: "Jan 2 seen from Dec 30" },
-      corrupt: (trace) =>
-        corruptLabel(trace, (l) => ({ ...l, text: `${l.text}, 2027` })),
     },
   ],
 });
