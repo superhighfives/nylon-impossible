@@ -82,8 +82,9 @@ and friends are typed in `Env["Bindings"]` but set with
 (it reads the value from a prompt or stdin), so their values never appear
 in `cloudflare.config.ts`. One the Worker needs in local dev is still
 declared there, as `bindings.secret()` (no value): undeclared, cf passes
-nothing from `.dev.vars`, `.env` or the environment, and the web Worker's
-every render threw "Missing secretKey" (CLERK_SECRET_KEY, after #948).
+nothing from `.dev.vars`, `.env` or the environment. After #948 the web
+Worker's every render threw "Missing secretKey", and the API's signed-in
+routes all answered 401, until both declared CLERK_SECRET_KEY.
 
 ## Errors
 

@@ -508,6 +508,52 @@ interface WebSession {
   serverLog: string[];
 }
 
+// The board's composer adds through the API Worker, at this address in local
+// dev (src/web/src/lib/config.ts); the rest of the board uses the web
+// Worker's server functions.
+const API_URL = "http://localhost:8787";
+
+/**
+ * Boot the API Worker on the local D1 the seed wrote, so a todo typed into
+ * the board saves instead of rolling back with "Couldn't add the todo". One
+ * already answering (a local `bun run dev`) is used as it is, and returns
+ * undefined. A server that never comes up leaves the run going: only the
+ * clips that add a todo need it.
+ */
+async function startApiServer(): Promise<ReturnType<typeof spawn> | undefined> {
+  try {
+    await waitForUrl(API_URL, 1000);
+    console.log(`  Using the API already running at ${API_URL}`);
+    return undefined;
+  } catch {
+    // Not running: start it.
+  }
+  console.log(`  Starting the API dev server on ${API_URL}…`);
+  const proc = spawn(CF, ["dev", "--", "--persist-to", D1_STATE], {
+    cwd: join(WORKSPACE_ROOT, "src/api"),
+    env: { ...process.env },
+    stdio: ["ignore", "pipe", "pipe"],
+    detached: true,
+  });
+  const log: string[] = [];
+  const capture = (chunk: Buffer) => {
+    log.push(chunk.toString());
+    if (log.length > 200) log.splice(0, log.length - 200);
+  };
+  proc.stdout?.on("data", capture);
+  proc.stderr?.on("data", capture);
+  try {
+    await waitForUrl(API_URL, 120_000);
+    console.log(`  API dev server ready at ${API_URL}`);
+  } catch {
+    console.log(
+      `::warning title=No API::the API dev server never came up, so a todo added in a clip won't save. Its output:`,
+    );
+    console.log(log.join("").trimEnd() || "  (no output)");
+  }
+  return proc;
+}
+
 /**
  * Seed the demo data, boot the web dev server and a signed-in-ready browser,
  * run `capture`, and tear it all down again. Shared by the marketing shots
@@ -586,6 +632,7 @@ async function withWebSession(
   }
 
   let server = startDevServer();
+  let api: ReturnType<typeof spawn> | undefined;
 
   try {
     let ready = false;
@@ -609,6 +656,7 @@ async function withWebSession(
     if (!ready) throw new Error("Dev server never became ready after retry");
     const serverLog = server.log;
     console.log(`  Dev server ready at ${WEB_URL}`);
+    api = await startApiServer();
 
     const { chromium } = await import("playwright");
     const { clerk, clerkSetup } = await import("@clerk/testing/playwright");
@@ -712,6 +760,7 @@ async function withWebSession(
     }
   } finally {
     await killDevServer(server.proc);
+    if (api) await killDevServer(api);
     if (!devVarsExisted) unlinkSync(devVarsPath);
   }
 }
@@ -900,6 +949,9 @@ async function captureClipsPhase(): Promise<void> {
           const body = await r.text().catch(() => "");
           failures.push(`${r.status()} ${r.url()} ${body.slice(0, 500)}`);
         });
+        page.on("requestfailed", (r) =>
+          failures.push(`${r.failure()?.errorText} ${r.url()}`),
+        );
         await page.goto(WEB_URL);
         await signIn(page, `clips-${mode}`);
         for (const scene of CLIP_SCENES) {
@@ -928,7 +980,7 @@ async function captureClipsPhase(): Promise<void> {
           }
           if (failures.length > 0) {
             console.log(
-              `::warning title=Clip ${name}::the server refused ${failures.length} request(s)`,
+              `::warning title=Clip ${name}::${failures.length} request(s) failed`,
             );
             for (const f of failures) console.log(`    ${f}`);
             const errors = serverLog
