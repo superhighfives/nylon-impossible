@@ -949,9 +949,11 @@ async function captureClipsPhase(): Promise<void> {
           const body = await r.text().catch(() => "");
           failures.push(`${r.status()} ${r.url()} ${body.slice(0, 500)}`);
         });
-        page.on("requestfailed", (r) =>
-          failures.push(`${r.failure()?.errorText} ${r.url()}`),
-        );
+        // Not the devtools' event stream, which every navigation aborts.
+        page.on("requestfailed", (r) => {
+          if (!r.url().includes("/__tsd/"))
+            failures.push(`${r.failure()?.errorText} ${r.url()}`);
+        });
         await page.goto(WEB_URL);
         await signIn(page, `clips-${mode}`);
         for (const scene of CLIP_SCENES) {
@@ -987,7 +989,7 @@ async function captureClipsPhase(): Promise<void> {
 
               .join("")
               .split("\n")
-              .filter((l) => /error|fail|exception/i.test(l));
+              .filter((l) => /\b(error|failed|exception)\b/i.test(l));
             for (const l of errors.slice(-20)) console.log(`    server: ${l}`);
           }
         }

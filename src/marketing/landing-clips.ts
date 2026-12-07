@@ -391,7 +391,7 @@ export const CLIP_SCENES: ClipScene[] = [
     // Add in one motion: typed into the composer, the date turns into a
     // chip as it's typed, and the todo lands with it.
     clip: "add",
-    pointer: { x: 900, y: 560 },
+    pointer: { x: 560, y: 560 },
     steps: [
       { at: 1.0, run: focusComposer },
       { at: 1.8, run: typeNewTodo },
