@@ -24,7 +24,7 @@
     "./todo-rules": "./src/todo-rules.ts"
   },
   "scripts": {
-    "oracles": "oracle-gaps --package . --source src/todo-date.ts --source src/due-date.ts --seed 20261205",
+    "oracles": "oracle-gaps --package . --source src/todo-date.ts,src/due-date.ts --seed 20261205",
     "typecheck:oracles": "tsc -p tsconfig.oracles.json"
   },
   "dependencies": {
