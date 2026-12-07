@@ -504,6 +504,8 @@ interface WebSession {
    * debug dump if the todos never show.
    */
   signIn: (page: PlaywrightPage, name: string) => Promise<void>;
+  /** The dev server's recent output, newest last (capped). */
+  serverLog: string[];
 }
 
 /**
@@ -704,7 +706,7 @@ async function withWebSession(
     };
 
     try {
-      await capture({ browser, signIn });
+      await capture({ browser, signIn, serverLog });
     } finally {
       await browser.close();
     }
@@ -881,7 +883,7 @@ async function captureClipsPhase(): Promise<void> {
   }
   const framesRoot = mkdtempSync(join(tmpdir(), "nylon-clips-"));
   try {
-    await withWebSession(async ({ browser, signIn }) => {
+    await withWebSession(async ({ browser, signIn, serverLog }) => {
       for (const mode of MODES) {
         const context = await browser.newContext(
           clipContextOptions(mode, manifest.timeZone),
@@ -890,10 +892,19 @@ async function captureClipsPhase(): Promise<void> {
         const page = await context.newPage();
         // A step or undo that can't find its target fails that clip alone.
         page.setDefaultTimeout(15_000);
+        // A write the server refuses still records (the app rolls it back
+        // with a toast), so say which, and why, in the log.
+        const failures: string[] = [];
+        page.on("response", async (r) => {
+          if (r.status() < 400) return;
+          const body = await r.text().catch(() => "");
+          failures.push(`${r.status()} ${r.url()} ${body.slice(0, 500)}`);
+        });
         await page.goto(WEB_URL);
         await signIn(page, `clips-${mode}`);
         for (const scene of CLIP_SCENES) {
           const name = `${scene.clip}-${mode}`;
+          failures.length = 0;
           try {
             await sizeForClip(page, scene.clip);
             await page.goto(WEB_URL);
@@ -914,6 +925,18 @@ async function captureClipsPhase(): Promise<void> {
             console.log(`  → clip ${name}`);
           } catch (err) {
             console.error(`  ✘ clip ${name}: ${describeError(err)}`);
+          }
+          if (failures.length > 0) {
+            console.log(
+              `::warning title=Clip ${name}::the server refused ${failures.length} request(s)`,
+            );
+            for (const f of failures) console.log(`    ${f}`);
+            const errors = serverLog
+
+              .join("")
+              .split("\n")
+              .filter((l) => /error|fail|exception/i.test(l));
+            for (const l of errors.slice(-20)) console.log(`    server: ${l}`);
           }
         }
         await context.close();
