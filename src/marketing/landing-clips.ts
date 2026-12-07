@@ -391,7 +391,7 @@ export const CLIP_SCENES: ClipScene[] = [
     // Add in one motion: typed into the composer, the date turns into a
     // chip as it's typed, and the todo lands with it.
     clip: "add",
-    pointer: { x: 900, y: 480 },
+    pointer: { x: 900, y: 560 },
     steps: [
       { at: 1.0, run: focusComposer },
       { at: 1.8, run: typeNewTodo },
@@ -404,7 +404,7 @@ export const CLIP_SCENES: ClipScene[] = [
     // Done means gone: ticked, it leaves; Undo brings it back, so the clip
     // ends as it began.
     clip: "done",
-    pointer: { x: 760, y: 470 },
+    pointer: { x: 760, y: 560 },
     steps: [
       { at: 1.0, run: tick },
       {
@@ -445,7 +445,7 @@ export const CLIP_SCENES: ClipScene[] = [
     // Lists that stay put: picked in the sidebar, each list's column comes
     // into view beside the time lists; Today brings them back.
     clip: "lists",
-    pointer: { x: 140, y: 600 },
+    pointer: { x: 150, y: 440 },
     steps: [
       { at: 1.0, run: (page) => pickList(page, "Groceries") },
       { at: 3.0, run: (page) => pickList(page, "Studio") },
