@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { toDueDay } from "./due-date";
 import { getSystemListId, type QueryDb } from "./queries";
-import { nextDueDate, placementForDueDate } from "./recurrence";
+import { nextDueDate, placementForDueDate, withRepeatDay } from "./recurrence";
 import { type Recurrence, type Todo, todos } from "./schema";
 
 /**
@@ -11,16 +11,20 @@ import { type Recurrence, type Todo, todos } from "./schema";
  */
 
 /**
- * The recurrence a todo can actually hold: `candidate`, or null when the todo
- * is a subtask or has at least one child. Recurrence and subtasks are mutually
- * exclusive, a subtask never recurs and a todo with children can't recur, so
- * an old or direct client can't reach the illegal state.
+ * The recurrence a todo can actually hold: `candidate` with its day recorded
+ * for `dueDate` (`withRepeatDay`, keeping the day the stored repeat had while
+ * the due date is on its schedule), or null when the todo is a subtask or has
+ * at least one child. Recurrence and subtasks are mutually exclusive, a
+ * subtask never recurs and a todo with children can't recur, so an old or
+ * direct client can't reach the illegal state. `dueDate` is the due date
+ * being written, before any completion rolls it forward.
  */
 export async function effectiveRecurrence(
   db: QueryDb,
   userId: string,
-  existing: Pick<Todo, "id" | "parentId">,
+  existing: Pick<Todo, "id" | "parentId" | "recurrence">,
   candidate: Recurrence | null,
+  dueDate: Date | null,
 ): Promise<Recurrence | null> {
   if (!candidate) return null;
   if (existing.parentId != null) return null;
@@ -29,7 +33,7 @@ export async function effectiveRecurrence(
     .from(todos)
     .where(and(eq(todos.parentId, existing.id), eq(todos.userId, userId)))
     .limit(1);
-  return child ? null : candidate;
+  return child ? null : withRepeatDay(candidate, dueDate, existing.recurrence);
 }
 
 /**

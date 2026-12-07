@@ -42,4 +42,37 @@ struct TodoCompletionServiceTests {
         #expect(todo.isCompleted == false)
         #expect(todo.position > second.position)
     }
+
+    @Test("unchecking a repeat checked late puts back the due date it had")
+    @MainActor
+    func uncheckRestoresSavedDueDate() {
+        let todo = TodoItem(title: "Water plants")
+        let due = DueDay.fromLocal(Date().addingTimeInterval(-3 * 86_400))
+        todo.dueDate = due
+        todo.recurrence = Recurrence(frequency: .daily)
+
+        TodoCompletionService.toggle(todo, allTodos: [todo])
+        #expect(todo.dueDate != due)
+        #expect(todo.isEffectivelyCompleted)
+
+        TodoCompletionService.toggle(todo, allTodos: [todo])
+        #expect(todo.dueDate == due)
+        #expect(todo.completedAt == nil)
+        #expect(todo.dueDateBeforeCompletion == nil)
+    }
+
+    @Test("a repeat checked on another device steps back one occurrence on its day")
+    @MainActor
+    func uncheckWithoutSavedDateStepsBackOnTheRepeatsDay() throws {
+        let formatter = ISO8601DateFormatter()
+        let todo = TodoItem(title: "Pay rent")
+        todo.recurrence = Recurrence(frequency: .monthly, day: 31)
+        todo.dueDate = try #require(formatter.date(from: "2027-02-28T00:00:00Z"))
+        todo.completedAt = Date()
+
+        TodoCompletionService.toggle(todo, allTodos: [todo])
+
+        #expect(todo.dueDate == formatter.date(from: "2027-01-31T00:00:00Z"))
+        #expect(todo.completedAt == nil)
+    }
 }

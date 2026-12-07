@@ -10,6 +10,7 @@ struct RecurrenceTests {
     struct Fixture {
         let name: String
         let frequency: RecurrenceFrequency
+        var day: Int? = nil
         let from: String
         let now: String
         let expected: String
@@ -56,6 +57,23 @@ struct RecurrenceTests {
                 from: "2026-03-21T09:00:00Z",
                 now: "2026-03-21T09:00:00Z",
                 expected: "2026-03-22T09:00:00Z"),
+        Fixture(name: "monthly — a repeat on the 31st comes back to the 31st after February",
+                frequency: .monthly,
+                day: 31,
+                from: "2027-02-28T09:00:00Z",
+                now: "2027-02-28T10:00:00Z",
+                expected: "2027-03-31T09:00:00Z"),
+        Fixture(name: "monthly — a missed February still lands on the 31st",
+                frequency: .monthly,
+                from: "2026-01-31T09:00:00Z",
+                now: "2026-03-15T10:00:00Z",
+                expected: "2026-03-31T09:00:00Z"),
+        Fixture(name: "yearly — a repeat on Feb 29 comes back to Feb 29 in a leap year",
+                frequency: .yearly,
+                day: 29,
+                from: "2031-02-28T09:00:00Z",
+                now: "2031-02-28T10:00:00Z",
+                expected: "2032-02-29T09:00:00Z"),
     ]
 
     @Test("parity fixtures match TS implementation", arguments: fixtures)
@@ -66,7 +84,7 @@ struct RecurrenceTests {
         let expected = try #require(formatter.date(from: fixture.expected))
 
         let result = RecurrenceHelper.nextDueDate(
-            Recurrence(frequency: fixture.frequency),
+            Recurrence(frequency: fixture.frequency, day: fixture.day),
             from: from,
             now: now
         )
@@ -79,6 +97,7 @@ struct RecurrenceTests {
     struct PreviousFixture {
         let name: String
         let frequency: RecurrenceFrequency
+        var day: Int? = nil
         let from: String
         let expected: String
     }
@@ -104,6 +123,11 @@ struct RecurrenceTests {
                         frequency: .yearly,
                         from: "2027-06-10T09:00:00Z",
                         expected: "2026-06-10T09:00:00Z"),
+        PreviousFixture(name: "monthly — steps back to the repeat's day, Feb 28 to Jan 31",
+                        frequency: .monthly,
+                        day: 31,
+                        from: "2027-02-28T09:00:00Z",
+                        expected: "2027-01-31T09:00:00Z"),
     ]
 
     @Test("previousDueDate parity fixtures match TS implementation", arguments: previousFixtures)
@@ -113,7 +137,7 @@ struct RecurrenceTests {
         let expected = try #require(formatter.date(from: fixture.expected))
 
         let result = RecurrenceHelper.previousDueDate(
-            Recurrence(frequency: fixture.frequency),
+            Recurrence(frequency: fixture.frequency, day: fixture.day),
             from: from
         )
 
