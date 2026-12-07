@@ -76,7 +76,8 @@ optimization project.
 - Typecheck each oracle file after you edit it (Vitest strips types without
   checking them): `bun run typecheck:oracles`.
 - Oracle files: `tests/**/*oracle*.test.ts`. Gap check: `bun run oracles`
-  (from the repository root, `bun run shared:oracles`); add a `--source` for
-  each file a new oracle owns.
+  (from the repository root, `bun run shared:oracles`). Add each file a new
+  oracle owns to that script's one `--source`, comma-separated: a second
+  `--source` flag replaces the first.
 
 <!-- END @tanstack/oracles -->
