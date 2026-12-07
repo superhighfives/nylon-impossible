@@ -986,7 +986,6 @@ async function captureClipsPhase(): Promise<void> {
             );
             for (const f of failures) console.log(`    ${f}`);
             const errors = serverLog
-
               .join("")
               .split("\n")
               .filter((l) => /\b(error|failed|exception)\b/i.test(l));
