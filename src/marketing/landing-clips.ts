@@ -623,7 +623,13 @@ export async function recordClip(
     });
 
   try {
-    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + frameMs);
+    // Stop the clock just ahead of the page's time. The page can read a
+    // hair behind the clock's own, and a stop in its past throws, so fall
+    // back to a second ahead (nothing is waiting on a timer yet).
+    const pageNow = await page.evaluate(() => Date.now());
+    await page.clock
+      .pauseAt(pageNow + frameMs)
+      .catch(() => page.clock.pauseAt(pageNow + 1000));
     await stand(0);
     for (let i = 0; i < total; i++) {
       // Let a step whose time has come act, until it pauses again.
@@ -651,6 +657,9 @@ export async function recordClip(
           }),
         ]).finally(() => clearTimeout(timer));
         settled = undefined;
+        // What the step set off and the page put on a zero timer (a todo
+        // list's update after Enter) lands in this frame, not the next.
+        await page.clock.runFor(0);
       }
       if (failure) throw failure;
       writeFileSync(
