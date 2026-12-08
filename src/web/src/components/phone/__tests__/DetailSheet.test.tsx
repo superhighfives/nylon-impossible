@@ -5,7 +5,7 @@ import { toast } from "@/lib/toast";
 import type { TodoWithUrls } from "@/types/database";
 import { AUTOSAVE_MS } from "../useAutosaveField";
 import type { TodoActions } from "../useTodoActions";
-import { dueIn, makeTodo, makeUrl } from "./fixtures";
+import { dueIn, makeTodo, makeUrl, NOW } from "./fixtures";
 
 const createTodo = vi.hoisted(() => vi.fn());
 
@@ -67,6 +67,48 @@ describe("DetailSheet", () => {
         "Pick a date…",
       ]);
       expect(within(group).queryByRole("button", { pressed: true })).toBeNull();
+    });
+
+    it("says Due before the day, so it doesn't read as the List", () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(NOW);
+      try {
+        const cases = [
+          [null, "Due"],
+          [dueIn(0), "Due today"],
+          [dueIn(1), "Due tomorrow"],
+          [dueIn(5), "Due Fri"],
+          [dueIn(12), "Due Oct 30"],
+          [dueIn(-3), "3 days overdue"],
+        ] as const;
+        for (const [dueDate, text] of cases) {
+          const container = document.createElement("div");
+          document.body.appendChild(container);
+          const { unmount } = render(
+            <DetailSheet
+              todo={makeTodo({ dueDate })}
+              subtasks={[]}
+              listTargets={[]}
+              listName={() => "Today"}
+              listInSentence={() => "today"}
+              timeZone="UTC"
+              actions={
+                { save: vi.fn(), destroy: vi.fn() } as unknown as TodoActions
+              }
+              onClose={vi.fn()}
+              variant={variant}
+              container={variant ? container : undefined}
+              animated={false}
+            />,
+          );
+          const button = screen.getByRole("button", { name: /^Due/ });
+          expect(button).toHaveTextContent(new RegExp(`^${text}$`));
+          unmount();
+          container.remove();
+        }
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("ends with a red No date chip, no divider, when a date is set", () => {

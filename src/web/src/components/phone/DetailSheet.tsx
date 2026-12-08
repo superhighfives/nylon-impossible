@@ -4,6 +4,7 @@ import {
   dayKeyIn,
   daysBetweenKeys,
   dueDayKey,
+  dueInSentence,
   normalizeLink,
   type RecurrenceFrequency,
   TODO_TITLE_MAX,
@@ -322,6 +323,13 @@ function DetailBody({
   };
 
   const due = todo.dueDate ? dueLabel(todo.dueDate, now, timeZone) : null;
+  // "Due tomorrow", so it doesn't read as the List beside it ("Today").
+  // Overdue already says what it is.
+  const dueText = due
+    ? due.overdue
+      ? due.text
+      : `Due ${dueInSentence(due.text)}`
+    : "Due";
   const dueKey = todo.dueDate ? dueDayKey(todo.dueDate) : null;
   const canRepeat = subtasks.length === 0;
   // Adding a subtask takes Repeat away, so its choices close with it rather
@@ -577,7 +585,7 @@ function DetailBody({
             aria-label={due ? `Due: ${due.text}` : undefined}
             onClick={() => toggle("due")}
           >
-            {due ? due.text : "Due"}
+            {dueText}
           </PropertyRow>
           {panel === "due" && choices("due", choicesClass)}
           {canRepeat && (
@@ -662,7 +670,7 @@ function DetailBody({
             className={`${chipClass(!!due)} ${due?.overdue ? "text-n-overdue" : ""}`}
           >
             <CalendarIcon size={14} aria-hidden="true" />
-            {due ? due.text : "Due"}
+            {dueText}
             <ChevronDown size={14} aria-hidden="true" className="-mr-0.5" />
           </button>
           {canRepeat && (

@@ -73,6 +73,15 @@ struct TodoMetaTests {
         #expect(DueLabel.chip(for: day(5), now: Self.now, calendar: Self.calendar) == "Due Fri")
     }
 
+    @Test("the detail's Due chip says Due, except when overdue")
+    func detail() {
+        func detail(_ days: Int) -> String { DueLabel.detail(for: day(days), now: Self.now, calendar: Self.calendar) }
+        #expect(detail(0) == "Due today")
+        #expect(detail(1) == "Due tomorrow")
+        #expect(detail(5) == "Due Fri")
+        #expect(detail(-3) == "3 days overdue")
+    }
+
     @Test("upcoming weekday skips today, like the typed-date parser")
     func upcoming() {
         // Friday from Sunday is five days out; Sunday from Sunday is a week.

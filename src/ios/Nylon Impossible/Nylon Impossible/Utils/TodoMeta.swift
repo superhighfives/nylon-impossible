@@ -80,6 +80,19 @@ enum DueLabel {
         "Due \(text(for: dueDay, now: now, calendar: calendar).text)"
     }
 
+    /// The open todo's Due chip: "Due today", "Due Fri", so it doesn't read
+    /// as the List chip beside it ("Today"). Overdue already says what it is.
+    static func detail(for dueDay: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let label = text(for: dueDay, now: now, calendar: calendar)
+        return label.overdue ? label.text : "Due \(inSentence(label.text))"
+    }
+
+    /// A due label mid-sentence: "today", "tomorrow"; weekdays and months
+    /// keep their capitals ("Fri", "Mar 3").
+    static func inSentence(_ label: String) -> String {
+        ["Today", "Tomorrow", "Yesterday"].contains(label) ? label.lowercased() : label
+    }
+
     /// The next `weekday` (Sunday = 1, as `Calendar` counts) strictly after
     /// today, as a stored due day. Today's own weekday means a week out, the
     /// same rule the typed-date parser uses for "fri".

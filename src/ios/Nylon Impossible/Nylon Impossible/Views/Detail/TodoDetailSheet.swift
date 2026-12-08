@@ -218,7 +218,7 @@ struct TodoDetailSheet: View {
             dueMenuItems
         } label: {
             ChipLabel(
-                text: label?.text ?? "Due",
+                text: todo.dueDate.map { DueLabel.detail(for: $0) } ?? "Due",
                 systemImage: Theme.Icon.due,
                 isOn: label != nil,
                 tint: label?.overdue == true ? Theme.Colors.overdue : nil,

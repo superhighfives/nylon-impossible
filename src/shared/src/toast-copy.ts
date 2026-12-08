@@ -9,7 +9,7 @@ export const RATE_LIMITED_MESSAGE = "Too many requests. Try again in a minute.";
 const RELATIVE_DAYS = new Set(["Today", "Tomorrow", "Yesterday"]);
 
 /** A due label inside a sentence: "today", "tomorrow", "Fri", "Mar 3". */
-function dueInSentence(label: string): string {
+export function dueInSentence(label: string): string {
   return RELATIVE_DAYS.has(label) ? label.toLowerCase() : label;
 }
 
