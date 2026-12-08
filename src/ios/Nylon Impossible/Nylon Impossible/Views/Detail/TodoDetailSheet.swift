@@ -227,8 +227,7 @@ struct TodoDetailSheet: View {
             )
             .frame(minHeight: Theme.Space.rowMinHeight)
         }
-        // Spoken as it reads: "Due tomorrow", "3 days overdue".
-        .accessibilityLabel(text ?? "Due, none")
+        .accessibilityLabel(label.map { "Due, \($0.text)" } ?? "Due, none")
     }
 
     var repeatChip: some View {

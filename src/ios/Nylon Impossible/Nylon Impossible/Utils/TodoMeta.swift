@@ -84,7 +84,13 @@ enum DueLabel {
     /// as the List chip beside it ("Today"). Overdue already says what it is.
     static func detail(for dueDay: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         let label = text(for: dueDay, now: now, calendar: calendar)
-        return label.overdue ? label.text : "Due \(inSentence(label.text))"
+        return phrase(label.text, overdue: label.overdue)
+    }
+
+    /// A due label said on its own: "Due today", "Due Fri". Overdue already
+    /// says what it is ("3 days overdue"). The web's `duePhrase`.
+    static func phrase(_ label: String, overdue: Bool) -> String {
+        overdue ? label : "Due \(inSentence(label))"
     }
 
     /// A due label mid-sentence: "today", "tomorrow"; weekdays and months
@@ -241,7 +247,7 @@ enum TodoMeta {
         parts.map { part -> String in
             switch part {
             case .pinned: return "Pinned"
-            case .due(let text, let overdue, _): return overdue ? text : "Due \(DueLabel.inSentence(text))"
+            case .due(let text, let overdue, _): return DueLabel.phrase(text, overdue: overdue)
             case .repeats(let text): return "Repeats \(text.lowercased())"
             case .subtasks(let done, let total): return "\(done) of \(total) subtasks done"
             case .notes(let words): return "Notes, \(NoteLength.label(words, locale: locale))"
