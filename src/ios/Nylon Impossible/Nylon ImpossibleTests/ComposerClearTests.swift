@@ -49,8 +49,14 @@ final class ComposerClearTests: XCTestCase {
         super.tearDown()
     }
 
+    /// Let the main run loop go for `seconds`. One `run(until:)` returns
+    /// after the first event it handles, so a resync's second write could
+    /// land after the test had already looked.
     private func spin(_ seconds: TimeInterval = 0.3) {
-        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            RunLoop.main.run(until: min(end, Date().addingTimeInterval(0.02)))
+        }
     }
 
     private func textView(in view: UIView) -> UITextView? {
