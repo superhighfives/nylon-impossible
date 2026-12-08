@@ -62,8 +62,8 @@ struct MetaChipTests {
         #expect(due(-1)?.chip == nil)
     }
 
-    @Test("VoiceOver still hears due today as Due Today")
+    @Test("VoiceOver hears due today as \"Due today\"")
     func spoken() {
-        #expect(TodoMeta.accessibilityText([.due("Today", overdue: false, today: true)]) == "Due Today")
+        #expect(TodoMeta.accessibilityText([.due("Today", overdue: false, today: true)]) == "Due today")
     }
 }

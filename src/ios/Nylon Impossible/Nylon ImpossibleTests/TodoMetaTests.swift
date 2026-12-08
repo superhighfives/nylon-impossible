@@ -71,6 +71,7 @@ struct TodoMetaTests {
     @Test("composer chip copy")
     func chip() {
         #expect(DueLabel.chip(for: day(5), now: Self.now, calendar: Self.calendar) == "Due Fri")
+        #expect(DueLabel.chip(for: day(1), now: Self.now, calendar: Self.calendar) == "Due tomorrow")
     }
 
     @Test("the detail's Due chip says Due, except when overdue")

@@ -12,6 +12,7 @@ import {
   dayKeyIn,
   daysBetweenKeys,
   daysUntil,
+  dueInSentence,
   dueLabel,
   formatDueDay as formatDay,
   parseTodoDate,
@@ -149,7 +150,7 @@ export function metaSummary(parts: MetaPart[]): string {
     .map((p) => {
       switch (p.kind) {
         case "due":
-          return p.overdue ? p.text : `Due ${p.text}`;
+          return p.overdue ? p.text : `Due ${dueInSentence(p.text)}`;
         case "repeat":
           return `Repeats ${p.text.toLowerCase()}`;
         case "subtasks":

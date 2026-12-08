@@ -1,6 +1,7 @@
 import {
   addedToast,
   type BoardTimeKind,
+  dueInSentence,
   listNameInSentence,
   splitTodoText,
 } from "@nylon-impossible/shared";
@@ -255,7 +256,7 @@ export function Composer({
       {dueDay && hasDraft && (
         <span className="flex h-8 shrink-0 items-center gap-1.5 rounded-n-chip bg-n-fill pr-1 pl-2.5 text-n-phone-chip whitespace-nowrap text-n-ink">
           <Calendar size={13} aria-hidden="true" />
-          Due {dueChipText(dueDay, now, timeZone)}
+          Due {dueInSentence(dueChipText(dueDay, now, timeZone))}
           <button
             type="button"
             aria-label="Don’t treat as a date"
