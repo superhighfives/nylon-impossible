@@ -81,24 +81,45 @@ const DAY_MS = 86_400_000;
 // TODO_DATE_PATTERNS (todo-date.ts), the documented list; the numbers they
 // mean come from the calendar, not from production's tables.
 
+// Every prefix of a weekday name from its three-letter form up to the full
+// name, plus "weds".
 const WEEKDAY_SPELLINGS: ReadonlyArray<readonly [string, number]> = [
   ["sunday", 0],
+  ["sunda", 0],
+  ["sund", 0],
   ["sun", 0],
   ["monday", 1],
+  ["monda", 1],
+  ["mond", 1],
   ["mon", 1],
   ["tuesday", 2],
+  ["tuesda", 2],
+  ["tuesd", 2],
   ["tues", 2],
   ["tue", 2],
   ["wednesday", 3],
+  ["wednesda", 3],
+  ["wednesd", 3],
+  ["wednes", 3],
+  ["wedne", 3],
+  ["wedn", 3],
   ["weds", 3],
   ["wed", 3],
   ["thursday", 4],
+  ["thursda", 4],
+  ["thursd", 4],
   ["thurs", 4],
   ["thur", 4],
   ["thu", 4],
   ["friday", 5],
+  ["frida", 5],
+  ["frid", 5],
   ["fri", 5],
   ["saturday", 6],
+  ["saturda", 6],
+  ["saturd", 6],
+  ["satur", 6],
+  ["satu", 6],
   ["sat", 6],
 ];
 const WEEKDAY_OF = new Map(WEEKDAY_SPELLINGS);
@@ -176,6 +197,12 @@ const INERT_WORDS = [
   "pre-fri",
   "next week's",
   "30 day",
+  "fridge",
+  "fridays",
+  "wedding",
+  "Saturn",
+  "month",
+  "sundae",
 ] as const;
 const WORDS = [...TITLE_WORDS, ...INERT_WORDS] as const;
 

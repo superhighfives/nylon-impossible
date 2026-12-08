@@ -31,14 +31,10 @@ enum TodoDateParser {
         let matched: String?
     }
 
+    /// Keyed by the first three letters, which every accepted spelling starts
+    /// with and no two weekdays share.
     private static let weekdays: [String: Int] = [
-        "sunday": 0, "sun": 0,
-        "monday": 1, "mon": 1,
-        "tuesday": 2, "tues": 2, "tue": 2,
-        "wednesday": 3, "weds": 3, "wed": 3,
-        "thursday": 4, "thurs": 4, "thur": 4, "thu": 4,
-        "friday": 5, "fri": 5,
-        "saturday": 6, "sat": 6
+        "sun": 0, "mon": 1, "tue": 2, "wed": 3, "thu": 4, "fri": 5, "sat": 6
     ]
 
     private static let months: [String: Int] = [
@@ -49,8 +45,10 @@ enum TodoDateParser {
     ]
 
     // Identical to TODO_DATE_PATTERNS in todo-date.ts.
+    // Any prefix of a weekday name from its three-letter form up to the full
+    // name ("fri", "frid", "frida", "friday"), plus "weds".
     private static let weekdayAlt =
-        "monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|sunday|sun"
+        "mon(?:d(?:ay?)?)?|tue(?:s(?:d(?:ay?)?)?)?|weds|wed(?:n(?:e(?:s(?:d(?:ay?)?)?)?)?)?|thu(?:r(?:s(?:d(?:ay?)?)?)?)?|fri(?:d(?:ay?)?)?|sat(?:u(?:r(?:d(?:ay?)?)?)?)?|sun(?:d(?:ay?)?)?"
     private static let monthAlt =
         "january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept|sep|october|oct|november|nov|december|dec"
     private static let prefix = "(?:(?:on|by|due)\\s+)?"
@@ -134,7 +132,7 @@ enum TodoDateParser {
         if let match = firstMatch(weekdayRE, in: text),
            let span = Range(match.range(at: 1), in: text),
            let name = group(match, 2, in: text),
-           let target = weekdays[name.lowercased()] {
+           let target = weekdays[String(name.lowercased().prefix(3))] {
             let ahead = (target - todayWeekday + 7) % 7
             return (span, addDays(today, ahead == 0 ? 7 : ahead))
         }

@@ -321,6 +321,182 @@
       }
     },
     {
+      "name": "weekday prefix frid",
+      "text": "Call the dentist frid",
+      "now": "2026-10-14T12:00:00Z",
+      "timeZone": "Europe/London",
+      "expected": {
+        "title": "Call the dentist",
+        "dueDay": "2026-10-16",
+        "matched": "frid"
+      }
+    },
+    {
+      "name": "weekday prefix frida",
+      "text": "Call the dentist frida",
+      "now": "2026-10-14T12:00:00Z",
+      "timeZone": "Europe/London",
+      "expected": {
+        "title": "Call the dentist",
+        "dueDay": "2026-10-16",
+        "matched": "frida"
+      }
+    },
+    {
+      "name": "weekday prefix wedn, equal to today",
+      "text": "Book the venue wedn",
+      "now": "2026-10-14T12:00:00Z",
+      "timeZone": "Europe/London",
+      "expected": {
+        "title": "Book the venue",
+        "dueDay": "2026-10-21",
+        "matched": "wedn"
+      }
+    },
+    {
+      "name": "on prefix with weekday prefix wednes",
+      "text": "Book the venue on wednes",
+      "now": "2026-10-14T12:00:00Z",
+      "timeZone": "Europe/London",
+      "expected": {
+        "title": "Book the venue",
+        "dueDay": "2026-10-21",
+        "matched": "on wednes"
+      }
+    },
+    {
+      "name": "weekday prefix thursd",
+      "text": "Return books thursd",
+      "now": "2026-10-14T12:00:00Z",
+      "timeZone": "Europe/London",
+      "expected": {
+        "title": "Return books",
+        "dueDay": "2026-10-15",
+        "matched": "thursd"
+      }
+    },
+    {
+      "name": "weekday prefix satu",
+      "text": "Clean gutters satu",
+      "now": "2026-10-14T12:00:00Z",
+      "timeZone": "Europe/London",
+      "expected": {
+        "title": "Clean gutters",
+        "dueDay": "2026-10-17",
+        "matched": "satu"
+      }
+    },
+    {
+      "name": "weekday prefix sund",
+      "text": "Clean gutters sund",
+      "now": "2026-10-14T12:00:00Z",
+      "timeZone": "Europe/London",
+      "expected": {
+        "title": "Clean gutters",
+        "dueDay": "2026-10-18",
+        "matched": "sund"
+      }
+    },
+    {
+      "name": "weekday prefix mond",
+      "text": "Water plants mond",
+      "now": "2026-10-14T12:00:00Z",
+      "timeZone": "Europe/London",
+      "expected": {
+        "title": "Water plants",
+        "dueDay": "2026-10-19",
+        "matched": "mond"
+      }
+    },
+    {
+      "name": "by prefix with uppercase weekday prefix TUESD",
+      "text": "Water plants by TUESD",
+      "now": "2026-10-14T12:00:00Z",
+      "timeZone": "Europe/London",
+      "expected": {
+        "title": "Water plants",
+        "dueDay": "2026-10-20",
+        "matched": "by TUESD"
+      }
+    },
+    {
+      "name": "word starting with fri does not parse",
+      "text": "Clean the fridge",
+      "now": "2026-10-14T12:00:00Z",
+      "timeZone": "Europe/London",
+      "expected": {
+        "title": "Clean the fridge",
+        "dueDay": null,
+        "matched": null
+      }
+    },
+    {
+      "name": "word starting with wed does not parse",
+      "text": "Plan the wedding",
+      "now": "2026-10-14T12:00:00Z",
+      "timeZone": "Europe/London",
+      "expected": {
+        "title": "Plan the wedding",
+        "dueDay": null,
+        "matched": null
+      }
+    },
+    {
+      "name": "word starting with sat does not parse",
+      "text": "Look at Saturn",
+      "now": "2026-10-14T12:00:00Z",
+      "timeZone": "Europe/London",
+      "expected": {
+        "title": "Look at Saturn",
+        "dueDay": null,
+        "matched": null
+      }
+    },
+    {
+      "name": "word starting with mon does not parse",
+      "text": "Budget for the month",
+      "now": "2026-10-14T12:00:00Z",
+      "timeZone": "Europe/London",
+      "expected": {
+        "title": "Budget for the month",
+        "dueDay": null,
+        "matched": null
+      }
+    },
+    {
+      "name": "word starting with sun does not parse",
+      "text": "Buy a sundae",
+      "now": "2026-10-14T12:00:00Z",
+      "timeZone": "Europe/London",
+      "expected": {
+        "title": "Buy a sundae",
+        "dueDay": null,
+        "matched": null
+      }
+    },
+    {
+      "name": "plural weekday does not parse",
+      "text": "Gym on fridays",
+      "now": "2026-10-14T12:00:00Z",
+      "timeZone": "Europe/London",
+      "expected": {
+        "title": "Gym on fridays",
+        "dueDay": null,
+        "matched": null
+      }
+    },
+    {
+      "name": "weekday prefix mid-sentence does not parse",
+      "text": "Call the dentist frid about the bill",
+      "now": "2026-10-14T12:00:00Z",
+      "timeZone": "Europe/London",
+      "expected": {
+        "title": "Call the dentist frid about the bill",
+        "dueDay": null,
+        "matched": null
+      }
+    },
+    {
       "name": "weekday alone would empty the title",
       "text": "fri",
       "now": "2026-10-14T12:00:00Z",
