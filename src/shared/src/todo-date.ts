@@ -5,12 +5,16 @@
  * Rules (see "Interactions › Adding" in the cohesive redesign spec):
  *
  * - "today", "tonight", "tomorrow" and "tmrw" count anywhere in the text.
- * - Weekdays ("fri", "friday", optionally "on fri" / "by fri" / "due fri"),
- *   "next week" and month dates ("oct 30", "30 oct") count only at the END of
- *   the text, so "Call Mum about Sunday lunch" stays a title.
+ * - Weekdays ("fri", "friday"), "next week" and month dates ("oct 30",
+ *   "30 oct") count only at the END of the text, so "Call Mum about Sunday
+ *   lunch" stays a title.
+ * - "on", "by" or "due" may come before any of them ("on fri", "by
+ *   tomorrow") and goes with it.
  * - A weekday equal to today means next week. "next week" means the Monday
  *   after today.
- * - A month date that has already passed this year means next year.
+ * - A month date means the first time that month and day comes round, today
+ *   included: one already passed this year means next year, and Feb 29 means
+ *   the next leap year's.
  * - The title is never empty: when stripping the date would leave nothing,
  *   nothing is parsed.
  *
@@ -115,7 +119,7 @@ export const TODO_DATE_PATTERNS = {
   dayMonth: `(?:^|\\s)(${PREFIX}(\\d{1,2})${ORDINAL}\\s+(${MONTH_ALT}))\\s*$`,
   // Not followed by a word character or apostrophe, so "today's" and
   // "tomorrowland" stay as typed.
-  relative: `(?:^|\\s)((?:(?:by|due)\\s+)?(today|tonight|tomorrow|tmrw))(?![\\w'’-])`,
+  relative: `(?:^|\\s)(${PREFIX}(today|tonight|tomorrow|tmrw))(?![\\w'’-])`,
 } as const;
 
 const WEEKDAY_RE = new RegExp(TODO_DATE_PATTERNS.weekday, "i");
@@ -183,12 +187,15 @@ function findCandidate(text: string, today: Date): Candidate | null {
     const month =
       MONTHS[(monthDay ? monthMatch[2] : monthMatch[3]).toLowerCase()];
     const day = Number(monthDay ? monthMatch[3] : monthMatch[2]);
+    // The first time this month and day comes round, today included. Only
+    // Feb 29 can be more than a year away: at most eight (2096 → 2104).
     const year = today.getUTCFullYear();
-    let due = validDay(year, month, day);
-    if (!due || due.getTime() < today.getTime()) {
-      due = validDay(year + 1, month, day);
+    for (let y = year; y <= year + 8; y++) {
+      const due = validDay(y, month, day);
+      if (due && due.getTime() >= today.getTime()) {
+        return { match: monthMatch, dueDay: due };
+      }
     }
-    if (due) return { match: monthMatch, dueDay: due };
   }
 
   const relative = RELATIVE_RE.exec(text);
@@ -221,10 +228,17 @@ export function parseTodoDate(
   const candidate = findCandidate(trimmed, today);
   if (!candidate) return none;
 
-  const matched = span(candidate.match);
-  const title = removeSpan(trimmed, matched).trim();
+  const inTrimmed = span(candidate.match);
+  const title = removeSpan(trimmed, inTrimmed).trim();
   // Never leave a title with nothing to read ("tomorrow." → ".").
   if (!/[\p{L}\p{N}]/u.test(title)) return none;
 
+  // Offsets are into `text` as passed in, so count the whitespace trimmed off.
+  const lead = text.length - text.trimStart().length;
+  const matched = {
+    text: inTrimmed.text,
+    start: inTrimmed.start + lead,
+    end: inTrimmed.end + lead,
+  };
   return { title, dueDay: candidate.dueDay, matched };
 }
