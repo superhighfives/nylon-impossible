@@ -144,27 +144,84 @@ final class ComposerTraceTests: XCTestCase {
         return cleared
     }
 
-    func testTraceRobust() throws {
-        let cases: [(String, [(TimeInterval, String)], Bool, Bool)] = [
-            ("clear", [(0, "")], false, false),
-            ("real resync", [(0, "")], true, false),
-            ("space 50ms apart", [(0, ""), (0.05, " "), (0.05, "")], false, false),
-            ("space then 150ms", [(0, ""), (0.05, " "), (0.15, "")], false, false),
-            ("words back, then clear", [(0, ""), (0.05, "Composition"), (0.05, "")], false, false),
-            ("words back at once, then clear", [(0, ""), (0, "Composition"), (0.05, "")], false, false),
-            ("clear, refocus", [(0, "")], false, true),
+    /// Dictate, settle, clear, then run `variant` with a binding and the
+    /// draft. True if the field and draft end empty.
+    private func variantClears(settle: TimeInterval, _ variant: (Binding<String>, Draft) -> Void) throws -> Bool {
+        let draft = Draft()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 400, height: 400)
+        window.rootViewController = UIHostingController(rootView: Host(draft: draft))
+        window.makeKeyAndVisible()
+        self.window = window
+        wait(0.3)
+        let field = try XCTUnwrap(textView(in: window))
+        XCTAssertTrue(field.becomeFirstResponder())
+        wait(0.3)
+        field.setMarkedText("Composition", selectedRange: NSRange(location: 11, length: 0))
+        wait(0.3)
+        field.unmarkText()
+        wait(settle)
+        draft.text = ""
+        variant(Bindable(draft).text, draft)
+        wait(0.8)
+        let cleared = draft.text.isEmpty && field.text == ""
+        window.isHidden = true
+        self.window = nil
+        return cleared
+    }
+
+    func testTraceVariants() throws {
+        let variants: [(String, (Binding<String>, Draft) -> Void)] = [
+            ("real resync", { text, _ in Composer.resync(text: text) }),
+            ("asyncAfter, direct writes", { _, draft in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                    draft.text = " "
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { draft.text = "" }
+                }
+            }),
+            ("asyncAfter, binding, no guards", { text, _ in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                    text.wrappedValue = " "
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { text.wrappedValue = "" }
+                }
+            }),
+            ("asyncAfter, binding, 150ms", { text, _ in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                    guard text.wrappedValue.isEmpty else { return }
+                    text.wrappedValue = " "
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        if text.wrappedValue == " " { text.wrappedValue = "" }
+                    }
+                }
+            }),
+            ("Task.sleep, binding", { text, _ in
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(50))
+                    guard text.wrappedValue.isEmpty else { return }
+                    text.wrappedValue = " "
+                    try? await Task.sleep(for: .milliseconds(50))
+                    if text.wrappedValue == " " { text.wrappedValue = "" }
+                }
+            }),
+            ("run loop waits, binding", { text, _ in
+                self.wait(0.05)
+                text.wrappedValue = " "
+                self.wait(0.05)
+                text.wrappedValue = ""
+            }),
         ]
         var lines: [String] = []
         for settle in [0.3, 1.0] {
-            for (name, writes, resync, refocus) in cases {
+            for (name, variant) in variants {
                 var n = 0
-                for _ in 0..<5 {
-                    if try clears(settle: settle, writes: writes, resync: resync, refocus: refocus) { n += 1 }
+                for _ in 0..<10 {
+                    if try variantClears(settle: settle, variant) { n += 1 }
                 }
-                lines.append("<settle \(settle) \(name)> \(n)/5")
+                lines.append("<settle \(settle) \(name)> \(n)/10")
             }
         }
-        XCTFail("ROBUST2: " + lines.joined(separator: " || "))
+        XCTFail("VARIANTS: " + lines.joined(separator: " || "))
     }
 
     func testTraceDictatedReturn() throws {
