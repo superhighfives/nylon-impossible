@@ -212,13 +212,13 @@ final class ComposerTraceTests: XCTestCase {
             }),
         ]
         var lines: [String] = []
-        for settle in [0.3, 1.0] {
+        for settle in [1.0] {
             for (name, variant) in variants {
                 var n = 0
-                for _ in 0..<10 {
+                for _ in 0..<6 {
                     if try variantClears(settle: settle, variant) { n += 1 }
                 }
-                lines.append("<settle \(settle) \(name)> \(n)/10")
+                lines.append("<settle \(settle) \(name)> \(n)/6")
             }
         }
         XCTFail("VARIANTS: " + lines.joined(separator: " || "))
