@@ -933,7 +933,11 @@ async function captureClipsPhase(): Promise<void> {
   const framesRoot = mkdtempSync(join(tmpdir(), "nylon-clips-"));
   try {
     await withWebSession(async ({ browser, signIn, serverLog }) => {
-      for (const mode of MODES) {
+      for (const [i, mode] of MODES.entries()) {
+        // Each theme starts from the seeded board. A scene's undo is
+        // best-effort, and one that missed (Keyboard first's todo staying
+        // done) left every clip in the next theme a todo short.
+        if (i > 0) await seedDemoData();
         const context = await browser.newContext(
           clipContextOptions(mode, manifest.timeZone),
         );
