@@ -101,6 +101,59 @@ final class ComposerTraceTests: XCTestCase {
         return draft.log.joined(separator: " | ")
     }
 
+    /// After dictation, the draft is written as `writes` says (seconds to
+    /// wait before each, then the value), as a send might clear it. `focus`
+    /// drops the field's focus and takes it back after the writes.
+    private func strategy(_ writes: [(TimeInterval, String)], focus: Bool = false) throws -> String {
+        let draft = Draft()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 400, height: 400)
+        window.rootViewController = UIHostingController(rootView: Host(draft: draft))
+        window.makeKeyAndVisible()
+        self.window = window
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        let field = try XCTUnwrap(textView(in: window))
+        XCTAssertTrue(field.becomeFirstResponder())
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        field.setMarkedText("Composition", selectedRange: NSRange(location: 11, length: 0))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        field.unmarkText()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        for (wait, value) in writes {
+            if wait > 0 { RunLoop.main.run(until: Date().addingTimeInterval(wait)) }
+            draft.text = value
+        }
+        if focus {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+            _ = field.resignFirstResponder()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+            _ = field.becomeFirstResponder()
+        }
+        watch(field, draft, "after", seconds: 1)
+        let out = "final draft=\(draft.text.debugDescription) field=\((field.text ?? "nil").debugDescription) focused=\(field.isFirstResponder)"
+        window.isHidden = true
+        self.window = nil
+        return out
+    }
+
+    func testTraceSendStrategies() throws {
+        let strategies: [(String, [(TimeInterval, String)], Bool)] = [
+            ("a clear", [(0, "")], false),
+            ("b space a turn later", [(0, ""), (0.01, " "), (0.01, "")], false),
+            ("c space then 150ms", [(0, ""), (0.01, " "), (0.15, "")], false),
+            ("d clear a turn later", [(0.01, "")], false),
+            ("e clear 150ms later", [(0.15, "")], false),
+            ("f nudge then clear", [(0, "Composition "), (0.01, "")], false),
+            ("g clear, refocus", [(0, "")], true),
+        ]
+        var lines: [String] = []
+        for (name, writes, focus) in strategies {
+            lines.append("<\(name)> " + (try strategy(writes, focus: focus)))
+        }
+        XCTFail("STRATEGIES: " + lines.joined(separator: " || "))
+    }
+
     func testTraceDictatedReturn() throws {
         XCTFail("TRACE dictated: " + (try run(dictated: true)))
     }
