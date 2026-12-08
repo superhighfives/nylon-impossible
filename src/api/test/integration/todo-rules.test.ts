@@ -55,8 +55,9 @@ describe("todo-rules (shared by the API and the web)", () => {
       const result = await effectiveRecurrence(
         getDb(env.DB),
         USER,
-        { id: LONE, parentId: null },
+        { id: LONE, parentId: null, recurrence: null },
         daily,
+        null,
       );
       expect(result).toEqual(daily);
     });
@@ -67,8 +68,9 @@ describe("todo-rules (shared by the API and the web)", () => {
       const result = await effectiveRecurrence(
         getDb(env.DB),
         USER,
-        { id: CHILD, parentId: PARENT },
+        { id: CHILD, parentId: PARENT, recurrence: null },
         daily,
+        null,
       );
       expect(result).toBeNull();
     });
@@ -79,8 +81,9 @@ describe("todo-rules (shared by the API and the web)", () => {
       const result = await effectiveRecurrence(
         getDb(env.DB),
         USER,
-        { id: PARENT, parentId: null },
+        { id: PARENT, parentId: null, recurrence: null },
         daily,
+        null,
       );
       expect(result).toBeNull();
     });
@@ -90,10 +93,39 @@ describe("todo-rules (shared by the API and the web)", () => {
       const result = await effectiveRecurrence(
         getDb(env.DB),
         USER,
-        { id: LONE, parentId: null },
+        { id: LONE, parentId: null, recurrence: null },
+        null,
         null,
       );
       expect(result).toBeNull();
+    });
+
+    it("records a monthly repeat's day from its due date", async () => {
+      await seedTodo(LONE, USER);
+      const result = await effectiveRecurrence(
+        getDb(env.DB),
+        USER,
+        { id: LONE, parentId: null, recurrence: null },
+        { frequency: "monthly" },
+        new Date("2027-01-31T00:00:00Z"),
+      );
+      expect(result).toEqual({ frequency: "monthly", day: 31 });
+    });
+
+    it("keeps the stored day when the due date is a clamped occurrence", async () => {
+      await seedTodo(LONE, USER);
+      const result = await effectiveRecurrence(
+        getDb(env.DB),
+        USER,
+        {
+          id: LONE,
+          parentId: null,
+          recurrence: { frequency: "monthly", day: 31 },
+        },
+        { frequency: "monthly" },
+        new Date("2027-02-28T00:00:00Z"),
+      );
+      expect(result).toEqual({ frequency: "monthly", day: 31 });
     });
   });
 

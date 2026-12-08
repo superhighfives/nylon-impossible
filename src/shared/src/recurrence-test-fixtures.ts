@@ -10,6 +10,8 @@ import type { RecurrenceFrequency } from "./schema";
 export interface RecurrenceFixture {
   name: string;
   frequency: RecurrenceFrequency;
+  /** The repeat's stored day of the month, when it has one. */
+  day?: number;
   from: string;
   now: string;
   expected: string;
@@ -72,6 +74,29 @@ export const recurrenceFixtures: RecurrenceFixture[] = [
     now: "2026-03-21T09:00:00Z",
     expected: "2026-03-22T09:00:00Z",
   },
+  {
+    name: "monthly — a repeat on the 31st comes back to the 31st after February",
+    frequency: "monthly",
+    day: 31,
+    from: "2027-02-28T09:00:00Z",
+    now: "2027-02-28T10:00:00Z",
+    expected: "2027-03-31T09:00:00Z",
+  },
+  {
+    name: "monthly — a missed February still lands on the 31st",
+    frequency: "monthly",
+    from: "2026-01-31T09:00:00Z",
+    now: "2026-03-15T10:00:00Z",
+    expected: "2026-03-31T09:00:00Z",
+  },
+  {
+    name: "yearly — a repeat on Feb 29 comes back to Feb 29 in a leap year",
+    frequency: "yearly",
+    day: 29,
+    from: "2031-02-28T09:00:00Z",
+    now: "2031-02-28T10:00:00Z",
+    expected: "2032-02-29T09:00:00Z",
+  },
 ];
 
 /**
@@ -81,6 +106,8 @@ export const recurrenceFixtures: RecurrenceFixture[] = [
 export interface PreviousRecurrenceFixture {
   name: string;
   frequency: RecurrenceFrequency;
+  /** The repeat's stored day of the month, when it has one. */
+  day?: number;
   from: string;
   expected: string;
 }
@@ -115,5 +142,12 @@ export const previousDueDateFixtures: PreviousRecurrenceFixture[] = [
     frequency: "yearly",
     from: "2027-06-10T09:00:00Z",
     expected: "2026-06-10T09:00:00Z",
+  },
+  {
+    name: "monthly — steps back to the repeat's day, Feb 28 to Jan 31",
+    frequency: "monthly",
+    day: 31,
+    from: "2027-02-28T09:00:00Z",
+    expected: "2027-01-31T09:00:00Z",
   },
 ];

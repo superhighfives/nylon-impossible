@@ -7,6 +7,7 @@ import { z } from "zod";
 
 export const recurrenceSchema = z.object({
   frequency: z.enum(["daily", "weekly", "monthly", "yearly"]),
+  day: z.number().int().min(1).max(31).optional(),
 });
 
 // List ids come in two shapes: dashed UUIDs from `crypto.randomUUID()` (lists

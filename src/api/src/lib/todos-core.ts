@@ -138,7 +138,11 @@ export async function setTodoCompleted(
     userId,
     existing,
     existing.recurrence,
+    existing.dueDate,
   );
+  if (recurrence && recurrence.day !== existing.recurrence?.day) {
+    updates.recurrence = recurrence;
+  }
   if (completingRow && recurrence && existing.dueDate) {
     const next = await rollForward(db, userId, {
       recurrence,

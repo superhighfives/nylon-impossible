@@ -6,7 +6,10 @@ import {
   getSystemListId,
   getUserTimezone,
 } from "@nylon-impossible/shared/queries";
-import { placementForDueDate } from "@nylon-impossible/shared/recurrence";
+import {
+  placementForDueDate,
+  withRepeatDay,
+} from "@nylon-impossible/shared/recurrence";
 import {
   loadUrlsByTodoId,
   serializeTodo,
@@ -211,7 +214,13 @@ export const createTodo = createServerFn({ method: "POST" })
               completed: false,
               dueDate: validated.dueDate ?? null,
               // A subtask never recurs (recurrence is top-level only).
-              recurrence: parentId ? null : (validated.recurrence ?? null),
+              recurrence:
+                parentId || !validated.recurrence
+                  ? null
+                  : withRepeatDay(
+                      validated.recurrence,
+                      validated.dueDate ?? null,
+                    ),
             })
             .returning(),
         );
@@ -320,9 +329,18 @@ export const updateTodo = createServerFn({ method: "POST" })
             validated.recurrence !== undefined
               ? validated.recurrence
               : existing.recurrence,
+            validated.dueDate !== undefined
+              ? validated.dueDate
+              : existing.dueDate,
           ),
         );
-        if (validated.recurrence !== undefined) updates.recurrence = recurrence;
+        // Store the repeat when the patch sets it, or when its day changed
+        // (a due date moved off the schedule, or an old repeat without a day).
+        if (
+          validated.recurrence !== undefined ||
+          recurrence?.day !== existing.recurrence?.day
+        )
+          updates.recurrence = recurrence;
 
         const now = new Date();
         const becameComplete =
