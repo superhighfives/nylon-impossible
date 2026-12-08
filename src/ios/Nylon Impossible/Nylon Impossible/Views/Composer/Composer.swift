@@ -369,8 +369,11 @@ struct Composer: View {
     /// change and stays in the field, a todo per line, until it's sent.
     private func handleReturn(_ oldValue: String, _ newValue: String) {
         guard newValue.hasSuffix("\n"), newValue.count == oldValue.count + 1 else { return }
-        text = String(newValue.dropLast())
-        submit()
+        DispatchQueue.main.async {
+            guard text == newValue else { return }
+            text = String(newValue.dropLast())
+            submit()
+        }
     }
 
     private func submit() {
