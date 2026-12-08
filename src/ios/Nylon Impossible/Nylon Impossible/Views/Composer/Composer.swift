@@ -379,7 +379,6 @@ struct Composer: View {
         keepWords = false
         // Keep focus for rapid entry.
         isFocused = true
-        if text.isEmpty { Self.resync(text: $text) }
     }
 
     /// Makes sure the field shows the cleared draft. Dictation (and any

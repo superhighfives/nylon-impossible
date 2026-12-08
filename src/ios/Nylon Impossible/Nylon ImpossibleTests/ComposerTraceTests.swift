@@ -63,7 +63,7 @@ final class ComposerTraceTests: XCTestCase {
         }
     }
 
-    private func run(dictated: Bool) throws -> String {
+    private func run(dictated: Bool, send: Bool = false) throws -> String {
         let draft = Draft()
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)
@@ -85,15 +85,32 @@ final class ComposerTraceTests: XCTestCase {
             field.insertText("Composition")
             watch(field, draft, "typed", seconds: 0.3)
         }
-        draft.log.append("-- insert \\n")
-        field.insertText("\n")
-        watch(field, draft, "after-return")
+        if send {
+            // The send button: submit() hands the draft over and the host
+            // clears it. No key reaches the field.
+            draft.log.append("-- send")
+            draft.added.append(draft.text)
+            draft.text = ""
+            watch(field, draft, "after-send")
+        } else {
+            draft.log.append("-- insert \\n")
+            field.insertText("\n")
+            watch(field, draft, "after-return")
+        }
         draft.log.append("final draft=\(draft.text.debugDescription) field=\((field.text ?? "nil").debugDescription)")
         return draft.log.joined(separator: " | ")
     }
 
     func testTraceDictatedReturn() throws {
         XCTFail("TRACE dictated: " + (try run(dictated: true)))
+    }
+
+    func testTraceDictatedSend() throws {
+        XCTFail("TRACE dictated send: " + (try run(dictated: true, send: true)))
+    }
+
+    func testTraceTypedSend() throws {
+        XCTFail("TRACE typed send: " + (try run(dictated: false, send: true)))
     }
 
     func testTraceTypedReturn() throws {
