@@ -82,10 +82,11 @@ final class ComposerClearTests: XCTestCase {
         spin()
     }
 
-    /// The send button's path: `submit` adds the draft (the host clears
-    /// it), then resyncs. A unit test can't tap a SwiftUI button, so this
-    /// takes the same two steps. Without the resync the field keeps
-    /// "Composition", as in #973's screenshot.
+    /// The send button's path (`send`): `submit` adds the draft (the host
+    /// clears it), then resyncs. A unit test can't tap a SwiftUI button, so
+    /// this takes the same two steps. Without the resync the field keeps
+    /// "Composition", as in #973's screenshot; with both of its writes in one
+    /// turn it kept a space.
     func testDictatedTodoClearsTheFieldOnSend() throws {
         let (draft, field) = try focusedComposer()
         dictate("Composition", into: field)
@@ -97,6 +98,20 @@ final class ComposerClearTests: XCTestCase {
         XCTAssertEqual(field.text, "", "The added todo's words stayed in the field")
     }
 
+    /// The resync never leaves its space behind when nothing was dictated.
+    func testTypedTodoClearsTheFieldOnSend() throws {
+        let (draft, field) = try focusedComposer()
+        field.insertText("Composition")
+        spin()
+        draft.text = ""
+        Composer.resync(text: Bindable(draft).text)
+        spin()
+
+        XCTAssertEqual(draft.text, "")
+        XCTAssertEqual(field.text, "")
+    }
+
+    /// Return clears without a resync; one here left a space (#974).
     func testDictatedTodoClearsTheFieldOnReturn() throws {
         let (draft, field) = try focusedComposer()
         dictate("Composition", into: field)

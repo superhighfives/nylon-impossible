@@ -215,7 +215,7 @@ struct Composer: View {
                     .padding(.vertical, 14)
 
                 if canSubmit {
-                    Button(action: submit) {
+                    Button(action: send) {
                         Image(systemName: "arrow.up")
                             .font(.system(size: 17, weight: .bold))
                             .foregroundStyle(Theme.Colors.brandInk)
@@ -379,22 +379,32 @@ struct Composer: View {
         keepWords = false
         // Keep focus for rapid entry.
         isFocused = true
+    }
+
+    /// The send button. After dictation (or any keyboard that composes, like
+    /// Japanese), the field ignores the first change it's given, so clearing
+    /// the draft left the sent words in it (#973). Return doesn't need this:
+    /// its own key is the change the field takes after dictation, and the
+    /// clear then lands.
+    private func send() {
+        submit()
         if text.isEmpty { Self.resync(text: $text) }
     }
 
-    /// Makes sure the field shows the cleared draft. Dictation (and any
-    /// keyboard that composes, like Japanese) commits its text as marked
-    /// text, and after that the field drops the next change it's given: the
-    /// draft was added and cleared, but its words stayed in the field (#973).
-    /// A second change, a turn later, gets through, so the cleared field is
-    /// written again by way of a space. `hasDraft` ignores the space, so the
-    /// send button doesn't flash. Each step stands down if the user has
-    /// typed in the meantime.
+    /// How long resync waits before each write, so the field draws one before
+    /// it gets the next. Written in the same turn, the second was lost and
+    /// the field kept the space.
+    static let resyncStep = 0.05
+
+    /// Writes the cleared draft again, by way of a space: after dictation the
+    /// field takes the second change it's given. `hasDraft` ignores the
+    /// space, so the send button doesn't flash. Each step stands down if the
+    /// user has typed in the meantime.
     static func resync(text: Binding<String>) {
-        DispatchQueue.main.async {
+        DispatchQueue.main.asyncAfter(deadline: .now() + resyncStep) {
             guard text.wrappedValue.isEmpty else { return }
             text.wrappedValue = " "
-            DispatchQueue.main.async {
+            DispatchQueue.main.asyncAfter(deadline: .now() + resyncStep) {
                 if text.wrappedValue == " " { text.wrappedValue = "" }
             }
         }
