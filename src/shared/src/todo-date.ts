@@ -5,7 +5,7 @@
  * Rules (see "Interactions › Adding" in the cohesive redesign spec):
  *
  * - "today", "tonight", "tomorrow" and "tmrw" count anywhere in the text.
- * - Weekdays ("fri", "friday"), "next week" and month dates ("oct 30",
+ * - Weekdays ("fri", "frid", "friday"), "next week" and month dates ("oct 30",
  *   "30 oct") count only at the END of the text, so "Call Mum about Sunday
  *   lunch" stays a title.
  * - "on", "by" or "due" may come before any of them ("on fri", "by
@@ -54,24 +54,15 @@ export interface ParseTodoDateOptions {
 
 const DAY_MS = 86_400_000;
 
+// Keyed by the first three letters, which every accepted spelling starts with
+// and no two weekdays share.
 const WEEKDAYS: Record<string, number> = {
-  sunday: 0,
   sun: 0,
-  monday: 1,
   mon: 1,
-  tuesday: 2,
-  tues: 2,
   tue: 2,
-  wednesday: 3,
-  weds: 3,
   wed: 3,
-  thursday: 4,
-  thurs: 4,
-  thur: 4,
   thu: 4,
-  friday: 5,
   fri: 5,
-  saturday: 6,
   sat: 6,
 };
 
@@ -102,9 +93,12 @@ const MONTHS: Record<string, number> = {
   dec: 12,
 };
 
-// Longest alternatives first so the regex never settles on a prefix.
+// Any prefix of a weekday name from its three-letter form up to the full name
+// ("fri", "frid", "frida", "friday"), plus "weds". Typing "friday" one letter
+// at a time then keeps the date the whole way. Each nested group adds a letter.
 const WEEKDAY_ALT =
-  "monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|sunday|sun";
+  "mon(?:d(?:ay?)?)?|tue(?:s(?:d(?:ay?)?)?)?|weds|wed(?:n(?:e(?:s(?:d(?:ay?)?)?)?)?)?|thu(?:r(?:s(?:d(?:ay?)?)?)?)?|fri(?:d(?:ay?)?)?|sat(?:u(?:r(?:d(?:ay?)?)?)?)?|sun(?:d(?:ay?)?)?";
+// Longest alternatives first so the regex never settles on a prefix.
 const MONTH_ALT =
   "january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept|sep|october|oct|november|nov|december|dec";
 const PREFIX = "(?:(?:on|by|due)\\s+)?";
@@ -168,7 +162,7 @@ function removeSpan(input: string, m: TodoDateMatch): string {
 function findCandidate(text: string, today: Date): Candidate | null {
   const weekday = WEEKDAY_RE.exec(text);
   if (weekday) {
-    const target = WEEKDAYS[weekday[2].toLowerCase()];
+    const target = WEEKDAYS[weekday[2].slice(0, 3).toLowerCase()];
     const ahead = (target - today.getUTCDay() + 7) % 7 || 7;
     return { match: weekday, dueDay: addDays(today, ahead) };
   }
