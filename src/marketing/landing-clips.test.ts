@@ -40,6 +40,7 @@ import {
   clipViewport,
   encodeClip,
   installPointer,
+  POINTER_GLIDE,
   recordClip,
 } from "./landing-clips";
 
@@ -143,6 +144,90 @@ test("the touch mark glides to what it clicks, on the zoomed board", async () =>
     assert.ok(Math.abs(y - 320) <= 1, `y ${y}`);
   } finally {
     await browser.close();
+  }
+});
+
+/**
+ * The touch mark's centre in each recorded frame, in the frame's pixels, or
+ * null where it isn't drawn: on a white page it's the only thing that isn't.
+ */
+async function markCentres(frames: string): Promise<(number | null)[]> {
+  const files = readdirSync(frames)
+    .filter((f) => f.endsWith(".jpg"))
+    .sort();
+  const centres: (number | null)[] = [];
+  for (const file of files) {
+    const { data, info } = await sharp(join(frames, file))
+      .greyscale()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    let sum = 0;
+    let count = 0;
+    for (let i = 0; i < data.length; i++) {
+      if (data[i] < 200) {
+        sum += i % info.width;
+        count++;
+      }
+    }
+    centres.push(count > 50 ? sum / count : null);
+  }
+  return centres;
+}
+
+test("a recorded glide takes the clip's time, easing in and out, never jumping", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "landing-glide-"));
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext(
+      clipContextOptions("light", "UTC"),
+    );
+    await clipPageSetup(context);
+    const page = await context.newPage();
+    await page.route("https://clip.test/", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        // Done's region is CSS x 240–1040, y 64–664. The target is clear,
+        // so the mark is all that's drawn.
+        body: "<html><head></head><body style='margin:0;background:#fff;color:#000'><button id=b style='position:absolute;left:880px;top:380px;width:40px;height:40px;opacity:0'>Go</button></body></html>",
+      }),
+    );
+    await page.goto("https://clip.test/");
+    const frames = join(dir, "frames");
+    await recordClip(
+      page,
+      {
+        clip: "done",
+        pointer: { x: 300, y: 400 },
+        steps: [{ at: 0.5, run: (p) => click(p, p.locator("#b")) }],
+      },
+      frames,
+    );
+    const all = await markCentres(frames);
+    // The glide starts at 0.5 s and takes POINTER_GLIDE of the clip's time.
+    // A CSS transition ran on the wall's time instead: the mark arrived in
+    // 11 or 12 frames, in uneven steps, and once a frame went back (#978).
+    const start = 0.5 * CLIP_FPS;
+    const length = Math.ceil(POINTER_GLIDE / (1000 / CLIP_FPS));
+    const end = all.at(-1);
+    const late = all[start + length - 4];
+    assert.ok(end != null && late != null);
+    assert.ok(end - late > 10, `nearly there 4 frames early: ${late} of ${end}`);
+    assert.ok(Math.abs((all[start + length + 1] ?? 0) - end) <= 1, "not there on time");
+    const centres = all.filter((c): c is number => c !== null);
+    const moving = centres
+      .slice(1)
+      .map((c, i) => c - centres[i])
+      .filter((d) => Math.abs(d) > 0.5);
+    const peak = moving.indexOf(Math.max(...moving));
+    for (const [i, d] of moving.entries()) {
+      const before = moving[i - 1];
+      if (before === undefined) continue;
+      const ok = i <= peak ? d >= before - 1.5 : d <= before + 1.5;
+      assert.ok(ok, `step ${i}: ${moving.map((m) => m.toFixed(0)).join(" ")}`);
+    }
+  } finally {
+    await browser.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

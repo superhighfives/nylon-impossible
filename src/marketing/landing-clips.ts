@@ -164,7 +164,13 @@ const toast = (page: Page) =>
     .getByRole("dialog", { name: "Done" });
 
 /** How long the touch mark takes to reach what it clicks, in ms. */
-const POINTER_GLIDE = 550;
+export const POINTER_GLIDE = 550;
+/** How long it takes to fade in or out, in ms. */
+const POINTER_FADE = 220;
+/** How long a press takes to sink or spring back, in ms. */
+const POINTER_PRESS = 140;
+/** How long the ring spreads from a press, in ms. */
+const POINTER_RING = 480;
 /** The mark's diameter, in the board's CSS px. */
 const POINTER_SIZE = 26;
 
@@ -174,83 +180,148 @@ const POINTER_SIZE = 26;
  */
 let pause = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, ms)));
+/** The clip's time, in ms. recordClip swaps in its own while it records. */
+let clipNow = () => performance.now();
+
+/** CSS's `cubic-bezier()`: progress 0–1 in, eased progress out. */
+function cubicBezier(x1: number, y1: number, x2: number, y2: number) {
+  const at = (s: number, p1: number, p2: number) =>
+    3 * (1 - s) ** 2 * s * p1 + 3 * (1 - s) * s ** 2 * p2 + s ** 3;
+  return (x: number) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let lo = 0;
+    let hi = 1;
+    for (let i = 0; i < 32; i++) {
+      const mid = (lo + hi) / 2;
+      if (at(mid, x1, x2) < x) lo = mid;
+      else hi = mid;
+    }
+    return at((lo + hi) / 2, y1, y2);
+  };
+}
+
+const GLIDE_EASE = cubicBezier(0.3, 0, 0.2, 1);
+const EASE = cubicBezier(0.25, 0.1, 0.25, 1);
+const EASE_OUT = cubicBezier(0, 0, 0.58, 1);
+const RING_EASE = cubicBezier(0.2, 0, 0, 1);
+
+/** A value easing from `from` to `to` over `ms`, from `start`. */
+interface Tween {
+  from: number;
+  to: number;
+  start: number;
+  ms: number;
+  ease: (x: number) => number;
+}
+
+function valueAt(t: Tween, now: number): number {
+  return t.from + (t.to - t.from) * t.ease((now - t.start) / t.ms);
+}
+
+/** Start easing to `to` from wherever `t` is now. */
+function retarget(t: Tween, to: number, now: number): Tween {
+  return { ...t, from: valueAt(t, now), to, start: now };
+}
+
+/**
+ * The touch mark, as values of the clip's time. CSS transitions ran on the
+ * wall's time, between frames, so a glide arrived early, in uneven steps,
+ * and now and then a frame went back (#978). drawMark sets each frame's
+ * look from these instead, so nothing on the mark animates by itself.
+ */
+let mark:
+  | {
+      x: Tween;
+      y: Tween;
+      opacity: Tween;
+      press: Tween;
+      ring?: number;
+    }
+  | undefined;
 
 /**
  * Draw a touch mark on the page, hidden at `at` (CSS px): a soft disc in
- * the board's ink, above everything and never hit. `window.__nylonPointer`
- * shows it, glides it to a point and presses it, with a ring that spreads
- * from the press. The real mouse follows it (glideTo), so rows tint under
- * it as they would.
+ * the board's ink, above everything and never hit. It glides to a point and
+ * presses it, with a ring that spreads from the press. The real mouse
+ * follows it (glideTo), so rows tint under it as they would.
  */
 export async function installPointer(
   page: Page,
   at: { x: number; y: number },
 ): Promise<void> {
+  const still = (value: number, ms: number, ease = EASE): Tween => ({
+    from: value,
+    to: value,
+    start: 0,
+    ms,
+    ease,
+  });
+  mark = {
+    x: still(at.x, POINTER_GLIDE, GLIDE_EASE),
+    y: still(at.y, POINTER_GLIDE, GLIDE_EASE),
+    opacity: still(0, POINTER_FADE),
+    press: still(0, POINTER_PRESS, EASE_OUT),
+  };
   await page.evaluate(
-    ({ x, y, glide, size }) => {
+    ({ size }) => {
       document.getElementById("nylon-pointer")?.remove();
-      const ink = getComputedStyle(document.body).color;
+      const el = document.createElement("div");
+      el.id = "nylon-pointer";
+      el.setAttribute("aria-hidden", "true");
+      el.innerHTML = '<div class="ring"></div><div class="dot"></div>';
       const style = document.createElement("style");
       style.textContent = `
         #nylon-pointer { position: fixed; left: 0; top: 0; z-index: 2147483647;
           pointer-events: none; width: ${size}px; height: ${size}px;
-          margin: ${-size / 2}px 0 0 ${-size / 2}px; color: ${ink}; opacity: 0;
-          transition: transform ${glide}ms cubic-bezier(0.3, 0, 0.2, 1), opacity 220ms ease; }
-        #nylon-pointer .dot { position: absolute; inset: 0; border-radius: 50%;
-          background: color-mix(in srgb, currentColor 12%, transparent);
-          box-shadow: inset 0 0 0 1.5px color-mix(in srgb, currentColor 38%, transparent),
-            0 2px 8px rgb(0 0 0 / 0.12);
-          transition: transform 140ms ease-out, background-color 140ms ease-out; }
-        #nylon-pointer.down .dot { transform: scale(0.78);
-          background: color-mix(in srgb, currentColor 24%, transparent); }
-        #nylon-pointer .ring { position: absolute; inset: 0; border-radius: 50%;
-          box-shadow: inset 0 0 0 1.5px color-mix(in srgb, currentColor 45%, transparent);
-          animation: nylon-ring 480ms cubic-bezier(0.2, 0, 0, 1) forwards; }
-        @keyframes nylon-ring { from { transform: scale(0.8); opacity: 1; }
-          to { transform: scale(2.1); opacity: 0; } }`;
-      const el = document.createElement("div");
-      el.id = "nylon-pointer";
-      el.setAttribute("aria-hidden", "true");
-      el.innerHTML = '<div class="dot"></div>';
-      el.style.transform = `translate(${x}px, ${y}px)`;
+          margin: ${-size / 2}px 0 0 ${-size / 2}px; opacity: 0; }
+        #nylon-pointer .dot, #nylon-pointer .ring { position: absolute; inset: 0; border-radius: 50%; }
+        #nylon-pointer .dot { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, currentColor 38%, transparent),
+            0 2px 8px rgb(0 0 0 / 0.12); }
+        #nylon-pointer .ring { opacity: 0;
+          box-shadow: inset 0 0 0 1.5px color-mix(in srgb, currentColor 45%, transparent); }`;
+      el.style.color = getComputedStyle(document.body).color;
       el.append(style);
       document.body.append(el);
-      (window as unknown as Record<string, unknown>).__nylonPointer = {
-        to(tx: number, ty: number) {
-          el.style.opacity = "1";
-          el.style.transform = `translate(${tx}px, ${ty}px)`;
-        },
-        hide() {
-          el.style.opacity = "0";
-        },
-        press(down: boolean) {
-          el.classList.toggle("down", down);
-          if (!down) return;
-          el.querySelector(".ring")?.remove();
-          const ring = document.createElement("div");
-          ring.className = "ring";
-          el.append(ring);
-        },
-      };
     },
-    { ...at, glide: POINTER_GLIDE, size: POINTER_SIZE },
+    { size: POINTER_SIZE },
   );
+  await drawMark(page);
 }
 
-async function pointer(
-  page: Page,
-  act: "to" | "hide" | "press",
-  ...args: (number | boolean)[]
-): Promise<boolean> {
-  return page.evaluate(
-    ({ act, args }) => {
-      const p = (window as unknown as Record<string, unknown>).__nylonPointer as
-        | Record<string, (...a: unknown[]) => void>
-        | undefined;
-      p?.[act](...args);
-      return Boolean(p);
+/** Set the mark's look for the clip's time now. */
+async function drawMark(page: Page): Promise<void> {
+  if (!mark) return;
+  const now = clipNow();
+  const press = valueAt(mark.press, now);
+  const ring =
+    mark.ring === undefined
+      ? 1
+      : RING_EASE(Math.min(1, (now - mark.ring) / POINTER_RING));
+  await page.evaluate(
+    ({ x, y, opacity, press, ring }) => {
+      const el = document.getElementById("nylon-pointer");
+      if (!el) return;
+      el.style.transform = `translate(${x}px, ${y}px)`;
+      el.style.opacity = String(opacity);
+      const dot = el.querySelector<HTMLElement>(".dot");
+      if (dot) {
+        dot.style.transform = `scale(${1 - 0.22 * press})`;
+        dot.style.background = `color-mix(in srgb, currentColor ${12 + 12 * press}%, transparent)`;
+      }
+      const spread = el.querySelector<HTMLElement>(".ring");
+      if (spread) {
+        spread.style.transform = `scale(${0.8 + 1.3 * ring})`;
+        spread.style.opacity = String(1 - ring);
+      }
     },
-    { act, args },
+    {
+      x: valueAt(mark.x, now),
+      y: valueAt(mark.y, now),
+      opacity: valueAt(mark.opacity, now),
+      press,
+      ring,
+    },
   );
 }
 
@@ -259,7 +330,14 @@ async function pointer(
  * there, so hover follows it. Without a mark, only the mouse moves.
  */
 async function glideTo(page: Page, x: number, y: number) {
-  if (await pointer(page, "to", x, y)) await pause(POINTER_GLIDE);
+  if (mark) {
+    const now = clipNow();
+    mark.x = retarget(mark.x, x, now);
+    mark.y = retarget(mark.y, y, now);
+    mark.opacity = retarget(mark.opacity, 1, now);
+    await pause(POINTER_GLIDE);
+    await drawMark(page);
+  }
   await page.mouse.move(x * CLIP_VIEWPORT.scale, y * CLIP_VIEWPORT.scale);
 }
 
@@ -273,14 +351,22 @@ async function pointTo(page: Page, target: Locator, dx?: number) {
   await glideTo(page, x, y);
 }
 
+/** Press or let go of the mark; a press sets a ring spreading. */
+function pressMark(down: boolean) {
+  if (!mark) return;
+  const now = clipNow();
+  mark.press = retarget(mark.press, down ? 1 : 0, now);
+  if (down) mark.ring = now;
+}
+
 /** Glide to a target and click it, with the touch mark pressing. */
 export async function click(page: Page, target: Locator, dx?: number) {
   await pointTo(page, target, dx);
-  await pointer(page, "press", true);
+  pressMark(true);
   await page.mouse.down();
   await pause(110);
   await page.mouse.up();
-  await pointer(page, "press", false);
+  pressMark(false);
 }
 
 /** Send the touch mark back to where it came from, and fade it out there. */
@@ -289,7 +375,7 @@ function park(scene: () => ClipScene): ClipStep["run"] {
     const at = scene().pointer;
     if (!at) return;
     await glideTo(page, at.x, at.y);
-    await pointer(page, "hide");
+    if (mark) mark.opacity = retarget(mark.opacity, 0, clipNow());
   };
 }
 
@@ -570,6 +656,11 @@ export async function recordClip(
   const clip: LandingClip = LANDING_CLIPS[scene.clip];
   rmSync(framesDir, { recursive: true, force: true });
   mkdirSync(framesDir, { recursive: true });
+  // The clip's time, in ms, and the one step waiting on it.
+  let now = 0;
+  const realNow = clipNow;
+  clipNow = () => now;
+  mark = undefined;
   if (scene.pointer) {
     await installPointer(page, scene.pointer);
     await page.mouse.move(
@@ -595,8 +686,6 @@ export async function recordClip(
   const stand = (playbackRate: number) =>
     cdp.send("Animation.setPlaybackRate", { playbackRate });
 
-  // The clip's time, in ms, and the one step waiting on it.
-  let now = 0;
   let waiting: { until: number; wake: () => void } | undefined;
   // Settles when the steps next pause or finish, after a wake.
   let settled: (() => void) | undefined;
@@ -662,6 +751,7 @@ export async function recordClip(
         await page.clock.runFor(0);
       }
       if (failure) throw failure;
+      await drawMark(page);
       writeFileSync(
         join(framesDir, frameFile(i)),
         await page.screenshot({
@@ -685,6 +775,8 @@ export async function recordClip(
     }
   } finally {
     pause = realPause;
+    clipNow = realNow;
+    mark = undefined;
     waiting?.wake();
     await stand(1).catch(() => {});
     await page.clock.resume().catch(() => {});
