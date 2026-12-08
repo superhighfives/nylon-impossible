@@ -197,7 +197,8 @@ interface Manifest {
         size: Size;
       }
     >;
-    shots: { device: DeviceKey; screen: string }[];
+    /** `landingOnly`: for the landing page, not the App Store set. */
+    shots: { device: DeviceKey; screen: string; landingOnly?: boolean }[];
   };
   /** The Mac App Store set: route windows on a drawn desktop (mac-shots.ts). */
   mac: {
@@ -1636,7 +1637,7 @@ async function compositeBrowser(mode: Mode): Promise<void> {
 async function writeAppStoreSet(): Promise<void> {
   rmSync(APP_STORE_DIR, { recursive: true, force: true });
   const counters = new Map<DeviceKey, number>();
-  for (const shot of manifest.ios.shots) {
+  for (const shot of manifest.ios.shots.filter((s) => !s.landingOnly)) {
     const spec = manifest.ios.devices[shot.device];
     const dir = join(APP_STORE_DIR, spec.appStore);
     mkdirSync(dir, { recursive: true });

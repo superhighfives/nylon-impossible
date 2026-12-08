@@ -8,7 +8,9 @@
 //    xcrun simctl launch <udid> com.superhighfives.Nylon-Impossible \
 //      -NylonScreen detail -NylonDark YES
 //
-//  Screens: today, week, someday, lists, collection, detail, notesmax,
+//  Screens: today, todaydone (Today once the landing page's hero clip has
+//  marked "Call Mum about Sunday lunch" done), week, someday, lists,
+//  collection, detail, notesmax,
 //  notescode and notescodeedit (see ScreenRoute+NotesMax.swift), composer, done, settings, overnight (Today with the overnight note), link (no state of
 //  its own; pair it with `-NylonOpenURL nylon://add?list=this-week` to follow
 //  a deep link the way a tapped widget or control would. share and
@@ -54,6 +56,9 @@ import SwiftUI
 
 enum ScreenRoute: String, CaseIterable {
     case today, week, someday, lists, collection, detail, composer, done, settings, overnight, link
+    /// Today with "Call Mum about Sunday lunch" done: the landing page's
+    /// iPhone after the hero clip ticks it on the board.
+    case todaydone
     case notesmax, notescode, notescodeedit
     case share, sharetext, widgets
     case signin, loading, empty, syncerror, perf
@@ -294,6 +299,7 @@ enum SampleData {
         case .loading: break
         case .empty: seedEmptyToday(container.mainContext)
         case .perf: seedMany(container.mainContext)
+        case .todaydone: seed(container.mainContext); markDone(container.mainContext, "Call Mum about Sunday lunch")
         case .notesmax: seed(container.mainContext); fillNotes(container.mainContext)
         case .notescode, .notescodeedit: seed(container.mainContext); codeNotes(container.mainContext)
         default: seed(container.mainContext)
@@ -342,6 +348,17 @@ enum SampleData {
             item.itemNotes = index % 7 == 0 ? "Notes for \(title)" : nil
             item.isSynced = true
             context.insert(item)
+        }
+        try? context.save()
+    }
+
+    /// Mark the sample todo called `title` done, now.
+    static func markDone(_ context: ModelContext, _ title: String, now: Date = Date()) {
+        let named = FetchDescriptor<TodoItem>(predicate: #Predicate { $0.title == title })
+        for item in (try? context.fetch(named)) ?? [] {
+            item.isCompleted = true
+            item.completedAt = now
+            item.updatedAt = now
         }
         try? context.save()
     }
