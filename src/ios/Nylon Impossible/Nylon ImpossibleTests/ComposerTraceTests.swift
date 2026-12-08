@@ -1,0 +1,103 @@
+// Scratch diagnostic for #974. Not for merge.
+#if os(iOS)
+import SwiftUI
+import UIKit
+import XCTest
+@testable import Nylon_Impossible
+
+@MainActor
+final class ComposerTraceTests: XCTestCase {
+    @Observable final class Draft {
+        var text = ""
+        var added: [String] = []
+        var log: [String] = []
+    }
+
+    private struct Host: View {
+        @Bindable var draft: Draft
+        @State private var chosen: String?
+        @State private var focus = false
+
+        var body: some View {
+            Composer(
+                text: $draft.text,
+                lists: [],
+                currentListId: nil,
+                chosenListId: $chosen,
+                focusRequested: $focus,
+                onSubmit: { _, _ in
+                    draft.log.append("submit(\(draft.text.debugDescription))")
+                    draft.added.append(draft.text)
+                    draft.text = ""
+                }
+            )
+            .onChange(of: draft.text) { old, new in
+                draft.log.append("text \(old.debugDescription)->\(new.debugDescription)")
+            }
+        }
+    }
+
+    private var window: UIWindow?
+
+    override func tearDown() {
+        window?.isHidden = true
+        window = nil
+        super.tearDown()
+    }
+
+    private func textView(in view: UIView) -> UITextView? {
+        if let found = view as? UITextView { return found }
+        return view.subviews.lazy.compactMap { self.textView(in: $0) }.first
+    }
+
+    /// Samples the field every 20ms for `seconds`, logging each change.
+    private func watch(_ field: UITextView, _ draft: Draft, _ label: String, seconds: TimeInterval = 1) {
+        var last: String? = "<unset>"
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            if field.text != last {
+                last = field.text
+                draft.log.append("[\(label)] field=\((field.text ?? "nil").debugDescription) marked=\(field.markedTextRange != nil)")
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+    }
+
+    private func run(dictated: Bool) throws -> String {
+        let draft = Draft()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 400, height: 400)
+        window.rootViewController = UIHostingController(rootView: Host(draft: draft))
+        window.makeKeyAndVisible()
+        self.window = window
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        let field = try XCTUnwrap(textView(in: window))
+        XCTAssertTrue(field.becomeFirstResponder())
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+
+        if dictated {
+            field.setMarkedText("Composition", selectedRange: NSRange(location: 11, length: 0))
+            watch(field, draft, "marked", seconds: 0.3)
+            field.unmarkText()
+            watch(field, draft, "unmarked", seconds: 0.3)
+        } else {
+            field.insertText("Composition")
+            watch(field, draft, "typed", seconds: 0.3)
+        }
+        draft.log.append("-- insert \\n")
+        field.insertText("\n")
+        watch(field, draft, "after-return")
+        draft.log.append("final draft=\(draft.text.debugDescription) field=\((field.text ?? "nil").debugDescription)")
+        return draft.log.joined(separator: " | ")
+    }
+
+    func testTraceDictatedReturn() throws {
+        XCTFail("TRACE dictated: " + (try run(dictated: true)))
+    }
+
+    func testTraceTypedReturn() throws {
+        XCTFail("TRACE typed: " + (try run(dictated: false)))
+    }
+}
+#endif
