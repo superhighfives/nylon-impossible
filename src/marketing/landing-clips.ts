@@ -24,10 +24,10 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  LANDING_CLIP_DIP,
+  LANDING_CLIP_CROSSFADE,
   LANDING_CLIPS,
   LANDING_STILLS,
   type LandingClip,
@@ -171,6 +171,8 @@ const POINTER_FADE = 220;
 const POINTER_PRESS = 140;
 /** How long the ring spreads from a press, in ms. */
 const POINTER_RING = 480;
+/** How long a click holds the button down, in ms. */
+const PRESS_HOLD = 110;
 /** The mark's diameter, in the board's CSS px. */
 const POINTER_SIZE = 26;
 
@@ -364,7 +366,7 @@ export async function click(page: Page, target: Locator, dx?: number) {
   await pointTo(page, target, dx);
   pressMark(true);
   await page.mouse.down();
-  await pause(110);
+  await pause(PRESS_HOLD);
   await page.mouse.up();
   pressMark(false);
 }
@@ -509,7 +511,11 @@ export const CLIP_SCENES: ClipScene[] = [
       { at: 1.0, run: focusComposer },
       { at: 1.8, run: typeNewTodo },
       { at: 4.0, run: (page) => page.keyboard.press("Enter") },
-      { at: 5.4, run: tick },
+      // Timed so the todo leaves as the iPhone beside the clip drops it.
+      {
+        at: LANDING_CLIPS.hero.phoneDone - (POINTER_GLIDE + PRESS_HOLD) / 1000,
+        run: tick,
+      },
       { at: 7.4, run: park(scene("hero")) },
     ],
     undo: async (page) => {
@@ -639,8 +645,7 @@ function clipRegion(key: LandingClipKey) {
 /**
  * Record a scene from the page as it is (loaded, settled, nothing focused)
  * into `framesDir`: one JPEG of the clip's region per 1/30 s of the clip,
- * `f00000.jpg` on, and `clip.json` with the page's background, for the
- * loop's dip.
+ * `f00000.jpg` on.
  *
  * Time is the clip's, not the wall's. The page's clock (clipPageSetup) and
  * its CSS animations stand still while a frame is shot and while a step
@@ -668,15 +673,6 @@ export async function recordClip(
       scene.pointer.y * CLIP_VIEWPORT.scale,
     );
   }
-  const background = await page.evaluate(() => {
-    for (let el: Element | null = document.body; el; el = el.parentElement) {
-      const color = getComputedStyle(el).backgroundColor;
-      if (color && color !== "rgba(0, 0, 0, 0)" && color !== "transparent")
-        return color;
-    }
-    return "rgb(255, 255, 255)";
-  });
-  writeFileSync(join(framesDir, "clip.json"), JSON.stringify({ background }));
 
   const frameMs = 1000 / CLIP_FPS;
   const total = Math.round(clip.duration * CLIP_FPS);
@@ -792,20 +788,14 @@ export async function recordClip(
 /** H.264 quality (lower is sharper and heavier); see the size test. */
 const CRF = 18;
 
-/** `rgb(r, g, b)` as ffmpeg's `0xRRGGBB`. */
-function ffmpegColor(css: string): string {
-  const [r, g, b] = (css.match(/\d+(\.\d+)?/g) ?? ["255", "255", "255"])
-    .slice(0, 3)
-    .map((n) => Math.round(Number(n)));
-  return `0x${[r, g, b].map((n) => n.toString(16).padStart(2, "0")).join("")}`;
-}
-
 /**
  * Encode a recorded clip (recordClip's `framesDir`) into `outDir`:
  * `<clip>-<mode>.mp4` and `@2x.mp4`, sized to the clip's still, and
- * `<clip>-<mode>-first.png`, the first frame at 2×, for the poster. A "dip"
- * clip's last LANDING_CLIP_DIP seconds fade its last frames out to the
- * page's background and its first frame back in, so it loops onto itself.
+ * `<clip>-<mode>-first.png`, the first frame at 2×, for the poster. A
+ * "crossfade" clip's first frame fades in over its last
+ * LANDING_CLIP_CROSSFADE seconds, so it ends on its first frame and loops
+ * onto itself. Each scene holds still for its first second, so the first
+ * frame is what the loop picks up from.
  * Needs `ffmpeg` on the PATH, built with libx264.
  */
 export function encodeClip(
@@ -817,20 +807,17 @@ export function encodeClip(
   const clip: LandingClip = LANDING_CLIPS[key];
   const still = LANDING_STILLS[clip.still];
   const input = ["-framerate", String(CLIP_FPS), "-i", "f%05d.jpg"];
-  const { background } = JSON.parse(
-    readFileSync(join(framesDir, "clip.json"), "utf8"),
-  ) as { background: string };
-  const bg = ffmpegColor(background);
-  const half = LANDING_CLIP_DIP / 2;
+  const fade = LANDING_CLIP_CROSSFADE;
+  const from = clip.duration - fade;
   const graph = (size: string) => {
     const base = `[0:v]scale=${size}:flags=lanczos,format=yuv420p,trim=duration=${clip.duration},setpts=PTS-STARTPTS`;
     if (clip.loop === "cut") return `${base}[out]`;
-    const body = clip.duration - half;
+    // The first frame, held for the fade and laid over the end. It's fully
+    // in by the last frame, so the loop lands on what it starts with.
     return [
       `${base},split[a][b]`,
-      `[a]trim=duration=${body},fade=t=out:st=${body - half}:d=${half}:color=${bg}[body]`,
-      `[b]trim=end_frame=1,loop=loop=${Math.round(half * CLIP_FPS) - 1}:size=1:start=0,setpts=N/${CLIP_FPS}/TB,fade=t=in:st=0:d=${half}:color=${bg}[back]`,
-      "[body][back]concat=n=2:v=1:a=0[out]",
+      `[b]trim=end_frame=1,loop=loop=${Math.round(fade * CLIP_FPS) - 1}:size=1:start=0,setpts=N/${CLIP_FPS}/TB+${from}/TB,format=yuva420p,fade=t=in:st=${from}:d=${fade - 1 / CLIP_FPS}:alpha=1[first]`,
+      "[a][first]overlay=eof_action=pass,format=yuv420p[out]",
     ].join(";");
   };
   mkdirSync(outDir, { recursive: true });

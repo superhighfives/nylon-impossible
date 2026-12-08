@@ -231,6 +231,26 @@ test("a recorded glide takes the clip's time, easing in and out, never jumping",
   }
 });
 
+/** How much ink each frame of an MP4 has (darkness summed), at 640 px wide. */
+function loopDarkness(path: string): number[] {
+  const raw = execFileSync(
+    "ffmpeg",
+    ["-v", "error", "-i", path, "-vf", "scale=640:-2", "-pix_fmt", "gray", "-f", "rawvideo", "-"],
+    { maxBuffer: 1 << 28 },
+  );
+  const probe = execFileSync("ffprobe", [
+    "-v", "error", "-select_streams", "v:0", "-count_frames",
+    "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", path,
+  ]).toString();
+  const frames = Number(probe.trim());
+  const size = raw.length / frames;
+  return Array.from({ length: frames }, (_, f) => {
+    let ink = 0;
+    for (let i = f * size; i < (f + 1) * size; i++) ink += 255 - raw[i];
+    return ink;
+  });
+}
+
 function hasFfmpeg(): boolean {
   try {
     execFileSync("ffmpeg", ["-version"], { stdio: "ignore" });
@@ -306,6 +326,16 @@ test("records a page at 2× and writes the clip's MP4s and posters at their size
     const clips = join(dir, "clips");
     const out = join(dir, "out");
     encodeClip("add", "light", frames, clips);
+    // Add ends changed ("Call the dentist friday" for "Nylon"), so it
+    // crossfades: the loop ends on its first frame, and never lightens to
+    // the background on the way, as the old dip did (#978).
+    const dark = loopDarkness(join(clips, "clip-add-light.mp4"));
+    const start = dark[0];
+    const end = dark[dark.length - Math.round(0.6 * CLIP_FPS) - 2];
+    assert.ok(Math.abs(dark[dark.length - 1] - start) <= start * 0.05);
+    for (const d of dark.slice(-Math.round(0.6 * CLIP_FPS))) {
+      assert.ok(d >= Math.min(start, end) * 0.9, `${d} of ${start}, ${end}`);
+    }
     await writeLandingClips(clips, out);
     for (const f of landingClipFiles()) {
       const path = join(out, f.file);

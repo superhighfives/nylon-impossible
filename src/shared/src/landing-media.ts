@@ -205,31 +205,45 @@ export interface LandingClip {
   duration: number;
   /**
    * How the loop gets back to its first frame. "cut": the scene ends as it
-   * began (Undo, back to Today), so the loop just restarts. "dip": it ends
-   * changed (a todo added, a row selected), so its last LANDING_CLIP_DIP
-   * seconds fade to the page's background and back in on the first frame.
-   * Never a cross-fade: two different boards blended read as ghosted text.
+   * began (Undo, back to Today), so the loop just restarts. "crossfade": it
+   * ends changed (a todo added, a row selected), so over its last
+   * LANDING_CLIP_CROSSFADE seconds the first frame fades in over the end. A
+   * dip to the page's background read as the clip stopping and starting
+   * again (#978).
    */
-  loop: "cut" | "dip";
+  loop: "cut" | "crossfade";
+  /**
+   * The hero's: when the todo it marks done leaves the board, in seconds.
+   * The scene times its click to land then, and the iPhone beside the clip
+   * (the `todaydone` capture) is to show it gone from then until the loop's
+   * crossfade.
+   */
+  phoneDone?: number;
   /** Keyboard first's keys, in the order the clip presses them. */
   keys?: LandingKeyPress[];
 }
 
-/** A "dip" loop's fade out to the background and back in, in seconds. */
-export const LANDING_CLIP_DIP = 0.6;
+/** How long a "crossfade" loop blends its end into its first frame, in seconds. */
+export const LANDING_CLIP_CROSSFADE = 0.6;
 
 export const LANDING_CLIPS = {
   /** The hero: a todo added in this week, then one in today marked done. */
-  hero: { name: "clip-hero", still: "board", duration: 10, loop: "dip" },
-  add: { name: "clip-add", still: "add", duration: 7, loop: "dip" },
+  hero: {
+    name: "clip-hero",
+    still: "board",
+    duration: 10,
+    loop: "crossfade",
+    phoneDone: 6.1,
+  },
+  add: { name: "clip-add", still: "add", duration: 7, loop: "crossfade" },
   done: { name: "clip-done", still: "done", duration: 7, loop: "cut" },
-  detail: { name: "clip-detail", still: "detail", duration: 9, loop: "dip" },
+  detail: { name: "clip-detail", still: "detail", duration: 9, loop: "crossfade" },
   lists: { name: "clip-lists", still: "lists", duration: 8, loop: "cut" },
   keyboard: {
     name: "clip-keyboard",
     still: "keyboard",
     duration: 11,
-    loop: "dip",
+    loop: "crossfade",
     // A beat between keys, so each one's effect lands before the next.
     keys: [
       { command: "next", at: 1.0 },
