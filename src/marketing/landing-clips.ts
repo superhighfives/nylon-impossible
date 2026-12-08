@@ -4,16 +4,18 @@
  *
  * Each clip is a scene: steps run at fixed times from the first frame, so
  * a clip's timing is known to the page (Keyboard first's keycaps light in
- * time with the keys in LANDING_CLIPS). recordClip takes Chromium's
- * screencast, which sends a frame each time the page repaints, with its
- * time; encodeClip turns the frames into H.264 MP4 at 1× and 2×, cut to the
- * clip's still's region (src/shared/src/landing-media.ts), and writes the
- * first frame as a PNG for the poster (landing.ts makes it WebP).
+ * time with the keys in LANDING_CLIPS). recordClip renders the scene a
+ * frame at a time: the page's clock and its CSS animations stand still
+ * while each frame is shot, then move on exactly 1/30 s. A screencast in
+ * real time managed 10 frames a second on CI and less here, so motion
+ * stuttered. encodeClip turns the frames into H.264 MP4 at 1× and 2×, cut
+ * to the clip's still's region (src/shared/src/landing-media.ts), and
+ * writes the first frame as a PNG for the poster (landing.ts makes it WebP).
  *
  * A clip is read without sound or captions, so each shows what makes it
- * move: a drawn pointer glides to what's clicked (installPointer), each
- * change gets a beat to land before the next, and the last moments fade
- * back to the first frame, so the loop never jumps. Record on macOS: the
+ * move: a soft touch mark glides to what's clicked and presses it
+ * (installPointer), each change gets a beat to land before the next, and
+ * the loop gets back to its first frame cleanly (LandingClip.loop). Record on macOS: the
  * board's text is the system font, and anywhere else that's a stand-in
  * (assertClipFont).
  *
@@ -22,10 +24,10 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  LANDING_CLIP_FADE,
+  LANDING_CLIP_DIP,
   LANDING_CLIPS,
   LANDING_STILLS,
   type LandingClip,
@@ -108,6 +110,8 @@ export function clipContextOptions(
  * is halved back.
  */
 export async function clipPageSetup(context: BrowserContext): Promise<void> {
+  // A clock recordClip can stop and step. Until it does, time runs as usual.
+  await context.clock.install();
   const zoom = CLIP_VIEWPORT.scale;
   const css = `html { zoom: ${zoom}; } .top-\\[16dvh\\] { top: ${16 / zoom}dvh !important; }`;
   // A string, not a function: tsx would wrap a named function in a helper
@@ -127,15 +131,21 @@ export const CLIP_FPS = 30;
 export interface ClipStep {
   /** Seconds from the clip's first frame. */
   at: number;
+  /**
+   * What happens then. While recording, time stands still until the step
+   * returns or calls `pause`, so a step never waits on the page (a toast's
+   * timer would never fire): it acts, and `pause`s for whatever it shows.
+   */
   run: (page: Page) => Promise<void>;
 }
 
 export interface ClipScene {
   clip: LandingClipKey;
   /**
-   * Where the drawn pointer rests, in the board's CSS px, when the scene
-   * clicks anything. It starts and ends there, so the fade back to the
-   * first frame doesn't move it. Keyboard first has none.
+   * Where the touch mark comes from and goes back to, in the board's CSS
+   * px, when the scene clicks anything: empty space, where the real mouse
+   * hovers nothing. The mark is hidden there, so the first and last frames
+   * show none. Keyboard first has none.
    */
   pointer?: { x: number; y: number };
   steps: ClipStep[];
@@ -153,67 +163,103 @@ const toast = (page: Page) =>
     .getByRole("region", { name: "Notifications" })
     .getByRole("dialog", { name: "Done" });
 
-/** How long the drawn pointer takes to reach what it clicks, in ms. */
+/** How long the touch mark takes to reach what it clicks, in ms. */
 const POINTER_GLIDE = 550;
+/** The mark's diameter, in the board's CSS px. */
+const POINTER_SIZE = 26;
 
 /**
- * Draw a pointer on the page, resting at `at` (CSS px): an arrow, in the
- * document so the screencast records it, above everything and never hit.
- * `window.__nylonPointer` glides it to a point and presses it; the real
- * mouse follows it (pointTo), so rows tint under it as they would.
+ * Wait `ms` of the clip's time. recordClip swaps in its own while it
+ * records; otherwise (undo, tests) it's a plain wait.
+ */
+let pause = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, ms)));
+
+/**
+ * Draw a touch mark on the page, hidden at `at` (CSS px): a soft disc in
+ * the board's ink, above everything and never hit. `window.__nylonPointer`
+ * shows it, glides it to a point and presses it, with a ring that spreads
+ * from the press. The real mouse follows it (glideTo), so rows tint under
+ * it as they would.
  */
 export async function installPointer(
   page: Page,
   at: { x: number; y: number },
 ): Promise<void> {
   await page.evaluate(
-    ({ x, y, glide }) => {
+    ({ x, y, glide, size }) => {
       document.getElementById("nylon-pointer")?.remove();
+      const ink = getComputedStyle(document.body).color;
+      const style = document.createElement("style");
+      style.textContent = `
+        #nylon-pointer { position: fixed; left: 0; top: 0; z-index: 2147483647;
+          pointer-events: none; width: ${size}px; height: ${size}px;
+          margin: ${-size / 2}px 0 0 ${-size / 2}px; color: ${ink}; opacity: 0;
+          transition: transform ${glide}ms cubic-bezier(0.3, 0, 0.2, 1), opacity 220ms ease; }
+        #nylon-pointer .dot { position: absolute; inset: 0; border-radius: 50%;
+          background: color-mix(in srgb, currentColor 12%, transparent);
+          box-shadow: inset 0 0 0 1.5px color-mix(in srgb, currentColor 38%, transparent),
+            0 2px 8px rgb(0 0 0 / 0.12);
+          transition: transform 140ms ease-out, background-color 140ms ease-out; }
+        #nylon-pointer.down .dot { transform: scale(0.78);
+          background: color-mix(in srgb, currentColor 24%, transparent); }
+        #nylon-pointer .ring { position: absolute; inset: 0; border-radius: 50%;
+          box-shadow: inset 0 0 0 1.5px color-mix(in srgb, currentColor 45%, transparent);
+          animation: nylon-ring 480ms cubic-bezier(0.2, 0, 0, 1) forwards; }
+        @keyframes nylon-ring { from { transform: scale(0.8); opacity: 1; }
+          to { transform: scale(2.1); opacity: 0; } }`;
       const el = document.createElement("div");
       el.id = "nylon-pointer";
       el.setAttribute("aria-hidden", "true");
-      el.innerHTML =
-        '<svg width="22" height="28" viewBox="0 0 22 28" style="display:block;transform-origin:3px 3px;transition:transform 120ms ease-out"><path d="M3 2.5v20.2l5.1-4.9 3.4 7.9 3.6-1.5-3.4-7.8H19z" fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
-      Object.assign(el.style, {
-        position: "fixed",
-        left: "0",
-        top: "0",
-        zIndex: "2147483647",
-        pointerEvents: "none",
-        filter: "drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.3))",
-        transform: `translate(${x - 3}px, ${y - 3}px)`,
-        transition: `transform ${glide}ms cubic-bezier(0.3, 0, 0.2, 1)`,
-      });
+      el.innerHTML = '<div class="dot"></div>';
+      el.style.transform = `translate(${x}px, ${y}px)`;
+      el.append(style);
       document.body.append(el);
-      const arrow = el.firstElementChild as SVGElement;
       (window as unknown as Record<string, unknown>).__nylonPointer = {
         to(tx: number, ty: number) {
-          el.style.transform = `translate(${tx - 3}px, ${ty - 3}px)`;
+          el.style.opacity = "1";
+          el.style.transform = `translate(${tx}px, ${ty}px)`;
+        },
+        hide() {
+          el.style.opacity = "0";
         },
         press(down: boolean) {
-          arrow.style.transform = down ? "scale(0.82)" : "";
+          el.classList.toggle("down", down);
+          if (!down) return;
+          el.querySelector(".ring")?.remove();
+          const ring = document.createElement("div");
+          ring.className = "ring";
+          el.append(ring);
         },
       };
     },
-    { ...at, glide: POINTER_GLIDE },
+    { ...at, glide: POINTER_GLIDE, size: POINTER_SIZE },
+  );
+}
+
+async function pointer(
+  page: Page,
+  act: "to" | "hide" | "press",
+  ...args: (number | boolean)[]
+): Promise<boolean> {
+  return page.evaluate(
+    ({ act, args }) => {
+      const p = (window as unknown as Record<string, unknown>).__nylonPointer as
+        | Record<string, (...a: unknown[]) => void>
+        | undefined;
+      p?.[act](...args);
+      return Boolean(p);
+    },
+    { act, args },
   );
 }
 
 /**
- * Glide the drawn pointer to a point (CSS px), then bring the real mouse
- * there, so hover follows it. Without a drawn pointer, only the mouse moves.
+ * Glide the touch mark to a point (CSS px), then bring the real mouse
+ * there, so hover follows it. Without a mark, only the mouse moves.
  */
 async function glideTo(page: Page, x: number, y: number) {
-  const moved = await page.evaluate(
-    ({ x, y }) => {
-      const pointer = (window as unknown as Record<string, unknown>)
-        .__nylonPointer as { to: (x: number, y: number) => void } | undefined;
-      pointer?.to(x, y);
-      return Boolean(pointer);
-    },
-    { x, y },
-  );
-  if (moved) await sleep(POINTER_GLIDE);
+  if (await pointer(page, "to", x, y)) await pause(POINTER_GLIDE);
   await page.mouse.move(x * CLIP_VIEWPORT.scale, y * CLIP_VIEWPORT.scale);
 }
 
@@ -227,27 +273,23 @@ async function pointTo(page: Page, target: Locator, dx?: number) {
   await glideTo(page, x, y);
 }
 
-/** Glide to a target and click it, with the drawn pointer pressing. */
+/** Glide to a target and click it, with the touch mark pressing. */
 export async function click(page: Page, target: Locator, dx?: number) {
   await pointTo(page, target, dx);
-  const press = (down: boolean) =>
-    page.evaluate((down) => {
-      const pointer = (window as unknown as Record<string, unknown>)
-        .__nylonPointer as { press: (down: boolean) => void } | undefined;
-      pointer?.press(down);
-    }, down);
-  await press(true);
+  await pointer(page, "press", true);
   await page.mouse.down();
-  await sleep(90);
+  await pause(110);
   await page.mouse.up();
-  await press(false);
+  await pointer(page, "press", false);
 }
 
-/** Send the drawn pointer back to where it rests. */
+/** Send the touch mark back to where it came from, and fade it out there. */
 function park(scene: () => ClipScene): ClipStep["run"] {
   return async (page) => {
     const at = scene().pointer;
-    if (at) await glideTo(page, at.x, at.y);
+    if (!at) return;
+    await glideTo(page, at.x, at.y);
+    await pointer(page, "hide");
   };
 }
 
@@ -262,7 +304,10 @@ async function focusComposer(page: Page) {
 }
 
 async function typeNewTodo(page: Page) {
-  await composer(page).pressSequentially(NEW_TODO, { delay: 55 });
+  for (const key of NEW_TODO) {
+    await page.keyboard.type(key);
+    await pause(55);
+  }
 }
 
 /**
@@ -312,7 +357,6 @@ async function tick(page: Page) {
       name: `Mark “${TICKED}” done`,
     }),
   );
-  await toast(page).waitFor({ state: "visible" });
 }
 
 async function untick(page: Page) {
@@ -339,13 +383,13 @@ async function openLisbon(page: Page, glide = true) {
   if (glide) {
     // The first click selects the row, the second opens it.
     await click(page, row, 60);
-    await sleep(250);
+    await pause(250);
     await click(page, row, 60);
   } else {
     await row.click();
     await row.click();
+    await sheet(page).waitFor({ state: "visible" });
   }
-  await sheet(page).waitFor({ state: "visible" });
 }
 
 const subtask = (page: Page) =>
@@ -482,12 +526,6 @@ async function pickList(page: Page, name: string) {
   );
 }
 
-interface Frame {
-  data: Buffer;
-  /** Seconds from the first frame. */
-  t: number;
-}
-
 function frameFile(index: number): string {
   return `f${String(index).padStart(5, "0")}.jpg`;
 }
@@ -495,11 +533,34 @@ function frameFile(index: number): string {
 const sleep = (ms: number) =>
   new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
 
+/** How long, in real ms, one step may act before recordClip gives up. */
+const STEP_TIMEOUT = 20_000;
+
+/** The part of the page a clip shows, in the page's pixels. */
+function clipRegion(key: LandingClipKey) {
+  const still: LandingStill = LANDING_STILLS[LANDING_CLIPS[key].still];
+  const area = clipViewport(key);
+  return "crop" in still && still.crop
+    ? still.crop
+    : {
+        left: 0,
+        top: 0,
+        width: area.width * CLIP_VIEWPORT.scale,
+        height: area.height * CLIP_VIEWPORT.scale,
+      };
+}
+
 /**
  * Record a scene from the page as it is (loaded, settled, nothing focused)
- * into `framesDir`: one JPEG per repaint, and `frames.txt`, an ffmpeg concat
- * list that holds each frame until the next, and the last until the clip's
- * end.
+ * into `framesDir`: one JPEG of the clip's region per 1/30 s of the clip,
+ * `f00000.jpg` on, and `clip.json` with the page's background, for the
+ * loop's dip.
+ *
+ * Time is the clip's, not the wall's. The page's clock (clipPageSetup) and
+ * its CSS animations stand still while a frame is shot and while a step
+ * acts, then both move on 1/30 s, so every frame lands on time however
+ * slow the machine. A server's answer still arrives in real time, between
+ * frames.
  */
 export async function recordClip(
   page: Page,
@@ -507,6 +568,8 @@ export async function recordClip(
   framesDir: string,
 ): Promise<void> {
   const clip: LandingClip = LANDING_CLIPS[scene.clip];
+  rmSync(framesDir, { recursive: true, force: true });
+  mkdirSync(framesDir, { recursive: true });
   if (scene.pointer) {
     await installPointer(page, scene.pointer);
     await page.mouse.move(
@@ -514,61 +577,134 @@ export async function recordClip(
       scene.pointer.y * CLIP_VIEWPORT.scale,
     );
   }
-  const cdp = await page.context().newCDPSession(page);
-  const frames: Frame[] = [];
-  let first: number | undefined;
-  cdp.on("Page.screencastFrame", ({ data, metadata, sessionId }) => {
-    const stamp = metadata.timestamp ?? Date.now() / 1000;
-    first ??= stamp;
-    frames.push({ data: Buffer.from(data, "base64"), t: stamp - first });
-    cdp.send("Page.screencastFrameAck", { sessionId }).catch(() => {});
+  const background = await page.evaluate(() => {
+    for (let el: Element | null = document.body; el; el = el.parentElement) {
+      const color = getComputedStyle(el).backgroundColor;
+      if (color && color !== "rgba(0, 0, 0, 0)" && color !== "transparent")
+        return color;
+    }
+    return "rgb(255, 255, 255)";
   });
-  const area = clipViewport(scene.clip);
-  await cdp.send("Page.startScreencast", {
-    format: "jpeg",
-    quality: 95,
-    maxWidth: area.width * CLIP_VIEWPORT.scale,
-    maxHeight: area.height * CLIP_VIEWPORT.scale,
-    everyNthFrame: 1,
-  });
-  // The screencast starts with the page as it is; wait for that frame.
-  for (let i = 0; i < 100 && frames.length === 0; i++) await sleep(50);
-  if (frames.length === 0) {
-    await cdp.detach().catch(() => {});
-    throw new Error("The screencast sent no frame");
-  }
-  const start = Date.now();
-  for (const step of scene.steps) {
-    await sleep(start + step.at * 1000 - Date.now());
-    await step.run(page);
-  }
-  await sleep(start + clip.duration * 1000 - Date.now());
-  await cdp.send("Page.stopScreencast");
-  await cdp.detach().catch(() => {});
-  await page.evaluate(() => document.getElementById("nylon-pointer")?.remove());
+  writeFileSync(join(framesDir, "clip.json"), JSON.stringify({ background }));
 
-  rmSync(framesDir, { recursive: true, force: true });
-  mkdirSync(framesDir, { recursive: true });
-  const kept = frames.filter((f) => f.t < clip.duration);
-  const lines = ["ffconcat version 1.0"];
-  kept.forEach((frame, i) => {
-    const file = frameFile(i);
-    writeFileSync(join(framesDir, file), frame.data);
-    const until = kept[i + 1]?.t ?? clip.duration;
-    lines.push(`file ${file}`, `duration ${(until - frame.t).toFixed(4)}`);
-  });
-  // The concat demuxer drops the last entry's duration without a repeat.
-  lines.push(`file ${frameFile(kept.length - 1)}`);
-  writeFileSync(join(framesDir, "frames.txt"), `${lines.join("\n")}\n`);
+  const frameMs = 1000 / CLIP_FPS;
+  const total = Math.round(clip.duration * CLIP_FPS);
+  const region = clipRegion(scene.clip);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Animation.enable");
+  const stand = (playbackRate: number) =>
+    cdp.send("Animation.setPlaybackRate", { playbackRate });
+
+  // The clip's time, in ms, and the one step waiting on it.
+  let now = 0;
+  let waiting: { until: number; wake: () => void } | undefined;
+  // Settles when the steps next pause or finish, after a wake.
+  let settled: (() => void) | undefined;
+  const realPause = pause;
+  pause = (ms) =>
+    new Promise<void>((wake) => {
+      waiting = { until: now + ms, wake };
+      settled?.();
+    });
+
+  let failure: unknown;
+  const steps = (async () => {
+    for (const step of scene.steps) {
+      await pause(step.at * 1000 - now);
+      await step.run(page);
+    }
+  })()
+    .catch((err) => {
+      failure = err;
+    })
+    .finally(() => {
+      waiting = undefined;
+      settled?.();
+    });
+
+  try {
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + frameMs);
+    await stand(0);
+    for (let i = 0; i < total; i++) {
+      // Let a step whose time has come act, until it pauses again.
+      while (waiting && waiting.until <= now + 0.5) {
+        const { wake } = waiting;
+        waiting = undefined;
+        // A step that waits on the page while time stands still never
+        // pauses again: fail the clip rather than hang.
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          new Promise<void>((resolve) => {
+            settled = resolve;
+            wake();
+          }),
+          new Promise<void>((_, reject) => {
+            timer = setTimeout(
+              () =>
+                reject(
+                  new Error(
+                    `A ${scene.clip} step at ${(now / 1000).toFixed(2)}s waited on the page while its time stood still`,
+                  ),
+                ),
+              STEP_TIMEOUT,
+            );
+          }),
+        ]).finally(() => clearTimeout(timer));
+        settled = undefined;
+      }
+      if (failure) throw failure;
+      writeFileSync(
+        join(framesDir, frameFile(i)),
+        await page.screenshot({
+          type: "jpeg",
+          quality: 95,
+          caret: "initial",
+          clip: {
+            x: region.left,
+            y: region.top,
+            width: region.width,
+            height: region.height,
+          },
+        }),
+      );
+      // One frame on: the CSS animations for that long, then the clock.
+      await stand(1);
+      await sleep(frameMs);
+      await stand(0);
+      await page.clock.runFor(frameMs);
+      now += frameMs;
+    }
+  } finally {
+    pause = realPause;
+    waiting?.wake();
+    await stand(1).catch(() => {});
+    await page.clock.resume().catch(() => {});
+    await steps;
+    await cdp.detach().catch(() => {});
+    await page
+      .evaluate(() => document.getElementById("nylon-pointer")?.remove())
+      .catch(() => {});
+  }
+  if (failure) throw failure;
 }
 
 /** H.264 quality (lower is sharper and heavier); see the size test. */
-const CRF = 20;
+const CRF = 18;
+
+/** `rgb(r, g, b)` as ffmpeg's `0xRRGGBB`. */
+function ffmpegColor(css: string): string {
+  const [r, g, b] = (css.match(/\d+(\.\d+)?/g) ?? ["255", "255", "255"])
+    .slice(0, 3)
+    .map((n) => Math.round(Number(n)));
+  return `0x${[r, g, b].map((n) => n.toString(16).padStart(2, "0")).join("")}`;
+}
 
 /**
  * Encode a recorded clip (recordClip's `framesDir`) into `outDir`:
- * `<clip>-<mode>.mp4` and `@2x.mp4`, cut to the still's region and sized to
- * it, and `<clip>-<mode>-first.png`, the first frame at 2×, for the poster.
+ * `<clip>-<mode>.mp4` and `@2x.mp4`, sized to the clip's still, and
+ * `<clip>-<mode>-first.png`, the first frame at 2×, for the poster. A "dip"
+ * clip's last LANDING_CLIP_DIP seconds fade its last frames out to the
+ * page's background and its first frame back in, so it loops onto itself.
  * Needs `ffmpeg` on the PATH, built with libx264.
  */
 export function encodeClip(
@@ -579,32 +715,29 @@ export function encodeClip(
 ): void {
   const clip: LandingClip = LANDING_CLIPS[key];
   const still = LANDING_STILLS[clip.still];
-  const area = clipViewport(key);
-  const full = {
-    left: 0,
-    top: 0,
-    width: area.width * CLIP_VIEWPORT.scale,
-    height: area.height * CLIP_VIEWPORT.scale,
-  };
-  const crop = "crop" in still ? still.crop : full;
-  const cut = `crop=${crop.width}:${crop.height}:${crop.left}:${crop.top}`;
-  const input = ["-f", "concat", "-safe", "0", "-i", "frames.txt"];
-  // The last LANDING_CLIP_FADE seconds dissolve into the first frame, held,
-  // so the loop's end is its start.
-  const fadeFrames = Math.round(LANDING_CLIP_FADE * CLIP_FPS);
-  const loopFade = (size: string) =>
-    [
-      `[0:v]${cut},scale=${size}:flags=lanczos,fps=${CLIP_FPS},format=yuv420p,trim=duration=${clip.duration},setpts=PTS-STARTPTS,split[body][head]`,
-      `[head]trim=end_frame=1,loop=loop=${fadeFrames - 1}:size=1:start=0,setpts=N/${CLIP_FPS}/TB[first]`,
-      `[body][first]xfade=transition=fade:duration=${LANDING_CLIP_FADE}:offset=${clip.duration - LANDING_CLIP_FADE}[out]`,
+  const input = ["-framerate", String(CLIP_FPS), "-i", "f%05d.jpg"];
+  const { background } = JSON.parse(
+    readFileSync(join(framesDir, "clip.json"), "utf8"),
+  ) as { background: string };
+  const bg = ffmpegColor(background);
+  const half = LANDING_CLIP_DIP / 2;
+  const graph = (size: string) => {
+    const base = `[0:v]scale=${size}:flags=lanczos,format=yuv420p,trim=duration=${clip.duration},setpts=PTS-STARTPTS`;
+    if (clip.loop === "cut") return `${base}[out]`;
+    const body = clip.duration - half;
+    return [
+      `${base},split[a][b]`,
+      `[a]trim=duration=${body},fade=t=out:st=${body - half}:d=${half}:color=${bg}[body]`,
+      `[b]trim=end_frame=1,loop=loop=${Math.round(half * CLIP_FPS) - 1}:size=1:start=0,setpts=N/${CLIP_FPS}/TB,fade=t=in:st=0:d=${half}:color=${bg}[back]`,
+      "[body][back]concat=n=2:v=1:a=0[out]",
     ].join(";");
+  };
   mkdirSync(outDir, { recursive: true });
   for (const density of [1, 2] as const) {
     const out = join(
       outDir,
       `${clip.name}-${mode}${density === 2 ? "@2x" : ""}.mp4`,
     );
-    const size = `${still.width * density}:${still.height * density}`;
     execFileSync(
       "ffmpeg",
       [
@@ -613,7 +746,7 @@ export function encodeClip(
         "error",
         ...input,
         "-filter_complex",
-        loopFade(size),
+        graph(`${still.width * density}:${still.height * density}`),
         "-map",
         "[out]",
         "-t",
@@ -640,11 +773,8 @@ export function encodeClip(
       "-y",
       "-loglevel",
       "error",
-      ...input,
-      "-vf",
-      cut,
-      "-frames:v",
-      "1",
+      "-i",
+      "f00000.jpg",
       join(outDir, `${clip.name}-${mode}-first.png`),
     ],
     { cwd: framesDir, stdio: "inherit" },

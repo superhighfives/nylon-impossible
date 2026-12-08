@@ -10,7 +10,13 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -25,6 +31,7 @@ import sharp from "sharp";
 import { landingClipFiles, writeLandingClips } from "./landing";
 import {
   assertClipFont,
+  CLIP_FPS,
   CLIP_SCENES,
   CLIP_VIEWPORT,
   click,
@@ -108,7 +115,7 @@ test("Keyboard first presses each key inside the clip, lit no longer than the ga
   assert.equal(litKeyAt(keys, 0), undefined);
 });
 
-test("the drawn pointer glides to what it clicks, on the zoomed board", async () => {
+test("the touch mark glides to what it clicks, on the zoomed board", async () => {
   const browser = await chromium.launch();
   try {
     const context = await browser.newContext(
@@ -126,12 +133,14 @@ test("the drawn pointer glides to what it clicks, on the zoomed board", async ()
     await installPointer(page, { x: 100, y: 100 });
     await click(page, page.locator("#b"));
     assert.equal(await page.locator("#b").getAttribute("data-hit"), "1");
-    // The arrow's tip, 3 CSS px into its box, sits on the button's centre.
+    // The disc's centre sits on the button's centre.
     const box = await page.locator("#nylon-pointer").boundingBox();
     assert.ok(box);
     const zoom = CLIP_VIEWPORT.scale;
-    assert.ok(Math.abs(box.x / zoom + 3 - 650) <= 1, `x ${box.x / zoom}`);
-    assert.ok(Math.abs(box.y / zoom + 3 - 320) <= 1, `y ${box.y / zoom}`);
+    const x = (box.x + box.width / 2) / zoom;
+    const y = (box.y + box.height / 2) / zoom;
+    assert.ok(Math.abs(x - 650) <= 1, `x ${x}`);
+    assert.ok(Math.abs(y - 320) <= 1, `y ${y}`);
   } finally {
     await browser.close();
   }
@@ -201,8 +210,14 @@ test("records a page at 2× and writes the clip's MP4s and posters at their size
       },
       frames,
     );
+    // One frame per 1/30 s of the clip, each cut to the clip's region.
+    const add = LANDING_STILLS.add;
+    assert.ok("crop" in add);
     const first = await sharp(join(frames, "f00000.jpg")).metadata();
-    assert.equal(first.width, CLIP_VIEWPORT.width * CLIP_VIEWPORT.scale);
+    assert.equal(first.width, add.crop.width);
+    assert.equal(first.height, add.crop.height);
+    const count = readdirSync(frames).filter((f) => f.endsWith(".jpg")).length;
+    assert.equal(count, LANDING_CLIPS.add.duration * CLIP_FPS);
     const clips = join(dir, "clips");
     const out = join(dir, "out");
     encodeClip("add", "light", frames, clips);
