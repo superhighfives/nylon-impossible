@@ -39,6 +39,12 @@ final class ComposerTraceTests: XCTestCase {
 
     private var window: UIWindow?
 
+    /// Wait the whole time: one run(until:) returns after the first event.
+    private func wait(_ seconds: TimeInterval) {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end { RunLoop.main.run(until: min(end, Date().addingTimeInterval(0.01))) }
+    }
+
     override func tearDown() {
         window?.isHidden = true
         window = nil
@@ -101,10 +107,10 @@ final class ComposerTraceTests: XCTestCase {
         return draft.log.joined(separator: " | ")
     }
 
-    /// After dictation, the draft is written as `writes` says (seconds to
-    /// wait before each, then the value), as a send might clear it. `focus`
-    /// drops the field's focus and takes it back after the writes.
-    private func strategy(_ writes: [(TimeInterval, String)], focus: Bool = false) throws -> String {
+    /// Dictate, let it settle for `settle`, then clear as `writes` says
+    /// (seconds to wait before each, then the value), or with the real
+    /// resync, or by dropping and taking back focus. True if it cleared.
+    private func clears(settle: TimeInterval, writes: [(TimeInterval, String)], resync: Bool = false, refocus: Bool = false) throws -> Bool {
         let draft = Draft()
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)
@@ -112,84 +118,53 @@ final class ComposerTraceTests: XCTestCase {
         window.rootViewController = UIHostingController(rootView: Host(draft: draft))
         window.makeKeyAndVisible()
         self.window = window
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        wait(0.3)
         let field = try XCTUnwrap(textView(in: window))
         XCTAssertTrue(field.becomeFirstResponder())
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        wait(0.3)
         field.setMarkedText("Composition", selectedRange: NSRange(location: 11, length: 0))
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        wait(0.3)
         field.unmarkText()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-        for (wait, value) in writes {
-            if wait > 0 { RunLoop.main.run(until: Date().addingTimeInterval(wait)) }
+        wait(settle)
+        for (pause, value) in writes {
+            if pause > 0 { wait(pause) }
             draft.text = value
         }
-        if focus {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        if resync { Composer.resync(text: Bindable(draft).text) }
+        if refocus {
+            wait(0.02)
             _ = field.resignFirstResponder()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+            wait(0.02)
             _ = field.becomeFirstResponder()
         }
-        watch(field, draft, "after", seconds: 1)
-        let out = "final draft=\(draft.text.debugDescription) field=\((field.text ?? "nil").debugDescription) focused=\(field.isFirstResponder)"
+        wait(0.6)
+        let cleared = draft.text.isEmpty && field.text == ""
         window.isHidden = true
         self.window = nil
-        return out
+        return cleared
     }
 
-    /// The real resync, as `send` calls it, after dictation.
-    private func realResync() throws -> String {
-        let draft = Draft()
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
-        let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 400, height: 400)
-        window.rootViewController = UIHostingController(rootView: Host(draft: draft))
-        window.makeKeyAndVisible()
-        self.window = window
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-        let field = try XCTUnwrap(textView(in: window))
-        XCTAssertTrue(field.becomeFirstResponder())
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-        field.setMarkedText("Composition", selectedRange: NSRange(location: 11, length: 0))
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-        field.unmarkText()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-        draft.text = ""
-        Composer.resync(text: Bindable(draft).text)
-        watch(field, draft, "after", seconds: 1)
-        let out = "final draft=\(draft.text.debugDescription) field=\((field.text ?? "nil").debugDescription)"
-        window.isHidden = true
-        self.window = nil
-        return out
-    }
-
-    func testTraceSendStrategies() throws {
-        let strategies: [(String, [(TimeInterval, String)], Bool)] = [
-            ("b space 10ms apart", [(0, ""), (0.01, " "), (0.01, "")], false),
-            ("r space 50ms apart", [(0, ""), (0.05, " "), (0.05, "")], false),
-            ("c space then 150ms", [(0, ""), (0.01, " "), (0.15, "")], false),
-            ("x letter 10ms apart", [(0, ""), (0.01, "x"), (0.01, "")], false),
-            ("w space twice", [(0, ""), (0.01, " "), (0.01, ""), (0.15, " "), (0.01, "")], false),
-            ("g clear, refocus", [(0, "")], true),
+    func testTraceRobust() throws {
+        let cases: [(String, [(TimeInterval, String)], Bool, Bool)] = [
+            ("clear", [(0, "")], false, false),
+            ("real resync", [(0, "")], true, false),
+            ("space 50ms apart", [(0, ""), (0.05, " "), (0.05, "")], false, false),
+            ("space then 150ms", [(0, ""), (0.05, " "), (0.15, "")], false, false),
+            ("words back, then clear", [(0, ""), (0.05, "Composition"), (0.05, "")], false, false),
+            ("words back at once, then clear", [(0, ""), (0, "Composition"), (0.05, "")], false, false),
+            ("clear, refocus", [(0, "")], false, true),
         ]
         var lines: [String] = []
-        for (name, writes, focus) in strategies {
-            var cleared = 0
-            var last = ""
-            for _ in 0..<5 {
-                last = try strategy(writes, focus: focus)
-                if last.contains("draft=\"\" field=\"\"") { cleared += 1 }
+        for settle in [0.3, 1.0] {
+            for (name, writes, resync, refocus) in cases {
+                var n = 0
+                for _ in 0..<5 {
+                    if try clears(settle: settle, writes: writes, resync: resync, refocus: refocus) { n += 1 }
+                }
+                lines.append("<settle \(settle) \(name)> \(n)/5")
             }
-            lines.append("<\(name)> \(cleared)/5 cleared, last: \(last)")
         }
-        var real = 0
-        var lastReal = ""
-        for _ in 0..<5 {
-            lastReal = try realResync()
-            if lastReal.contains("draft=\"\" field=\"\"") { real += 1 }
-        }
-        lines.append("<real Composer.resync> \(real)/5 cleared, last: \(lastReal)")
-        XCTFail("ROBUST: " + lines.joined(separator: " || "))
+        XCTFail("ROBUST2: " + lines.joined(separator: " || "))
     }
 
     func testTraceDictatedReturn() throws {
