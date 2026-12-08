@@ -14,6 +14,15 @@ export function dueInSentence(label: string): string {
 }
 
 /**
+ * A due label said on its own: "Due today", "Due Fri". Overdue already says
+ * what it is ("3 days overdue"). The open todo's Due row and the row's
+ * spoken meta line.
+ */
+export function duePhrase(label: { text: string; overdue: boolean }): string {
+  return label.overdue ? label.text : `Due ${dueInSentence(label.text)}`;
+}
+
+/**
  * The "Added to …" toast, worded the same on the web composer, Gmail and
  * (in Swift, `ToastCopy.added`) the apps: "Added to someday", "3 todos added
  * to Groceries", "Added to this week · due Fri". `list` is the list's name

@@ -29,6 +29,14 @@ describe("DetailSheet", () => {
     ["phone", undefined],
     ["column", "column"],
   ] as const)("Due, %s", (_, variant) => {
+    // The fixtures' dates are days from NOW: on the real clock "tomorrow"
+    // has long since gone overdue.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(NOW);
+    });
+    afterEach(() => vi.useRealTimers());
+
     function openDue(dueDate: string | null) {
       const save = vi.fn();
       const container = document.createElement("div");
@@ -70,44 +78,39 @@ describe("DetailSheet", () => {
     });
 
     it("says Due before the day, so it doesn't read as the List", () => {
-      vi.useFakeTimers({ toFake: ["Date"] });
-      vi.setSystemTime(NOW);
-      try {
-        const cases = [
-          [null, "Due"],
-          [dueIn(0), "Due today"],
-          [dueIn(1), "Due tomorrow"],
-          [dueIn(5), "Due Fri"],
-          [dueIn(12), "Due Oct 30"],
-          [dueIn(-3), "3 days overdue"],
-        ] as const;
-        for (const [dueDate, text] of cases) {
-          const container = document.createElement("div");
-          document.body.appendChild(container);
-          const { unmount } = render(
-            <DetailSheet
-              todo={makeTodo({ dueDate })}
-              subtasks={[]}
-              listTargets={[]}
-              listName={() => "Today"}
-              listInSentence={() => "today"}
-              timeZone="UTC"
-              actions={
-                { save: vi.fn(), destroy: vi.fn() } as unknown as TodoActions
-              }
-              onClose={vi.fn()}
-              variant={variant}
-              container={variant ? container : undefined}
-              animated={false}
-            />,
-          );
-          const button = screen.getByRole("button", { name: /^Due/ });
-          expect(button).toHaveTextContent(new RegExp(`^${text}$`));
-          unmount();
-          container.remove();
-        }
-      } finally {
-        vi.useRealTimers();
+      const cases = [
+        [null, "Due"],
+        [dueIn(0), "Due today"],
+        [dueIn(1), "Due tomorrow"],
+        [dueIn(5), "Due Fri"],
+        [dueIn(12), "Due Oct 30"],
+        [dueIn(-3), "3 days overdue"],
+      ] as const;
+      for (const [dueDate, text] of cases) {
+        const container = document.createElement("div");
+        document.body.appendChild(container);
+        const { unmount } = render(
+          <DetailSheet
+            todo={makeTodo({ dueDate })}
+            subtasks={[]}
+            listTargets={[]}
+            listName={() => "Today"}
+            listInSentence={() => "today"}
+            timeZone="UTC"
+            actions={
+              { save: vi.fn(), destroy: vi.fn() } as unknown as TodoActions
+            }
+            onClose={vi.fn()}
+            variant={variant}
+            container={variant ? container : undefined}
+            animated={false}
+          />,
+        );
+        // Its name is what it says, so a screen reader hears the same.
+        const button = screen.getByRole("button", { name: text });
+        expect(button).toHaveTextContent(new RegExp(`^${text}$`));
+        unmount();
+        container.remove();
       }
     });
 
