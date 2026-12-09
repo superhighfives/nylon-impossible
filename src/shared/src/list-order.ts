@@ -1,3 +1,9 @@
+/**
+ * Reordering your lists: the positions a drag or ⌥↑/⌥↓ writes. The web
+ * and the iPhone (`Utils/ListOrder.swift`) both use this rule, held together
+ * by `list-order-fixtures.json`; change the two together.
+ */
+
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 
 interface Positioned {
@@ -13,8 +19,8 @@ export interface ListMove {
 
 /**
  * The positions that put list `id` at slot `to` among the *other* lists in
- * `lists` (your lists, in order), as the iPhone's `reorderList` does: one
- * new position between its new neighbours. Empty when it's already there.
+ * `lists` (your lists, in order): one new position between its new
+ * neighbours. Empty when it's already there.
  *
  * Lists with tied positions (made elsewhere with the same one) have no key
  * between them, so then every list is numbered afresh in the new order, and
@@ -52,18 +58,14 @@ export function listMoves<T extends Positioned>(
 
 /**
  * ⌥↑ (-1) and ⌥↓ (1): list `id` one place up or down. Empty past the first
- * or last of your lists.
+ * or last of your lists: `listMoves` clamps that slot back to the list's own.
  */
 export function stepMoves<T extends Positioned>(
   lists: T[],
   id: string,
   delta: 1 | -1,
 ): ListMove[] {
-  const from = lists.findIndex((l) => l.id === id);
-  if (from < 0) return [];
-  const to = from + delta;
-  if (to < 0 || to >= lists.length) return [];
-  return listMoves(lists, id, to);
+  return listMoves(lists, id, lists.findIndex((l) => l.id === id) + delta);
 }
 
 /** `lists` with `moves`' positions written in. */

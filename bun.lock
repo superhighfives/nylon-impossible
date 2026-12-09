@@ -73,6 +73,7 @@
       "name": "@nylon-impossible/shared",
       "dependencies": {
         "drizzle-orm": "^0.45.2",
+        "fractional-indexing": "^4.0.0",
       },
       "devDependencies": {
         "@tanstack/oracles": "^0.0.1",

@@ -163,9 +163,11 @@ final class MockAPIService: APIProviding {
 
     var updateListError: Error?
     var lastUpdateList: (id: String, name: String?, position: String?)?
+    var updateListCalls: [(id: String, name: String?, position: String?)] = []
 
     func updateList(id: String, name: String?, position: String?) async throws -> APIList {
         lastUpdateList = (id, name, position)
+        updateListCalls.append((id, name, position))
         if let error = updateListError { throw error }
         let now = Date()
         return APIList(

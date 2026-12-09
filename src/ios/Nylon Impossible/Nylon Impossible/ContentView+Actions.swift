@@ -88,15 +88,14 @@ extension ContentView {
 
     func reorderCollections(from source: IndexSet, to destination: Int) {
         guard let apiService = syncService.apiService else { return }
-        var ordered = collections
+        let before = collections
+        var ordered = before
         let moved = source.map { ordered[$0] }
         ordered.move(fromOffsets: source, toOffset: destination)
-        guard let list = moved.first, let index = ordered.firstIndex(where: { $0.id == list.id }) else { return }
-        let prev = index > 0 ? ordered[index - 1] : nil
-        let next = index < ordered.count - 1 ? ordered[index + 1] : nil
+        guard let list = moved.first, let slot = ordered.firstIndex(where: { $0.id == list.id }) else { return }
         Task {
             do {
-                try await viewModel.reorderList(list, prev: prev, next: next, apiService: apiService)
+                try await viewModel.reorderList(list, to: slot, among: before, apiService: apiService)
                 syncService.syncAfterAction()
             } catch {
                 actions.toasts.showError("Couldn’t save the new order")

@@ -7,6 +7,7 @@ import {
   EMPTY_NEXT,
   waitingIn,
 } from "@nylon-impossible/shared";
+import { stepMoves } from "@nylon-impossible/shared/list-order";
 import { useHydrated } from "@tanstack/react-router";
 import { generateKeyBetween } from "fractional-indexing";
 import { List } from "lucide-react";
@@ -42,7 +43,6 @@ import {
   useReorderLists,
   useUpdateList,
 } from "@/hooks/useLists";
-import { stepMoves } from "@/lib/listOrder";
 import { savedTodoId } from "@/lib/pending-todos";
 import { messageFromError, toast } from "@/lib/toast";
 import type { SerializedList, TodoWithUrls } from "@/types/database";
