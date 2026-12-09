@@ -382,43 +382,17 @@ struct Composer: View {
     }
 
     /// The send button. After dictation (or any keyboard that composes, like
-    /// Japanese), the field ignores the first change it's given, so clearing
-    /// the draft left the sent words in it (#973). Return doesn't need this:
-    /// its own key is the change the field takes after dictation, and the
-    /// clear then lands.
+    /// Japanese), the field drops the change that clears the draft, so the
+    /// sent words stayed in it (#973). Writing the draft again from here
+    /// cleared it only some of the time on CI (#974). Dropping focus and
+    /// taking it back makes the field read the empty draft, every time.
+    /// Return doesn't need this: its own key is the change the field takes
+    /// after dictation, and the clear then lands.
     private func send() {
         submit()
-        if text.isEmpty { Self.resync(text: $text) }
-    }
-
-    /// How long resync waits before writing the space, and before each
-    /// clear of it. A clear 100 ms after the space was lost, and the space
-    /// stayed; 150 ms got through on every probe on CI's simulator (#974).
-    static let resyncDelay = 0.05
-    static let resyncClearDelay = 0.15
-
-    /// Writes the cleared draft again, by way of a space: after dictation the
-    /// field takes the second change it's given. `hasDraft` ignores the
-    /// space, so the send button doesn't flash. Each step stands down if the
-    /// user has typed in the meantime.
-    static func resync(text: Binding<String>) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + resyncDelay) {
-            guard text.wrappedValue.isEmpty else { return }
-            text.wrappedValue = " "
-            clearSpace(text, tries: 3)
-        }
-    }
-
-    /// Clears the space resync wrote. The field reports the space back a
-    /// moment after it draws it, and a clear made before that is undone: on
-    /// CI's simulator a fixed wait left the space about half the time
-    /// (#974). So it looks again, and clears again while the space is back.
-    private static func clearSpace(_ text: Binding<String>, tries: Int) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + resyncClearDelay) {
-            guard text.wrappedValue == " " else { return }
-            text.wrappedValue = ""
-            if tries > 1 { clearSpace(text, tries: tries - 1) }
-        }
+        guard text.isEmpty else { return }
+        isFocused = false
+        focusRequested = true
     }
 
     private func takeFocusIfRequested() {

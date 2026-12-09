@@ -50,8 +50,8 @@ final class ComposerClearTests: XCTestCase {
     }
 
     /// Let the main run loop go for `seconds`. One `run(until:)` returns
-    /// after the first event it handles, so a resync's second write could
-    /// land after the test had already looked.
+    /// after the first event it handles, so a later step could land after
+    /// the test had already looked.
     private func spin(_ seconds: TimeInterval = 0.3) {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end {
@@ -88,38 +88,51 @@ final class ComposerClearTests: XCTestCase {
         spin()
     }
 
-    /// The send button's path (`send`): `submit` adds the draft (the host
-    /// clears it), then resyncs. A unit test can't tap a SwiftUI button, so
-    /// this takes the same two steps. Without the resync the field keeps
-    /// "Composition", as in #973's screenshot; with both of its writes in one
-    /// turn it kept a space.
+    /// The composer's own send button, found the way VoiceOver finds it.
+    private func sendButton() throws -> NSObject {
+        let window = try XCTUnwrap(window)
+        return try XCTUnwrap(element(labeled: "Add todo", in: window), "No send button")
+    }
+
+    private func element(labeled label: String, in node: NSObject) -> NSObject? {
+        if node.accessibilityLabel == label { return node }
+        var children = (node.accessibilityElements ?? []).compactMap { $0 as? NSObject }
+        let count = node.accessibilityElementCount()
+        if count != NSNotFound {
+            children += (0..<count).compactMap { node.accessibilityElement(at: $0) as? NSObject }
+        }
+        children += (node as? UIView)?.subviews ?? []
+        return children.lazy.compactMap { self.element(labeled: label, in: $0) }.first
+    }
+
+    /// #973's path: dictate, then tap send. Without the fix the field kept
+    /// "Composition", as in the issue's screenshot.
     func testDictatedTodoClearsTheFieldOnSend() throws {
         let (draft, field) = try focusedComposer()
         dictate("Composition", into: field)
-        draft.text = ""
-        Composer.resync(text: Bindable(draft).text)
-        // Long enough for the resync's checks.
+        XCTAssertTrue(try sendButton().accessibilityActivate())
         spin(1)
 
+        XCTAssertEqual(draft.added, ["Composition"])
         XCTAssertEqual(draft.text, "")
         XCTAssertEqual(field.text, "", "The added todo's words stayed in the field")
+        XCTAssertTrue(field.isFirstResponder, "The field lost focus after send")
     }
 
-    /// The resync never leaves its space behind when nothing was dictated.
     func testTypedTodoClearsTheFieldOnSend() throws {
         let (draft, field) = try focusedComposer()
         field.insertText("Composition")
         spin()
-        draft.text = ""
-        Composer.resync(text: Bindable(draft).text)
-        // Long enough for the resync's checks.
+        XCTAssertTrue(try sendButton().accessibilityActivate())
         spin(1)
 
+        XCTAssertEqual(draft.added, ["Composition"])
         XCTAssertEqual(draft.text, "")
         XCTAssertEqual(field.text, "")
+        XCTAssertTrue(field.isFirstResponder, "The field lost focus after send")
     }
 
-    /// Return clears without a resync; one here left a space (#974).
+    /// Return clears without a refocus.
     func testDictatedTodoClearsTheFieldOnReturn() throws {
         let (draft, field) = try focusedComposer()
         dictate("Composition", into: field)
@@ -141,16 +154,6 @@ final class ComposerClearTests: XCTestCase {
         XCTAssertEqual(draft.added, ["Composition"])
         XCTAssertEqual(draft.text, "")
         XCTAssertEqual(field.text, "")
-    }
-
-    func testResyncLeavesWhatWasTypedSinceAlone() {
-        var value = ""
-        let text = Binding(get: { value }, set: { value = $0 })
-        Composer.resync(text: text)
-        value = "N"
-        spin()
-
-        XCTAssertEqual(value, "N")
     }
 }
 #endif
