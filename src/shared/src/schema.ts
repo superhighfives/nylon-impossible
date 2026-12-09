@@ -12,7 +12,7 @@ import {
 // repeats, the day of the month it falls on (1–31), so a repeat on the 31st
 // comes back on the 31st after a short month clamps it to the 30th or 28th.
 // Older rows have no `day`; their due date's day stands in until the next
-// write records it (`repeatDayFor`). The JSON shape leaves room for future
+// write records it (`withRepeatDay`). The JSON shape leaves room for future
 // fields (interval, byDay, etc.) without a migration.
 export type RecurrenceFrequency = "daily" | "weekly" | "monthly" | "yearly";
 export type Recurrence = { frequency: RecurrenceFrequency; day?: number };

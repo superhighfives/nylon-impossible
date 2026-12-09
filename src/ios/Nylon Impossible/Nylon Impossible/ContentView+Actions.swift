@@ -197,7 +197,7 @@ extension ContentView {
     func applyScreenRoute() {
         guard let route = screenRoute else { return }
         switch route {
-        case .today, .overnight, .loading, .empty, .syncerror, .perf: viewModel.page = .today
+        case .today, .todaydone, .overnight, .loading, .empty, .syncerror, .perf: viewModel.page = .today
         case .toast, .toasterror:
             viewModel.page = .today
             #if DEBUG

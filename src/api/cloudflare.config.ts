@@ -72,6 +72,11 @@ function productionEnv(mode: string | undefined) {
     USER_SYNC,
     V1_RATE_LIMIT,
     USER_RATE_LIMIT,
+    // A declaration, not a value: production's is a Worker secret (cf
+    // workers secrets update), and local dev reads it from .dev.vars, .env
+    // or the environment. Undeclared, cf passes nothing, and every signed-in
+    // route answered 401 (the web composer's adds, since #948).
+    CLERK_SECRET_KEY: bindings.secret(),
   };
 }
 
