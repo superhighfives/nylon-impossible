@@ -123,7 +123,7 @@ import {
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 
-dotenv.config({ path: join(SCRIPT_DIR, ".dev.vars") });
+dotenv.config({ path: join(SCRIPT_DIR, ".env") });
 
 const WORKSPACE_ROOT = resolve(SCRIPT_DIR, "../..");
 const SOURCE_DIR = join(SCRIPT_DIR, "source");

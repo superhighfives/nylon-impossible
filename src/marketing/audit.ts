@@ -27,7 +27,7 @@ import dotenv from "dotenv";
 import type { Browser, BrowserContext, Page } from "playwright";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
-dotenv.config({ path: join(SCRIPT_DIR, ".dev.vars") });
+dotenv.config({ path: join(SCRIPT_DIR, ".env") });
 
 const BASE = process.env.MARKETING_WEB_URL ?? "http://127.0.0.1:3000";
 const outArg = process.argv.indexOf("--out");
