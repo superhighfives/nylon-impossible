@@ -10,6 +10,8 @@
     "./schema": "./src/schema.ts",
     "./recurrence": "./src/recurrence.ts",
     "./recurrence-test-fixtures": "./src/recurrence-test-fixtures.ts",
+    "./list-order": "./src/list-order.ts",
+    "./list-order-fixtures.json": "./src/list-order-fixtures.json",
     "./todo-date": "./src/todo-date.ts",
     "./todo-date-fixtures.json": "./src/todo-date-fixtures.json",
     "./addon-state": "./src/addon-state.ts",
@@ -24,11 +26,12 @@
     "./todo-rules": "./src/todo-rules.ts"
   },
   "scripts": {
-    "oracles": "oracle-gaps --package . --source src/todo-date.ts,src/due-date.ts,src/recurrence.ts --seed 20261205",
+    "oracles": "oracle-gaps --package . --source src/todo-date.ts,src/due-date.ts,src/recurrence.ts,src/list-order.ts --seed 20261205",
     "typecheck:oracles": "tsc -p tsconfig.oracles.json"
   },
   "dependencies": {
-    "drizzle-orm": "^0.45.2"
+    "drizzle-orm": "^0.45.2",
+    "fractional-indexing": "^4.0.0"
   },
   "devDependencies": {
     "@tanstack/oracles": "^0.0.1",

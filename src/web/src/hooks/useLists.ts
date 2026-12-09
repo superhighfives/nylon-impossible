@@ -1,3 +1,4 @@
+import { applyMoves, type ListMove } from "@nylon-impossible/shared/list-order";
 import {
   queryOptions,
   useMutation,
@@ -5,7 +6,6 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useWebSocketSync } from "@/hooks/useWebSocket";
-import { applyMoves, type ListMove } from "@/lib/listOrder";
 import {
   listCreateFailed,
   listCreateSaved,

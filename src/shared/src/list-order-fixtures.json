@@ -1,0 +1,409 @@
+{
+  "cases": [
+    {
+      "name": "to the first place",
+      "lists": [
+        {
+          "id": "l0",
+          "position": "a0"
+        },
+        {
+          "id": "l1",
+          "position": "a1"
+        },
+        {
+          "id": "l2",
+          "position": "a2"
+        },
+        {
+          "id": "l3",
+          "position": "a3"
+        }
+      ],
+      "id": "l3",
+      "to": 0,
+      "expected": [
+        {
+          "id": "l3",
+          "position": "Zz"
+        }
+      ]
+    },
+    {
+      "name": "between its new neighbours",
+      "lists": [
+        {
+          "id": "l0",
+          "position": "a0"
+        },
+        {
+          "id": "l1",
+          "position": "a1"
+        },
+        {
+          "id": "l2",
+          "position": "a2"
+        },
+        {
+          "id": "l3",
+          "position": "a3"
+        }
+      ],
+      "id": "l0",
+      "to": 2,
+      "expected": [
+        {
+          "id": "l0",
+          "position": "a2V"
+        }
+      ]
+    },
+    {
+      "name": "to the last place",
+      "lists": [
+        {
+          "id": "l0",
+          "position": "a0"
+        },
+        {
+          "id": "l1",
+          "position": "a1"
+        },
+        {
+          "id": "l2",
+          "position": "a2"
+        },
+        {
+          "id": "l3",
+          "position": "a3"
+        }
+      ],
+      "id": "l1",
+      "to": 3,
+      "expected": [
+        {
+          "id": "l1",
+          "position": "a4"
+        }
+      ]
+    },
+    {
+      "name": "one place up",
+      "lists": [
+        {
+          "id": "l0",
+          "position": "a0"
+        },
+        {
+          "id": "l1",
+          "position": "a1"
+        },
+        {
+          "id": "l2",
+          "position": "a2"
+        }
+      ],
+      "id": "l1",
+      "to": 0,
+      "expected": [
+        {
+          "id": "l1",
+          "position": "Zz"
+        }
+      ]
+    },
+    {
+      "name": "between fractional keys",
+      "lists": [
+        {
+          "id": "l0",
+          "position": "a0"
+        },
+        {
+          "id": "l1",
+          "position": "a0V"
+        },
+        {
+          "id": "l2",
+          "position": "a1"
+        },
+        {
+          "id": "l3",
+          "position": "a1V"
+        }
+      ],
+      "id": "l3",
+      "to": 1,
+      "expected": [
+        {
+          "id": "l3",
+          "position": "a0G"
+        }
+      ]
+    },
+    {
+      "name": "already in that slot",
+      "lists": [
+        {
+          "id": "l0",
+          "position": "a0"
+        },
+        {
+          "id": "l1",
+          "position": "a1"
+        },
+        {
+          "id": "l2",
+          "position": "a2"
+        }
+      ],
+      "id": "l1",
+      "to": 1,
+      "expected": []
+    },
+    {
+      "name": "not one of your lists",
+      "lists": [
+        {
+          "id": "l0",
+          "position": "a0"
+        },
+        {
+          "id": "l1",
+          "position": "a1"
+        },
+        {
+          "id": "l2",
+          "position": "a2"
+        }
+      ],
+      "id": "nope",
+      "to": 0,
+      "expected": []
+    },
+    {
+      "name": "a slot past the end means last",
+      "lists": [
+        {
+          "id": "l0",
+          "position": "a0"
+        },
+        {
+          "id": "l1",
+          "position": "a1"
+        },
+        {
+          "id": "l2",
+          "position": "a2"
+        }
+      ],
+      "id": "l0",
+      "to": 99,
+      "expected": [
+        {
+          "id": "l0",
+          "position": "a3"
+        }
+      ]
+    },
+    {
+      "name": "a slot before the start means first",
+      "lists": [
+        {
+          "id": "l0",
+          "position": "a0"
+        },
+        {
+          "id": "l1",
+          "position": "a1"
+        },
+        {
+          "id": "l2",
+          "position": "a2"
+        }
+      ],
+      "id": "l2",
+      "to": -3,
+      "expected": [
+        {
+          "id": "l2",
+          "position": "Zz"
+        }
+      ]
+    },
+    {
+      "name": "between two lists added on two devices (tied)",
+      "lists": [
+        {
+          "id": "Home",
+          "position": "a0"
+        },
+        {
+          "id": "Work",
+          "position": "a1"
+        },
+        {
+          "id": "Trip",
+          "position": "a2"
+        },
+        {
+          "id": "Gym",
+          "position": "a2"
+        }
+      ],
+      "id": "Home",
+      "to": 2,
+      "expected": [
+        {
+          "id": "Work",
+          "position": "a0"
+        },
+        {
+          "id": "Trip",
+          "position": "a1"
+        },
+        {
+          "id": "Home",
+          "position": "a2"
+        },
+        {
+          "id": "Gym",
+          "position": "a3"
+        }
+      ]
+    },
+    {
+      "name": "between tied lists, every list tied",
+      "lists": [
+        {
+          "id": "l0",
+          "position": "a0"
+        },
+        {
+          "id": "l1",
+          "position": "a0"
+        },
+        {
+          "id": "l2",
+          "position": "a0"
+        }
+      ],
+      "id": "l2",
+      "to": 1,
+      "expected": [
+        {
+          "id": "l2",
+          "position": "a1"
+        },
+        {
+          "id": "l1",
+          "position": "a2"
+        }
+      ]
+    },
+    {
+      "name": "between tied lists at the start, only changed positions sent",
+      "lists": [
+        {
+          "id": "l0",
+          "position": "a0"
+        },
+        {
+          "id": "l1",
+          "position": "a0"
+        },
+        {
+          "id": "l2",
+          "position": "a1"
+        }
+      ],
+      "id": "l2",
+      "to": 1,
+      "expected": [
+        {
+          "id": "l1",
+          "position": "a2"
+        }
+      ]
+    },
+    {
+      "name": "a tie elsewhere doesn't renumber",
+      "lists": [
+        {
+          "id": "l0",
+          "position": "a0"
+        },
+        {
+          "id": "l1",
+          "position": "a1"
+        },
+        {
+          "id": "l2",
+          "position": "a1"
+        },
+        {
+          "id": "l3",
+          "position": "a2"
+        }
+      ],
+      "id": "l0",
+      "to": 3,
+      "expected": [
+        {
+          "id": "l0",
+          "position": "a3"
+        }
+      ]
+    },
+    {
+      "name": "before a tied first pair",
+      "lists": [
+        {
+          "id": "l0",
+          "position": "a0"
+        },
+        {
+          "id": "l1",
+          "position": "a0"
+        },
+        {
+          "id": "l2",
+          "position": "a1"
+        }
+      ],
+      "id": "l2",
+      "to": 0,
+      "expected": [
+        {
+          "id": "l2",
+          "position": "Zz"
+        }
+      ]
+    },
+    {
+      "name": "after a tied last pair",
+      "lists": [
+        {
+          "id": "l0",
+          "position": "a0"
+        },
+        {
+          "id": "l1",
+          "position": "a1"
+        },
+        {
+          "id": "l2",
+          "position": "a1"
+        }
+      ],
+      "id": "l0",
+      "to": 2,
+      "expected": [
+        {
+          "id": "l0",
+          "position": "a2"
+        }
+      ]
+    }
+  ]
+}

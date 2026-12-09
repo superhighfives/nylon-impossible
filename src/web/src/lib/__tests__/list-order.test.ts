@@ -1,6 +1,12 @@
+import {
+  applyMoves,
+  type ListMove,
+  listMoves,
+  stepMoves,
+} from "@nylon-impossible/shared/list-order";
+import fixtures from "@nylon-impossible/shared/list-order-fixtures.json";
 import { describe, expect, it } from "vitest";
 import { byPosition } from "../dragOrder";
-import { applyMoves, listMoves, stepMoves } from "../listOrder";
 
 const lists = (...positions: string[]) =>
   positions.map((position, i) => ({ id: `l${i}`, position }));
@@ -69,4 +75,30 @@ describe("stepMoves", () => {
     expect(stepMoves(three, "l0", -1)).toEqual([]);
     expect(stepMoves(three, "l2", 1)).toEqual([]);
   });
+});
+
+// The same JSON drives ListOrderTests.swift, so a drag on the web and on the
+// iPhone writes the same positions.
+interface ListOrderFixture {
+  name: string;
+  lists: ListMove[];
+  id: string;
+  to: number;
+  expected: ListMove[];
+}
+
+describe("listMoves fixtures", () => {
+  const cases = (fixtures as { cases: ListOrderFixture[] }).cases;
+
+  it("has at least 10 shared cases", () => {
+    expect(cases.length).toBeGreaterThanOrEqual(10);
+  });
+
+  for (const fixture of cases) {
+    it(fixture.name, () => {
+      expect(listMoves(fixture.lists, fixture.id, fixture.to)).toEqual(
+        fixture.expected,
+      );
+    });
+  }
 });

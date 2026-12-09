@@ -6,6 +6,7 @@ import {
   type DragStartEvent,
   useDraggable,
 } from "@dnd-kit/core";
+import { type ListMove, listMoves } from "@nylon-impossible/shared/list-order";
 import {
   type CSSProperties,
   type RefObject,
@@ -17,7 +18,6 @@ import {
 import { useHints } from "@/hooks/useHints";
 import { gapTop, partOffset, type RowSpan, slotAt } from "@/lib/dragOrder";
 import { isTouchEvent } from "@/lib/dragSensors";
-import { type ListMove, listMoves } from "@/lib/listOrder";
 import { SETTLE_TTL_MS, settleTiming } from "./settle";
 import {
   landingSwing,

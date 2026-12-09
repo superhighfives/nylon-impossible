@@ -247,21 +247,26 @@ final class TodoViewModel {
         list.updatedAt = api.updatedAt
     }
 
-    /// Reorder a custom list among its neighbors. System lists stay pinned to
-    /// their fixed first-three position (`TodoListModel.systemSortIndex`), so
-    /// this is a no-op for them.
+    /// Move a custom list to slot `to` among the other `collections` (your
+    /// custom lists, in order), saving each position `ListOrder.moves`
+    /// returns: usually one, every list's when its new neighbours are tied.
+    /// System lists stay pinned to their fixed first-three position
+    /// (`TodoListModel.systemSortIndex`), so this is a no-op for them.
     @MainActor
     func reorderList(
         _ list: TodoListModel,
-        prev: TodoListModel?,
-        next: TodoListModel?,
+        to slot: Int,
+        among collections: [TodoListModel],
         apiService: any APIProviding
     ) async throws {
         guard list.kind == "custom" else { return }
-        let newPosition = generateKeyBetween(prev?.position, next?.position)
-        let api = try await apiService.updateList(id: list.id, name: nil, position: newPosition)
-        list.position = api.position
-        list.updatedAt = api.updatedAt
+        let moves = ListOrder.moves(collections.map { ($0.id, $0.position) }, id: list.id, to: slot)
+        for move in moves {
+            guard let moved = collections.first(where: { $0.id == move.id }) else { continue }
+            let api = try await apiService.updateList(id: move.id, name: nil, position: move.position)
+            moved.position = api.position
+            moved.updatedAt = api.updatedAt
+        }
     }
 
     /// Delete a custom list. The server cascade-deletes any todos still in it
