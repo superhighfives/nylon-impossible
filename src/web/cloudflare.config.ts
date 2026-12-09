@@ -67,6 +67,12 @@ export default defineConfig(({ isPreview, mode }) => ({
             id: "8a5277a7-a021-4281-a643-1511d3b941f8",
           }),
           USER_RATE_LIMIT,
+          // Declared, never valued: production's is a Worker secret (cf
+          // workers secrets update), and local dev reads it from .dev.vars,
+          // .env or the environment. Undeclared, cf passes nothing, and every
+          // server render threw "Missing secretKey" (the marketing capture's
+          // sign-in, since #948).
+          CLERK_SECRET_KEY: bindings.secret(),
         },
   },
 }));

@@ -25,6 +25,10 @@
  *                  route's window at 2×. The Mac mini runs this after the
  *                  iOS captures, as a step of its own, so a Mac failure never
  *                  holds the iPhone set back. --web puts them on the desktop.
+ *   --landing      The landing page's media alone: capture the web (its shots,
+ *                  the landing states and clips), then write output/landing/.
+ *                  Publishes nothing. Run it on macOS, where the board's text
+ *                  is SF; copy output/landing/ over src/web/public/images/landing/.
  *   --skip-ios     Use the iOS screenshots already in source/ and never start
  *                  a simulator; a missing one reads "missing".
  *   --strict       Fail if any asset had to fall back to a previous capture.
@@ -74,6 +78,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  LANDING_STILLS,
+  type LandingStill,
+} from "@nylon-impossible/shared/landing-media";
+import {
   buildSeedSql,
   findClerkUserId,
 } from "@nylon-impossible/shared/seed-account";
@@ -81,11 +89,13 @@ import dotenv from "dotenv";
 import sharp from "sharp";
 import { writeLandingClips, writeLandingImages } from "./landing";
 import {
+  assertClipFont,
   CLIP_SCENES,
   clipContextOptions,
   clipPageSetup,
   encodeClip,
   recordClip,
+  sizeForClip,
 } from "./landing-clips";
 import { LANDING_STATES } from "./landing-states";
 import {
@@ -187,7 +197,8 @@ interface Manifest {
         size: Size;
       }
     >;
-    shots: { device: DeviceKey; screen: string }[];
+    /** `landingOnly`: for the landing page, not the App Store set. */
+    shots: { device: DeviceKey; screen: string; landingOnly?: boolean }[];
   };
   /** The Mac App Store set: route windows on a drawn desktop (mac-shots.ts). */
   mac: {
@@ -246,6 +257,7 @@ const runPublish = flag("--publish") || flag("--all");
 const runParity = flag("--parity");
 const runCaptureParityIOS = flag("--capture-parity-ios");
 const runCaptureMac = flag("--capture-mac");
+const runLanding = flag("--landing");
 
 // Capture is best-effort by default (see capturePhase): a flake degrades to the
 // screenshots already in source/ instead of failing the run. --strict turns
@@ -264,15 +276,16 @@ if (
   !runCaptureMac &&
   !runWeb &&
   !runPublish &&
-  !runParity
+  !runParity &&
+  !runLanding
 ) {
   console.error(
-    "Error: specify at least one of --capture, --capture-web, --capture-ios, --capture-parity-ios, --capture-mac, --web, --publish, --parity, or --all",
+    "Error: specify at least one of --capture, --capture-web, --capture-ios, --capture-parity-ios, --capture-mac, --web, --publish, --parity, --landing, or --all",
   );
   process.exit(1);
 }
 
-if (runCapture || runCaptureWeb || runParity) {
+if (runCapture || runCaptureWeb || runParity || runLanding) {
   const missing = [
     "VITE_CLERK_PUBLISHABLE_KEY",
     "CLERK_SECRET_KEY",
@@ -280,7 +293,7 @@ if (runCapture || runCaptureWeb || runParity) {
   ].filter((k) => !process.env[k]);
   if (missing.length > 0) {
     console.error(
-      `Error: missing env vars for --capture / --capture-web / --parity / --all: ${missing.join(", ")}`,
+      `Error: missing env vars for --capture / --capture-web / --parity / --landing / --all: ${missing.join(", ")}`,
     );
     process.exit(1);
   }
@@ -492,6 +505,54 @@ interface WebSession {
    * debug dump if the todos never show.
    */
   signIn: (page: PlaywrightPage, name: string) => Promise<void>;
+  /** The dev server's recent output, newest last (capped). */
+  serverLog: string[];
+}
+
+// The board's composer adds through the API Worker, at this address in local
+// dev (src/web/src/lib/config.ts); the rest of the board uses the web
+// Worker's server functions.
+const API_URL = "http://localhost:8787";
+
+/**
+ * Boot the API Worker on the local D1 the seed wrote, so a todo typed into
+ * the board saves instead of rolling back with "Couldn't add the todo". One
+ * already answering (a local `bun run dev`) is used as it is, and returns
+ * undefined. A server that never comes up leaves the run going: only the
+ * clips that add a todo need it.
+ */
+async function startApiServer(): Promise<ReturnType<typeof spawn> | undefined> {
+  try {
+    await waitForUrl(API_URL, 1000);
+    console.log(`  Using the API already running at ${API_URL}`);
+    return undefined;
+  } catch {
+    // Not running: start it.
+  }
+  console.log(`  Starting the API dev server on ${API_URL}…`);
+  const proc = spawn(CF, ["dev", "--", "--persist-to", D1_STATE], {
+    cwd: join(WORKSPACE_ROOT, "src/api"),
+    env: { ...process.env },
+    stdio: ["ignore", "pipe", "pipe"],
+    detached: true,
+  });
+  const log: string[] = [];
+  const capture = (chunk: Buffer) => {
+    log.push(chunk.toString());
+    if (log.length > 200) log.splice(0, log.length - 200);
+  };
+  proc.stdout?.on("data", capture);
+  proc.stderr?.on("data", capture);
+  try {
+    await waitForUrl(API_URL, 120_000);
+    console.log(`  API dev server ready at ${API_URL}`);
+  } catch {
+    console.log(
+      `::warning title=No API::the API dev server never came up, so a todo added in a clip won't save. Its output:`,
+    );
+    console.log(log.join("").trimEnd() || "  (no output)");
+  }
+  return proc;
 }
 
 /**
@@ -572,6 +633,7 @@ async function withWebSession(
   }
 
   let server = startDevServer();
+  let api: ReturnType<typeof spawn> | undefined;
 
   try {
     let ready = false;
@@ -595,6 +657,7 @@ async function withWebSession(
     if (!ready) throw new Error("Dev server never became ready after retry");
     const serverLog = server.log;
     console.log(`  Dev server ready at ${WEB_URL}`);
+    api = await startApiServer();
 
     const { chromium } = await import("playwright");
     const { clerk, clerkSetup } = await import("@clerk/testing/playwright");
@@ -610,7 +673,42 @@ async function withWebSession(
     const signIn = async (page: PlaywrightPage, name: string) => {
       // clerk.signIn with emailAddress uses CLERK_SECRET_KEY to create a
       // ticket internally — no manual token fetch needed.
-      await clerk.signIn({ page, emailAddress });
+      // Keep the page's console, so a Clerk that never loads says why.
+      const consoleLines: string[] = [];
+      page.on("console", (m) => {
+        if (consoleLines.length < 50)
+          consoleLines.push(`${m.type()}: ${m.text()}`);
+      });
+      page.on("pageerror", (e) => consoleLines.push(`pageerror: ${e.message}`));
+      page.on("requestfailed", (r) =>
+        consoleLines.push(
+          `requestfailed: ${r.url()} ${r.failure()?.errorText}`,
+        ),
+      );
+      try {
+        await clerk.signIn({ page, emailAddress });
+      } catch (err) {
+        const debugPng = join(SOURCE_DIR, `debug-signin-${name}.png`);
+        await page
+          .screenshot({ path: debugPng, fullPage: true })
+          .catch(() => {});
+        writeFileSync(
+          join(SOURCE_DIR, `debug-signin-${name}.html`),
+          await page.content().catch(() => ""),
+        );
+        const clerkState = await page
+          .evaluate(() => {
+            const c = (window as unknown as { Clerk?: { loaded?: boolean } })
+              .Clerk;
+            return c ? `loaded=${c.loaded}` : "undefined";
+          })
+          .catch(() => "unknown");
+        console.log(
+          `  [${name}] Clerk didn't sign in at ${page.url()} (window.Clerk ${clerkState}); page console:`,
+        );
+        for (const line of consoleLines) console.log(`    ${line}`);
+        throw err;
+      }
 
       // The dev server's first authenticated D1 access may lazily create a
       // sibling sqlite file the migrate/seed step never touched (see
@@ -657,12 +755,13 @@ async function withWebSession(
     };
 
     try {
-      await capture({ browser, signIn });
+      await capture({ browser, signIn, serverLog });
     } finally {
       await browser.close();
     }
   } finally {
     await killDevServer(server.proc);
+    if (api) await killDevServer(api);
     if (!devVarsExisted) unlinkSync(devVarsPath);
   }
 }
@@ -752,6 +851,11 @@ async function captureLandingStates(): Promise<void> {
       for (const state of LANDING_STATES) {
         const name = `web-landing-${state.name}-${mode}`;
         try {
+          // A still with its own window (landing-media.ts) is captured in it.
+          const stills: Record<string, LandingStill> = LANDING_STILLS;
+          await page.setViewportSize(
+            stills[state.name]?.viewport ?? shot.viewport,
+          );
           await page.goto(WEB_URL);
           await page
             .getByText(READY_TEXT)
@@ -785,6 +889,7 @@ async function captureLandingStates(): Promise<void> {
 async function captureLandingPhase(): Promise<void> {
   const before = new Map(LANDING_ASSETS.map((a) => [a, sourceStamp(a)]));
   try {
+    assertClipFont();
     await captureLandingStates();
   } catch (err) {
     console.error(`  ✘ landing capture failed: ${describeError(err)}`);
@@ -811,6 +916,14 @@ const CLIPS_DIR = join(SOURCE_DIR, "clips");
  */
 async function captureClipsPhase(): Promise<void> {
   try {
+    assertClipFont();
+  } catch (err) {
+    console.log(
+      `::warning title=No landing clips::${describeError(err)}; the landing page keeps its committed clips`,
+    );
+    return;
+  }
+  try {
     execFileSync("ffmpeg", ["-version"], { stdio: "ignore" });
   } catch {
     console.log(
@@ -820,8 +933,12 @@ async function captureClipsPhase(): Promise<void> {
   }
   const framesRoot = mkdtempSync(join(tmpdir(), "nylon-clips-"));
   try {
-    await withWebSession(async ({ browser, signIn }) => {
-      for (const mode of MODES) {
+    await withWebSession(async ({ browser, signIn, serverLog }) => {
+      for (const [i, mode] of MODES.entries()) {
+        // Each theme starts from the seeded board. A scene's undo is
+        // best-effort, and one that missed (Keyboard first's todo staying
+        // done) left every clip in the next theme a todo short.
+        if (i > 0) await seedDemoData();
         const context = await browser.newContext(
           clipContextOptions(mode, manifest.timeZone),
         );
@@ -829,11 +946,26 @@ async function captureClipsPhase(): Promise<void> {
         const page = await context.newPage();
         // A step or undo that can't find its target fails that clip alone.
         page.setDefaultTimeout(15_000);
+        // A write the server refuses still records (the app rolls it back
+        // with a toast), so say which, and why, in the log.
+        const failures: string[] = [];
+        page.on("response", async (r) => {
+          if (r.status() < 400) return;
+          const body = await r.text().catch(() => "");
+          failures.push(`${r.status()} ${r.url()} ${body.slice(0, 500)}`);
+        });
+        // Not the devtools' event stream, which every navigation aborts.
+        page.on("requestfailed", (r) => {
+          if (!r.url().includes("/__tsd/"))
+            failures.push(`${r.failure()?.errorText} ${r.url()}`);
+        });
         await page.goto(WEB_URL);
         await signIn(page, `clips-${mode}`);
         for (const scene of CLIP_SCENES) {
           const name = `${scene.clip}-${mode}`;
+          failures.length = 0;
           try {
+            await sizeForClip(page, scene.clip);
             await page.goto(WEB_URL);
             await page
               .getByText(READY_TEXT)
@@ -852,6 +984,17 @@ async function captureClipsPhase(): Promise<void> {
             console.log(`  → clip ${name}`);
           } catch (err) {
             console.error(`  ✘ clip ${name}: ${describeError(err)}`);
+          }
+          if (failures.length > 0) {
+            console.log(
+              `::warning title=Clip ${name}::${failures.length} request(s) failed`,
+            );
+            for (const f of failures) console.log(`    ${f}`);
+            const errors = serverLog
+              .join("")
+              .split("\n")
+              .filter((l) => /\b(error|failed|exception)\b/i.test(l));
+            for (const l of errors.slice(-20)) console.log(`    server: ${l}`);
           }
         }
         await context.close();
@@ -1494,7 +1637,7 @@ async function compositeBrowser(mode: Mode): Promise<void> {
 async function writeAppStoreSet(): Promise<void> {
   rmSync(APP_STORE_DIR, { recursive: true, force: true });
   const counters = new Map<DeviceKey, number>();
-  for (const shot of manifest.ios.shots) {
+  for (const shot of manifest.ios.shots.filter((s) => !s.landingOnly)) {
     const spec = manifest.ios.devices[shot.device];
     const dir = join(APP_STORE_DIR, spec.appStore);
     mkdirSync(dir, { recursive: true });
@@ -1574,6 +1717,10 @@ async function runWebStep(): Promise<void> {
   for (const mode of MODES) await compositeBrowser(mode);
   console.log("\n── App Store set ────────────────────────────────");
   await writeAppStoreSet();
+  await runLandingStep();
+}
+
+async function runLandingStep(): Promise<void> {
   console.log("\n── Landing images ───────────────────────────────");
   await writeLandingImages(SOURCE_DIR, LANDING_DIR);
   await writeLandingClips(CLIPS_DIR, LANDING_DIR);
@@ -1956,6 +2103,8 @@ async function waitForUrl(url: string, timeoutMs: number): Promise<void> {
 
   if (runCapture) {
     await runCaptureStep({ web: true, ios: true });
+  } else if (runLanding) {
+    await runCaptureStep({ web: true, ios: false });
   } else if (runCaptureWeb || runCaptureIOS || runCaptureParityIOS) {
     await runCaptureStep({
       web: runCaptureWeb,
@@ -1975,6 +2124,7 @@ async function waitForUrl(url: string, timeoutMs: number): Promise<void> {
     }
   }
   if (runWeb) await runWebStep();
+  else if (runLanding) await runLandingStep();
   if (runPublish) runPublishStep();
   if (runParity) await runParityStep();
 

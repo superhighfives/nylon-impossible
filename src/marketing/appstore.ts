@@ -67,9 +67,11 @@ export interface Copy {
  * Only the words are here, keyed by the manifest's names.
  */
 const manifest: {
-  ios: { shots: { screen: string }[] };
+  ios: { shots: { screen: string; landingOnly?: boolean }[] };
   mac: { shots: { name: string; place: "menubar" | "centre" }[] };
 } = JSON.parse(readFileSync(join(HERE, "manifest.json"), "utf8"));
+/** The iPhone shots in the App Store set: all but the landing page's own. */
+const iphoneStoreShots = manifest.ios.shots.filter((s) => !s.landingOnly);
 
 export const IPHONE_COPY: Record<string, Copy> = {
   today: {
@@ -114,7 +116,7 @@ const MAC_COPY: Record<string, Copy> = {
 /** The manifest's shots that have no headline here, as "iphone/<screen>" or "mac/<name>". */
 export function missingCopy(): string[] {
   return [
-    ...manifest.ios.shots
+    ...iphoneStoreShots
       .filter((s) => !IPHONE_COPY[s.screen])
       .map((s) => `iphone/${s.screen}`),
     ...manifest.mac.shots
@@ -346,7 +348,7 @@ async function iphoneShots(rawDir: string, outDir: string): Promise<void> {
   const H = 2868;
   const lineHeight = await oneLineHeight();
   for (const mode of MODES) {
-    for (const [i, { screen }] of manifest.ios.shots.entries()) {
+    for (const [i, { screen }] of iphoneStoreShots.entries()) {
       const copy = copyFor(IPHONE_COPY, screen);
       const head = await iphoneHeadline(copy, mode);
       const hs = await size(head);

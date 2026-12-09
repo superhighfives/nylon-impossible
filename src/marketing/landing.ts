@@ -42,10 +42,23 @@ export const SOURCE_SIZES: Record<string, { width: number; height: number }> = {
   mac: LANDING_MAC_DESKTOP,
 };
 
-function sourceSize(source: string): { width: number; height: number } {
-  const kind = source.split("-")[0];
+/**
+ * What a still's capture measures, in pixels: its own window at 2× when it
+ * has one (landing-media.ts), or its kind's.
+ */
+export function sourceSize(still: LandingStill): {
+  width: number;
+  height: number;
+} {
+  if (still.viewport) {
+    return {
+      width: still.viewport.width * 2,
+      height: still.viewport.height * 2,
+    };
+  }
+  const kind = still.source.split("-")[0];
   const size = SOURCE_SIZES[kind];
-  if (!size) throw new Error(`No known size for the capture ${source}`);
+  if (!size) throw new Error(`No known size for the capture ${still.source}`);
   return size;
 }
 
@@ -63,7 +76,7 @@ export interface LandingFile {
 /** Every file writeLandingImages writes, and what it's cut from. */
 export function landingFiles(): LandingFile[] {
   return Object.values(LANDING_STILLS).flatMap((still: LandingStill) => {
-    const { width, height } = sourceSize(still.source);
+    const { width, height } = sourceSize(still);
     const crop = still.crop ?? { left: 0, top: 0, width, height };
     return LANDING_MODES.flatMap((mode) =>
       ([1, 2] as const).map((density) => ({

@@ -17,7 +17,8 @@
       { "device": "iphone", "screen": "week" },
       { "device": "iphone", "screen": "detail" },
       { "device": "iphone", "screen": "composer" },
-      { "device": "iphone", "screen": "lists" }
+      { "device": "iphone", "screen": "lists" },
+      { "device": "iphone", "screen": "todaydone", "landingOnly": true }
     ]
   },
   "mac": {
