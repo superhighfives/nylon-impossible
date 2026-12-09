@@ -391,18 +391,21 @@ struct Composer: View {
         if text.isEmpty { Self.resync(text: $text) }
     }
 
-    /// How long resync waits before each write.
-    static let resyncStep = 0.1
+    /// How long resync waits before writing the space, and before each
+    /// clear of it. A clear 100 ms after the space was lost, and the space
+    /// stayed; 150 ms got through on every probe on CI's simulator (#974).
+    static let resyncDelay = 0.05
+    static let resyncClearDelay = 0.15
 
     /// Writes the cleared draft again, by way of a space: after dictation the
     /// field takes the second change it's given. `hasDraft` ignores the
     /// space, so the send button doesn't flash. Each step stands down if the
     /// user has typed in the meantime.
     static func resync(text: Binding<String>) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + resyncStep) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + resyncDelay) {
             guard text.wrappedValue.isEmpty else { return }
             text.wrappedValue = " "
-            clearSpace(text, tries: 4)
+            clearSpace(text, tries: 3)
         }
     }
 
@@ -411,7 +414,7 @@ struct Composer: View {
     /// CI's simulator a fixed wait left the space about half the time
     /// (#974). So it looks again, and clears again while the space is back.
     private static func clearSpace(_ text: Binding<String>, tries: Int) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + resyncStep) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + resyncClearDelay) {
             guard text.wrappedValue == " " else { return }
             text.wrappedValue = ""
             if tries > 1 { clearSpace(text, tries: tries - 1) }
