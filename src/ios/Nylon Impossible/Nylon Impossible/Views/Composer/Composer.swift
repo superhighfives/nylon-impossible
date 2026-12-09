@@ -54,6 +54,11 @@ struct Composer: View {
     var offersChips = true
 
     @State private var keepWords = false
+    /// The grabber's drag so far, down positive; the card follows it
+    /// (`HandlePull`). Gesture state, so it settles back to 0 however the
+    /// drag stops: released, cancelled by the system, or the grabber removed.
+    @GestureState(reset: { _, transaction in transaction.animation = Theme.Motion.easeOutStrong() })
+    private var pull: CGFloat = 0
     /// The text size the field was last built at (see `field`). It follows
     /// `dynamicTypeSize` while the field doesn't have focus, so a focused
     /// field keeps the size it gained focus at.
@@ -178,20 +183,23 @@ struct Composer: View {
 
     /// A grabber that hands the keyboard back: drag it down or tap it. The
     /// list's interactive dismiss needs something to drag, and a short list
-    /// has none.
+    /// has none. Held, it moves the card a little and taps once a release would hide (#985).
     private var handle: some View {
         Capsule()
-            .fill(Theme.Colors.inkMuted.opacity(0.5))
+            .fill(Theme.Colors.inkMuted.opacity(pull == 0 ? 0.5 : 1))
             .frame(width: 36, height: 5)
             .frame(maxWidth: .infinity, minHeight: 24)
             .contentShape(Rectangle())
             .gesture(
-                DragGesture(minimumDistance: 6)
+                // Global: the card moving under the finger mustn't feed back.
+                DragGesture(minimumDistance: 6, coordinateSpace: .global)
+                    .updating($pull) { drag, pull, _ in pull = drag.translation.height }
                     .onEnded { drag in
-                        if drag.translation.height > 12 { isFocused = false }
+                        if HandlePull.hidesKeyboard(drag.translation.height) { isFocused = false }
                     }
             )
             .onTapGesture { isFocused = false }
+            .sensoryFeedback(.impact(weight: .light), trigger: HandlePull.hidesKeyboard(pull)) { _, armed in armed }
             .accessibilityElement()
             .accessibilityLabel("Hide keyboard")
             .accessibilityAddTraits(.isButton)
@@ -239,6 +247,9 @@ struct Composer: View {
         )
         .contentShape(RoundedRectangle(cornerRadius: Theme.Phone.composerRadius))
         .onTapGesture { isFocused = true }
+        .offset(y: HandlePull.offset(pull))
+        // The settle back animates (`pull`'s reset), except with Reduce Motion.
+        .transaction(value: pull) { if reduceMotion { $0.animation = nil } }
         .padding(.horizontal, Theme.Space.s3)
         .padding(.bottom, Theme.Space.s2)
     }

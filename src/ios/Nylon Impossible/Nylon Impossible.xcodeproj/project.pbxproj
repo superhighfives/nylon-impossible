@@ -99,6 +99,7 @@
 				Utils/WidgetRefresh.swift,
 				Views/Components/FlowLayout.swift,
 				Views/Components/Primitives.swift,
+				"Views/Composer/Composer+HandlePull.swift",
 				Views/Composer/Composer.swift,
 				Views/Share/ShareSheetView.swift,
 			);
