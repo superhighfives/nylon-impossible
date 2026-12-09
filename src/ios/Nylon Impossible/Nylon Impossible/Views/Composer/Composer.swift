@@ -54,8 +54,11 @@ struct Composer: View {
     var offersChips = true
 
     @State private var keepWords = false
-    /// The grabber's drag so far, down positive; the card follows it (`HandlePull`).
-    @State private var pull: CGFloat = 0
+    /// The grabber's drag so far, down positive; the card follows it
+    /// (`HandlePull`). Gesture state, so it settles back to 0 however the
+    /// drag stops: released, cancelled by the system, or the grabber removed.
+    @GestureState(reset: { _, transaction in transaction.animation = Theme.Motion.easeOutStrong() })
+    private var pull: CGFloat = 0
     /// The text size the field was last built at (see `field`). It follows
     /// `dynamicTypeSize` while the field doesn't have focus, so a focused
     /// field keeps the size it gained focus at.
@@ -190,10 +193,9 @@ struct Composer: View {
             .gesture(
                 // Global: the card moving under the finger mustn't feed back.
                 DragGesture(minimumDistance: 6, coordinateSpace: .global)
-                    .onChanged { drag in pull = drag.translation.height }
+                    .updating($pull) { drag, pull, _ in pull = drag.translation.height }
                     .onEnded { drag in
                         if HandlePull.hidesKeyboard(drag.translation.height) { isFocused = false }
-                        settle()
                     }
             )
             .onTapGesture { isFocused = false }
@@ -203,8 +205,6 @@ struct Composer: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { isFocused = false }
     }
-
-    private func settle() { withAnimation(Theme.Motion.moving(Theme.Motion.base, reduceMotion: reduceMotion)) { pull = 0 } }
 
     private var floating: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -248,10 +248,10 @@ struct Composer: View {
         .contentShape(RoundedRectangle(cornerRadius: Theme.Phone.composerRadius))
         .onTapGesture { isFocused = true }
         .offset(y: HandlePull.offset(pull))
+        // The settle back animates (`pull`'s reset), except with Reduce Motion.
+        .transaction(value: pull) { if reduceMotion { $0.animation = nil } }
         .padding(.horizontal, Theme.Space.s3)
         .padding(.bottom, Theme.Space.s2)
-        // Focus lost mid-drag removes the grabber, and its drag never ends.
-        .onChange(of: showsHandle) { _, shows in if !shows, pull != 0 { settle() } }
     }
 
     /// "+ Add": the field's own placeholder is the row, so tapping it
