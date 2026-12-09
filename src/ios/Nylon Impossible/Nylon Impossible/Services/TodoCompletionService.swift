@@ -17,15 +17,21 @@ enum TodoCompletionService {
     static func toggle(_ todo: TodoItem, allTodos: [TodoItem], lists: [TodoListModel] = []) {
         // Undo a repeat that's checked via completedAt (stamped, not persistently
         // done). Always clear the stamp so it can never stay stuck as completed —
-        // even if the recurrence or dueDate was since removed. When both are still
-        // present, also roll dueDate back one occurrence so it returns to today's
-        // occurrence rather than the next one. Must be checked before the
-        // completion branch below, which an effectively-completed repeat also
-        // matches. Mirrors the web undo path in TodoList.handleToggle.
+        // even if the recurrence or dueDate was since removed. Put back the due
+        // date it had when it was checked here, as the web's undo does
+        // (useTodoActions); without one (checked on another device), step back
+        // one occurrence. Must be checked before the completion branch below,
+        // which an effectively-completed repeat also matches.
         if !todo.isCompleted, todo.isEffectivelyCompleted {
-            if let recurrence = todo.recurrence, let anchor = todo.dueDate {
+            if let saved = todo.dueDateBeforeCompletion {
+                // Checked here: put back the due date it had, as the web does.
+                todo.dueDate = saved
+            } else if let recurrence = todo.recurrence, let anchor = todo.dueDate {
+                // Checked on another device: no saved date, so step back one
+                // occurrence on the repeat's day.
                 todo.dueDate = RecurrenceHelper.previousDueDate(recurrence, from: anchor)
             }
+            todo.dueDateBeforeCompletion = nil
             todo.completedAt = nil
             todo.markModified()
             return
@@ -36,9 +42,14 @@ enum TodoCompletionService {
         // midnight and then comes back on its own. Mirrors the
         // server's canonical advance in updateTodo / syncTodos.
         if !todo.isCompleted,
-           let recurrence = todo.recurrence,
+           let stored = todo.recurrence,
            let anchor = todo.dueDate {
             let now = Date()
+            // Record the repeat's day (a repeat stored without one takes its
+            // due date's), as the server does when it rolls a repeat forward.
+            let recurrence = RecurrenceHelper.withRepeatDay(stored, dueDate: anchor)
+            todo.recurrence = recurrence
+            todo.dueDateBeforeCompletion = anchor
             let nextDue = DueDay.normalize(
                 RecurrenceHelper.nextDueDate(recurrence, from: anchor, now: now, timeZone: .current)
             )

@@ -13,7 +13,7 @@ describe("nextDueDate", () => {
   for (const fixture of recurrenceFixtures) {
     it(fixture.name, () => {
       const result = nextDueDate(
-        { frequency: fixture.frequency },
+        { frequency: fixture.frequency, day: fixture.day },
         new Date(fixture.from),
         new Date(fixture.now),
       );
@@ -83,7 +83,7 @@ describe("previousDueDate", () => {
   for (const fixture of previousDueDateFixtures) {
     it(fixture.name, () => {
       const result = previousDueDate(
-        { frequency: fixture.frequency },
+        { frequency: fixture.frequency, day: fixture.day },
         new Date(fixture.from),
       );
       expect(result.toISOString()).toBe(
