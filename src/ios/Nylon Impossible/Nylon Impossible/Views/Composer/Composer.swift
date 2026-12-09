@@ -391,10 +391,8 @@ struct Composer: View {
         if text.isEmpty { Self.resync(text: $text) }
     }
 
-    /// How long resync waits before each write, so the field draws one before
-    /// it gets the next. Written in the same turn, the second was lost and
-    /// the field kept the space.
-    static let resyncStep = 0.05
+    /// How long resync waits before each write.
+    static let resyncStep = 0.1
 
     /// Writes the cleared draft again, by way of a space: after dictation the
     /// field takes the second change it's given. `hasDraft` ignores the
@@ -404,9 +402,19 @@ struct Composer: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + resyncStep) {
             guard text.wrappedValue.isEmpty else { return }
             text.wrappedValue = " "
-            DispatchQueue.main.asyncAfter(deadline: .now() + resyncStep) {
-                if text.wrappedValue == " " { text.wrappedValue = "" }
-            }
+            clearSpace(text, tries: 4)
+        }
+    }
+
+    /// Clears the space resync wrote. The field reports the space back a
+    /// moment after it draws it, and a clear made before that is undone: on
+    /// CI's simulator a fixed wait left the space about half the time
+    /// (#974). So it looks again, and clears again while the space is back.
+    private static func clearSpace(_ text: Binding<String>, tries: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + resyncStep) {
+            guard text.wrappedValue == " " else { return }
+            text.wrappedValue = ""
+            if tries > 1 { clearSpace(text, tries: tries - 1) }
         }
     }
 

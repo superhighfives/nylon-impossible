@@ -98,7 +98,8 @@ final class ComposerClearTests: XCTestCase {
         dictate("Composition", into: field)
         draft.text = ""
         Composer.resync(text: Bindable(draft).text)
-        spin()
+        // Long enough for the resync's checks.
+        spin(1)
 
         XCTAssertEqual(draft.text, "")
         XCTAssertEqual(field.text, "", "The added todo's words stayed in the field")
@@ -111,7 +112,8 @@ final class ComposerClearTests: XCTestCase {
         spin()
         draft.text = ""
         Composer.resync(text: Bindable(draft).text)
-        spin()
+        // Long enough for the resync's checks.
+        spin(1)
 
         XCTAssertEqual(draft.text, "")
         XCTAssertEqual(field.text, "")
