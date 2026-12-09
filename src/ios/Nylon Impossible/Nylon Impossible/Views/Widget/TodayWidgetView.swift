@@ -194,7 +194,7 @@ struct WidgetMetaLine: View {
         case .pinned:
             glyphed(Theme.Icon.pin, "Pinned")
         case .due(let text, let overdue, _):
-            Text(text)
+            glyphed(Theme.Icon.due, text)
                 .fontWeight(overdue ? .medium : .regular)
                 .foregroundStyle(overdue ? Theme.Colors.overdue : Theme.Colors.inkMuted)
                 .monospacedDigit()

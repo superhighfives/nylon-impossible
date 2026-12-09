@@ -4,6 +4,7 @@ import {
   dayKeyIn,
   daysBetweenKeys,
   dueDayKey,
+  duePhrase,
   normalizeLink,
   type RecurrenceFrequency,
   TODO_TITLE_MAX,
@@ -322,6 +323,9 @@ function DetailBody({
   };
 
   const due = todo.dueDate ? dueLabel(todo.dueDate, now, timeZone) : null;
+  // "Due tomorrow", so it doesn't read as the List beside it ("Today").
+  // It's also the button's name, so it's spoken as it reads.
+  const dueText = due ? duePhrase(due) : "Due";
   const dueKey = todo.dueDate ? dueDayKey(todo.dueDate) : null;
   const canRepeat = subtasks.length === 0;
   // Adding a subtask takes Repeat away, so its choices close with it rather
@@ -574,10 +578,9 @@ function DetailBody({
             set={!!due}
             overdue={due?.overdue}
             aria-expanded={panel === "due"}
-            aria-label={due ? `Due: ${due.text}` : undefined}
             onClick={() => toggle("due")}
           >
-            {due ? due.text : "Due"}
+            {dueText}
           </PropertyRow>
           {panel === "due" && choices("due", choicesClass)}
           {canRepeat && (
@@ -657,12 +660,11 @@ function DetailBody({
           <button
             type="button"
             aria-expanded={panel === "due"}
-            aria-label={due ? `Due: ${due.text}` : undefined}
             onClick={() => toggle("due")}
             className={`${chipClass(!!due)} ${due?.overdue ? "text-n-overdue" : ""}`}
           >
             <CalendarIcon size={14} aria-hidden="true" />
-            {due ? due.text : "Due"}
+            {dueText}
             <ChevronDown size={14} aria-hidden="true" className="-mr-0.5" />
           </button>
           {canRepeat && (

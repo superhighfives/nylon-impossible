@@ -20,13 +20,7 @@ enum ToastCopy {
     static func added(count: Int, listName: String, dueLabel: String? = nil) -> String {
         let added = count > 1 ? "\(count) todos added to \(listName)" : "Added to \(listName)"
         guard let dueLabel else { return added }
-        return "\(added) · due \(dueInSentence(dueLabel))"
-    }
-
-    /// A due label mid-sentence: "today", "tomorrow"; weekdays and months
-    /// keep their capitals ("Fri", "Mar 3").
-    static func dueInSentence(_ label: String) -> String {
-        ["Today", "Tomorrow", "Yesterday"].contains(label) ? label.lowercased() : label
+        return "\(added) · due \(DueLabel.inSentence(dueLabel))"
     }
 
     /// A theme or timezone change in Settings didn't save, and the old one

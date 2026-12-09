@@ -170,6 +170,13 @@ describe("Composer", () => {
     expect(field).toHaveFocus();
   });
 
+  it("keeps today and tomorrow lowercase in the chip: Due tomorrow", async () => {
+    const user = userEvent.setup();
+    const { field } = setup();
+    await user.type(field, "Send invoice tomorrow");
+    expect(screen.getByText("Due tomorrow")).toBeInTheDocument();
+  });
+
   it("× keeps the words as typed", async () => {
     const user = userEvent.setup();
     const { field } = setup();

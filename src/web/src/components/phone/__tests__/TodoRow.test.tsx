@@ -59,6 +59,12 @@ describe("TodoRow", () => {
     const overdue = screen.getByText("3 days overdue");
     expect(overdue).not.toHaveAttribute("data-meta-chip");
     expect(overdue).not.toHaveClass("bg-n-brand", "bg-n-fill");
+    // The calendar takes the red from the text.
+    expect(overdue.querySelector("svg")).toHaveClass("lucide-calendar");
+    expect(overdue.querySelector("svg")).toHaveAttribute(
+      "stroke",
+      "currentColor",
+    );
   });
 
   it("due today is the row's one yellow chip, keeping the word Today", () => {
@@ -72,6 +78,7 @@ describe("TodoRow", () => {
       "h-5",
       "text-n-phone-meta-chip",
     );
+    expect(today.querySelector("svg")).toHaveClass("lucide-calendar");
   });
 
   it.each(["phone", "wide"] as const)(
@@ -94,6 +101,9 @@ describe("TodoRow", () => {
           /bg-n-|rounded-n-chip|px-|meta-chip|(^| )text-n-ink( |$)/,
         );
       }
+      expect(
+        screen.getByText("Wed").closest("span")?.querySelector("svg"),
+      ).toHaveClass("lucide-calendar");
       expect(document.querySelector("[data-meta-chip]")).toBeNull();
     },
   );

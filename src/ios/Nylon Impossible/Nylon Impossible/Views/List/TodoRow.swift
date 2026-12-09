@@ -181,13 +181,13 @@ struct MetaLine: View {
             glyphed(Theme.Icon.pin, "Pinned")
         case .due(let text, let overdue, _):
             if overdue {
-                Text(text)
+                glyphed(Theme.Icon.due, text)
                     .fontWeight(.medium)
                     .foregroundStyle(Theme.Colors.overdue)
                     .monospacedDigit()
             } else {
                 // Due today's chip sets its own ink.
-                Text(text)
+                glyphed(Theme.Icon.due, text)
                     .monospacedDigit()
             }
         case .repeats(let text):

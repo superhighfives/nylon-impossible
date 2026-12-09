@@ -1,4 +1,5 @@
 import {
+  Calendar,
   Check,
   FileText,
   Link2,
@@ -33,6 +34,7 @@ export const LONG_PRESS_SLOP = 10;
 
 const META_ICONS = {
   pin: Pin,
+  due: Calendar,
   repeat: Repeat,
   subtasks: ListTree,
   notes: FileText,
@@ -66,7 +68,7 @@ function MetaItem({
   link?: boolean;
   density: "phone" | "wide";
 }) {
-  const Icon = part.kind === "due" ? null : META_ICONS[part.kind];
+  const Icon = META_ICONS[part.kind];
   const overdue = part.kind === "due" && part.overdue;
   const chip = metaChip(part);
   return (
@@ -84,15 +86,13 @@ function MetaItem({
           aria-hidden="true"
         />
       ) : (
-        Icon && (
-          <Icon
-            size="1em"
-            strokeWidth={2}
-            // SF Symbols draws pin.fill; lucide has no filled pin, so fill it.
-            fill={part.kind === "pin" ? "currentColor" : "none"}
-            aria-hidden="true"
-          />
-        )
+        <Icon
+          size="1em"
+          strokeWidth={2}
+          // SF Symbols draws pin.fill; lucide has no filled pin, so fill it.
+          fill={part.kind === "pin" ? "currentColor" : "none"}
+          aria-hidden="true"
+        />
       )}
       {part.kind === "link" && link ? (
         // Wide: a real link. It opens in a new tab without changing the

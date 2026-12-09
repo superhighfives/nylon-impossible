@@ -9,8 +9,17 @@ export const RATE_LIMITED_MESSAGE = "Too many requests. Try again in a minute.";
 const RELATIVE_DAYS = new Set(["Today", "Tomorrow", "Yesterday"]);
 
 /** A due label inside a sentence: "today", "tomorrow", "Fri", "Mar 3". */
-function dueInSentence(label: string): string {
+export function dueInSentence(label: string): string {
   return RELATIVE_DAYS.has(label) ? label.toLowerCase() : label;
+}
+
+/**
+ * A due label said on its own: "Due today", "Due Fri". Overdue already says
+ * what it is ("3 days overdue"). The open todo's Due row and the row's
+ * spoken meta line.
+ */
+export function duePhrase(label: { text: string; overdue: boolean }): string {
+  return label.overdue ? label.text : `Due ${dueInSentence(label.text)}`;
 }
 
 /**

@@ -214,11 +214,12 @@ struct TodoDetailSheet: View {
 
     var dueChip: some View {
         let label = todo.dueDate.map { DueLabel.text(for: $0) }
+        let text = todo.dueDate.map { DueLabel.detail(for: $0) }
         return Menu {
             dueMenuItems
         } label: {
             ChipLabel(
-                text: label?.text ?? "Due",
+                text: text ?? "Due",
                 systemImage: Theme.Icon.due,
                 isOn: label != nil,
                 tint: label?.overdue == true ? Theme.Colors.overdue : nil,

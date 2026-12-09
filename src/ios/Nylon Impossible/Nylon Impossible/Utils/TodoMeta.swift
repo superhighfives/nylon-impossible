@@ -75,9 +75,28 @@ enum DueLabel {
         return (formatter.string(from: local), false)
     }
 
-    /// The composer's chip copy for a typed date: "Due Fri".
+    /// The composer's chip copy for a typed date: "Due Fri", "Due today".
     static func chip(for dueDay: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
-        "Due \(text(for: dueDay, now: now, calendar: calendar).text)"
+        "Due \(inSentence(text(for: dueDay, now: now, calendar: calendar).text))"
+    }
+
+    /// The open todo's Due chip: "Due today", "Due Fri", so it doesn't read
+    /// as the List chip beside it ("Today"). Overdue already says what it is.
+    static func detail(for dueDay: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let label = text(for: dueDay, now: now, calendar: calendar)
+        return phrase(label.text, overdue: label.overdue)
+    }
+
+    /// A due label said on its own: "Due today", "Due Fri". Overdue already
+    /// says what it is ("3 days overdue"). The web's `duePhrase`.
+    static func phrase(_ label: String, overdue: Bool) -> String {
+        overdue ? label : "Due \(inSentence(label))"
+    }
+
+    /// A due label mid-sentence: "today", "tomorrow"; weekdays and months
+    /// keep their capitals ("Fri", "Mar 3").
+    static func inSentence(_ label: String) -> String {
+        ["Today", "Tomorrow", "Yesterday"].contains(label) ? label.lowercased() : label
     }
 
     /// The next `weekday` (Sunday = 1, as `Calendar` counts) strictly after
@@ -228,7 +247,7 @@ enum TodoMeta {
         parts.map { part -> String in
             switch part {
             case .pinned: return "Pinned"
-            case .due(let text, let overdue, _): return overdue ? text : "Due \(text)"
+            case .due(let text, let overdue, _): return DueLabel.phrase(text, overdue: overdue)
             case .repeats(let text): return "Repeats \(text.lowercased())"
             case .subtasks(let done, let total): return "\(done) of \(total) subtasks done"
             case .notes(let words): return "Notes, \(NoteLength.label(words, locale: locale))"
