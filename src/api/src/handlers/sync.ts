@@ -10,7 +10,10 @@ import {
   getUserTimezone,
   verifyListOwnership,
 } from "@nylon-impossible/shared/queries";
-import { placementForDueDate } from "@nylon-impossible/shared/recurrence";
+import {
+  placementForDueDate,
+  withRepeatDay,
+} from "@nylon-impossible/shared/recurrence";
 import {
   loadUrlsByTodoId,
   serializeTodo,
@@ -62,6 +65,7 @@ import type { Env } from "../types";
 
 const recurrenceSchema = z.object({
   frequency: z.enum(["daily", "weekly", "monthly", "yearly"]),
+  day: z.number().int().min(1).max(31).optional(),
 });
 
 // Sync request schema
@@ -405,6 +409,7 @@ export async function syncTodos(c: Context<Env>) {
           change.recurrence !== undefined
             ? change.recurrence
             : existing.recurrence,
+          change.dueDate !== undefined ? change.dueDate : existing.dueDate,
         );
         const nextDueDateValue =
           change.dueDate !== undefined ? change.dueDate : existing.dueDate;
@@ -658,7 +663,10 @@ export async function syncTodos(c: Context<Env>) {
           position: change.position ?? generateKeyBetween(null, null),
           dueDate: change.dueDate ?? null,
           // A subtask never recurs (recurrence is top-level only).
-          recurrence: parentId ? null : (change.recurrence ?? null),
+          recurrence:
+            parentId || !change.recurrence
+              ? null
+              : withRepeatDay(change.recurrence, change.dueDate ?? null),
           pinned: resolvePinned(change) ?? false,
           createdAt: change.updatedAt,
           updatedAt: change.updatedAt,

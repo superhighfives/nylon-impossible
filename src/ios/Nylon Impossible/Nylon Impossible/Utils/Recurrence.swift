@@ -91,9 +91,11 @@ enum RecurrenceHelper {
 
     /// Compute the next due date for a repeating todo: the first occurrence on
     /// a calendar day after today, where "today" is `now` in `timeZone`.
-    /// Compares calendar days, not instants, so completing a daily repeat in
-    /// the evening west of UTC doesn't skip tomorrow. Mirrors `nextDueDate` in
-    /// src/shared/src/recurrence.ts.
+    /// Occurrences are counted from `from`, not stepped from each other, so a
+    /// monthly or yearly repeat stays on its day (a repeat on the 31st is due
+    /// Feb 28, then Mar 31). Compares calendar days, not instants, so
+    /// completing a daily repeat in the evening west of UTC doesn't skip
+    /// tomorrow. Mirrors `nextDueDate` in src/shared/src/recurrence.ts.
     static func nextDueDate(
         _ recurrence: Recurrence,
         from: Date,
@@ -101,35 +103,51 @@ enum RecurrenceHelper {
         timeZone: TimeZone = TimeZone(identifier: "UTC")!
     ) -> Date {
         let today = DueDay.today(now, in: timeZone)
-        var next = advance(recurrence, from: from)
+        var k = 1
+        var next = occurrence(recurrence, from: from, k)
         while DueDay.normalize(next) <= today {
-            next = advance(recurrence, from: next)
+            k += 1
+            next = occurrence(recurrence, from: from, k)
         }
         return next
     }
 
-    /// Step a recurrence one occurrence backward from `from`. Used to undo a
-    /// repeat that was completed today (completing advances the dueDate, so
-    /// un-checking before local midnight rolls it back). Mirrors
-    /// `previousDueDate` in src/shared/src/recurrence.ts. Monthly/yearly clamp
-    /// is lossy in reverse, matching the forward advance.
+    /// Step a recurrence one occurrence backward from `from`, on the repeat's
+    /// day (Feb 28 for a repeat on the 31st steps back to Jan 31). The undo of
+    /// a repeat completed today uses it only when there's no saved due date
+    /// to put back: the repeat was checked on another device. Mirrors
+    /// `previousDueDate` in src/shared/src/recurrence.ts.
     static func previousDueDate(_ recurrence: Recurrence, from: Date) -> Date {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC")!
-
-        switch recurrence.frequency {
-        case .daily:
-            return calendar.date(byAdding: .day, value: -1, to: from)!
-        case .weekly:
-            return calendar.date(byAdding: .day, value: -7, to: from)!
-        case .monthly:
-            return addMonths(-1, to: from, calendar: calendar)
-        case .yearly:
-            return addMonths(-12, to: from, calendar: calendar)
-        }
+        occurrence(recurrence, from: from, -1)
     }
 
-    private static func advance(_ recurrence: Recurrence, from: Date) -> Date {
+    /// The day of the month a monthly or yearly repeat falls on: its stored
+    /// day, or its due date's day. Mirrors `repeatDay`.
+    static func repeatDay(_ recurrence: Recurrence, dueDate: Date) -> Int {
+        recurrence.day ?? DueDay.utcCalendar.component(.day, from: DueDay.normalize(dueDate))
+    }
+
+    /// The repeat to store beside `dueDate`: no day for daily and weekly; for
+    /// monthly and yearly, the day it has (or `previous` had) while `dueDate`
+    /// is on that day's schedule, else `dueDate`'s own day. Mirrors
+    /// `withRepeatDay` in src/shared/src/recurrence.ts.
+    static func withRepeatDay(_ recurrence: Recurrence, dueDate: Date?, previous: Recurrence? = nil) -> Recurrence {
+        guard recurrence.frequency == .monthly || recurrence.frequency == .yearly else {
+            return Recurrence(frequency: recurrence.frequency)
+        }
+        let kept = recurrence.day ?? previous?.day
+        guard let dueDate else { return Recurrence(frequency: recurrence.frequency, day: kept) }
+        let due = DueDay.normalize(dueDate)
+        let day = DueDay.utcCalendar.component(.day, from: due)
+        let length = DueDay.utcCalendar.range(of: .day, in: .month, for: due)?.count ?? 31
+        if let kept, min(kept, length) == day {
+            return Recurrence(frequency: recurrence.frequency, day: kept)
+        }
+        return Recurrence(frequency: recurrence.frequency, day: day)
+    }
+
+    /// The k-th occurrence after `from` (before it, for negative k).
+    private static func occurrence(_ recurrence: Recurrence, from: Date, _ k: Int) -> Date {
         var calendar = Calendar(identifier: .gregorian)
         // Use UTC so day-of-month / day-of-week math matches the TS port,
         // which operates on UTC fields.
@@ -137,24 +155,24 @@ enum RecurrenceHelper {
 
         switch recurrence.frequency {
         case .daily:
-            return calendar.date(byAdding: .day, value: 1, to: from)!
+            return calendar.date(byAdding: .day, value: k, to: from)!
         case .weekly:
-            return calendar.date(byAdding: .day, value: 7, to: from)!
+            return calendar.date(byAdding: .day, value: 7 * k, to: from)!
         case .monthly:
-            return addMonths(1, to: from, calendar: calendar)
+            return addMonths(k, to: from, day: repeatDay(recurrence, dueDate: from), calendar: calendar)
         case .yearly:
-            return addMonths(12, to: from, calendar: calendar)
+            return addMonths(12 * k, to: from, day: repeatDay(recurrence, dueDate: from), calendar: calendar)
         }
     }
 
-    // Adds `months` calendar months while clamping the day-of-month to the
-    // target month's length (e.g. Jan 31 → Feb 28/29).
-    private static func addMonths(_ months: Int, to from: Date, calendar: Calendar) -> Date {
+    // Adds `months` calendar months on day-of-month `day`, clamped to the
+    // target month's length: day 31 lands on Feb 28 (or 29), Apr 30, and Mar 31
+    // again, as calendar apps do. The time of day is kept.
+    private static func addMonths(_ months: Int, to from: Date, day: Int, calendar: Calendar) -> Date {
         var components = calendar.dateComponents(
             [.year, .month, .day, .hour, .minute, .second, .nanosecond],
             from: from
         )
-        let day = components.day ?? 1
         let originalMonth = components.month ?? 1
         let originalYear = components.year ?? 1970
 

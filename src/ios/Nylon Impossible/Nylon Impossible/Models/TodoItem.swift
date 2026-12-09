@@ -20,6 +20,10 @@ enum RecurrenceFrequency: String, Codable, CaseIterable {
 /// shape so it can be sent/received without translation.
 struct Recurrence: Codable, Sendable, Equatable {
     var frequency: RecurrenceFrequency
+    /// The day of the month a monthly or yearly repeat falls on (1–31), so a
+    /// repeat on the 31st comes back to the 31st after a short month. Nil for
+    /// daily and weekly repeats, and for repeats stored before it existed.
+    var day: Int? = nil
 }
 
 @Model
@@ -78,6 +82,11 @@ final class TodoItem {
     var position: String = "a0"   // Fractional index for ordering
     var dueDate: Date?            // Optional due date
     var recurrenceFrequency: String?  // RecurrenceFrequency raw value; nil = non-repeating
+    var recurrenceDay: Int?           // Recurrence.day: a monthly or yearly repeat's day of the month
+    // Local only, never synced: the due date a repeat had when it was checked
+    // here, so unchecking it puts that date back (as the web's undo does)
+    // rather than stepping back one occurrence from the advanced date.
+    var dueDateBeforeCompletion: Date?
     // Pinned todos render above unpinned ones and are reordered within their
     // own tier only. Clears to false when the todo is completed. Subtasks
     // never get this — no row toggle, no edit-sheet option.
@@ -106,6 +115,8 @@ final class TodoItem {
         self.isSoftDeleted = false
         self.dueDate = nil
         self.recurrenceFrequency = nil
+        self.recurrenceDay = nil
+        self.dueDateBeforeCompletion = nil
         self.pinned = false
         self.pendingUrls = []
     }
@@ -131,10 +142,16 @@ final class TodoItem {
         get {
             guard let raw = recurrenceFrequency,
                   let freq = RecurrenceFrequency(rawValue: raw) else { return nil }
-            return Recurrence(frequency: freq)
+            return Recurrence(frequency: freq, day: recurrenceDay)
         }
         set {
             recurrenceFrequency = newValue?.frequency.rawValue
+            // A repeat set without a day keeps the one it had while it's still
+            // monthly or yearly; the server records the day by the same rule.
+            switch newValue?.frequency {
+            case .monthly?, .yearly?: recurrenceDay = newValue?.day ?? recurrenceDay
+            default: recurrenceDay = nil
+            }
         }
     }
     
