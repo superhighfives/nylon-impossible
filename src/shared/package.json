@@ -26,7 +26,7 @@
     "./todo-rules": "./src/todo-rules.ts"
   },
   "scripts": {
-    "oracles": "oracle-gaps --package . --source src/todo-date.ts,src/due-date.ts,src/recurrence.ts,src/list-order.ts --seed 20261205",
+    "oracles": "TZ=America/Los_Angeles oracle-gaps --package . --source src/todo-date.ts,src/due-date.ts,src/recurrence.ts,src/list-order.ts --seed 20261205",
     "typecheck:oracles": "tsc -p tsconfig.oracles.json"
   },
   "dependencies": {

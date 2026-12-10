@@ -81,3 +81,11 @@ optimization project.
   `--source` flag replaces the first.
 
 <!-- END @tanstack/oracles -->
+
+## Time zone
+
+`bun run oracles` runs with `TZ=America/Los_Angeles`, whatever the machine's
+zone. On a machine set to UTC, code that formats a UTC-midnight due date in
+the machine's zone instead of UTC prints the same day, so the gap check can't
+tell it from the right code (CI's first run found one in `formatDueDay`, #988).
+A zone behind UTC turns that midnight into the day before.

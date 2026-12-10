@@ -72,6 +72,55 @@ jobs:
         if: steps.changes.outputs.src == 'true'
         run: bun run --cwd src/web test
 
+  # The oracle tests in src/shared, run through the gap check (src/shared/CLAUDE.md:
+  # never Vitest alone). It exits 0 whatever it finds, so the step reads its
+  # result lines: every oracle file passes and no change to the owned code
+  # goes unnoticed. Seeded, so a run is repeatable.
+  oracles:
+    if: github.event_name != 'pull_request' || github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Detect shared changes
+        id: changes
+        uses: dorny/paths-filter@v4
+        with:
+          filters: |
+            shared:
+              - 'src/shared/**'
+              - 'bun.lock'
+              - '.github/workflows/web-test.yml'
+
+      - uses: oven-sh/setup-bun@v2
+        if: steps.changes.outputs.shared == 'true'
+        with:
+          bun-version-file: package.json
+
+      - uses: actions/setup-node@v7
+        if: steps.changes.outputs.shared == 'true'
+        with:
+          node-version: 24.21.0
+
+      - run: bun install --frozen-lockfile
+        if: steps.changes.outputs.shared == 'true'
+
+      - name: Gap check
+        if: steps.changes.outputs.shared == 'true'
+        run: |
+          bun run --cwd src/shared oracles > oracles.log 2>&1 || status=$?
+          grep '^oracle-gaps: ' oracles.log | grep -v '^oracle-gaps: progress' | awk '!seen[$0]++'
+          if [ -n "${status:-}" ]; then
+            echo "::error::The gap check stopped (exit $status)."; tail -40 oracles.log; exit 1
+          fi
+          if ! grep -q '^oracle-gaps: baseline all ' oracles.log; then
+            echo "::error::An oracle fails on this code. Run 'bun run --cwd src/shared oracles' locally."; exit 1
+          fi
+          if ! grep -q '^oracle-gaps: done completed, 0 gaps' oracles.log; then
+            echo "::error::The gap check found changes to owned code that no oracle notices (the gap lines above)."; exit 1
+          fi
+
   # The foreman's merge gate is the only thing between an agent's PR and main,
   # so its tests run whenever the script changes.
   foreman:
