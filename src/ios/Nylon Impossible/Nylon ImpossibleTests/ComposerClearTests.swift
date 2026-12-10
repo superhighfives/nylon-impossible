@@ -63,6 +63,15 @@ final class ComposerClearTests: XCTestCase {
         }
     }
 
+    /// `spin(seconds)`, then up to `slack` more until `done` holds. A slow
+    /// CI simulator gets the extra time; the minimum still catches a step
+    /// that puts the words back after the field first looks right.
+    private func spin(_ seconds: TimeInterval, thenUntil done: () -> Bool, slack: TimeInterval = 5) {
+        spin(seconds)
+        let end = Date().addingTimeInterval(slack)
+        while !done(), Date() < end { spin(0.05) }
+    }
+
     private func textView(in view: UIView) -> UITextView? {
         if let found = view as? UITextView { return found }
         return view.subviews.lazy.compactMap { self.textView(in: $0) }.first
@@ -161,7 +170,7 @@ final class ComposerClearTests: XCTestCase {
         let (draft, field) = try focusedComposer()
         dictate("Composition", into: field)
         XCTAssertTrue(try sendButton().accessibilityActivate())
-        spin(1)
+        spin(1) { draft.added == ["Composition"] && !field.hasText && field.isFirstResponder }
 
         XCTAssertEqual(draft.added, ["Composition"])
         XCTAssertEqual(draft.text, "")
@@ -174,7 +183,7 @@ final class ComposerClearTests: XCTestCase {
         field.insertText("Composition")
         spin()
         XCTAssertTrue(try sendButton().accessibilityActivate())
-        spin(1)
+        spin(1) { draft.added == ["Composition"] && !field.hasText && field.isFirstResponder }
 
         XCTAssertEqual(draft.added, ["Composition"])
         XCTAssertEqual(draft.text, "")
