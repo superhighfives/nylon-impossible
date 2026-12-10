@@ -1,0 +1,9 @@
+{
+  "about": "A repeat's label for each frequency (PRINCIPLES.md, the Repeat choices). repeatLabel in recurrence.ts and RepeatLabel.text in the iPhone's Utils/TodoMeta.swift are both tested against this file.",
+  "cases": [
+    { "frequency": "daily", "label": "Daily" },
+    { "frequency": "weekly", "label": "Weekly" },
+    { "frequency": "monthly", "label": "Monthly" },
+    { "frequency": "yearly", "label": "Yearly" }
+  ]
+}
