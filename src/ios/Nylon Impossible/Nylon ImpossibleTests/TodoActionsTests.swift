@@ -84,6 +84,34 @@ struct TodoActionsTests {
         #expect(fixture.actions.toasts.current == nil)
     }
 
+    @Test("Undo of Done sends every subtask's own state, after the parent")
+    func undoSendsEverySubtask() throws {
+        // Reopening the parent makes the server reopen all its subtasks, so a
+        // subtask that was done before Done has to be sent again to stay done.
+        let fixture = try makeFixture()
+        let todo = insert("Pack", in: fixture.today, fixture)
+        let doneChild = TodoItem(title: "Passport", userId: "u1")
+        doneChild.parentId = todo.id
+        doneChild.isCompleted = true
+        let openChild = TodoItem(title: "Charger", userId: "u1")
+        openChild.parentId = todo.id
+        fixture.context.insert(doneChild)
+        fixture.context.insert(openChild)
+
+        fixture.actions.commitDone(todo)
+        // The completion synced.
+        for item in [todo, doneChild, openChild] { item.markSynced(sentUpdatedAt: item.updatedAt) }
+
+        fixture.actions.toasts.performAction()
+
+        for child in [doneChild, openChild] {
+            #expect(!child.isSynced, "\(child.title) isn't sent with the Undo")
+            #expect(child.updatedAt >= todo.updatedAt)
+        }
+        #expect(doneChild.isCompleted)
+        #expect(!openChild.isCompleted)
+    }
+
     @Test("a repeat stays open, advances, and toasts when it repeats")
     func repeatAdvances() throws {
         let fixture = try makeFixture()

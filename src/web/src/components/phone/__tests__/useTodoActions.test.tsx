@@ -117,6 +117,39 @@ describe("useTodoActions", () => {
     });
   });
 
+  it("Undo of Done closes again the subtasks that were done before, after the parent", () => {
+    // Reopening the parent reopens all its subtasks on the server.
+    const todo = makeTodo({ id: "pack", position: "a3" });
+    const passport = makeTodo({
+      id: "passport",
+      parentId: "pack",
+      completed: true,
+    });
+    const charger = makeTodo({
+      id: "charger",
+      parentId: "pack",
+      completed: false,
+    });
+    const { result } = setup([todo, passport, charger]);
+    act(() => result.current.complete(todo));
+    act(() => vi.advanceTimersByTime(DONE_HOLD_MS + DONE_COLLAPSE_MS));
+
+    clickToastAction();
+    const calls = update.mock.calls.map(([vars]) => vars);
+    const parent = calls.findIndex(
+      (v) => v.id === "pack" && v.input.completed === false,
+    );
+    const restored = calls.findIndex((v) => v.id === "passport");
+    expect(parent).toBeGreaterThan(-1);
+    expect(restored).toBeGreaterThan(parent);
+    expect(calls[restored]).toEqual({
+      id: "passport",
+      input: { completed: true },
+      after: expect.any(Promise),
+    });
+    expect(calls.some((v) => v.id === "charger")).toBe(false);
+  });
+
   it("a repeat that stays in its list leaves the list out of the toast", () => {
     const todo = makeTodo({
       listId: "list-week",

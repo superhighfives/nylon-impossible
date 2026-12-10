@@ -327,6 +327,12 @@ export function useTodoActions({
       schedule(key, DONE_HOLD_MS, () => {
         setCollapsing((s) => withId(s, todo.id, true));
         schedule(`${key}:collapse`, DONE_COLLAPSE_MS, () => {
+          // Reopening the parent reopens all its subtasks on the server, so
+          // Undo closes again the ones that were done before Done, once the
+          // parent has saved.
+          const doneBefore = todosRef.current
+            .filter((t) => t.parentId === todo.id && t.completed)
+            .map((t) => t.id);
           update({ id: todo.id, input: { completed: true } });
           setChecked((s) => withId(s, todo.id, false));
           setCollapsing((s) => withId(s, todo.id, false));
@@ -338,7 +344,14 @@ export function useTodoActions({
           record({
             text: "Done",
             undo: () =>
-              ifTodo(todo.id, () => update({ id: todo.id, input: undo })),
+              ifTodo(todo.id, () => {
+                const parent = updateAsync({ id: todo.id, input: undo });
+                // The mutation reports its own failure.
+                parent.catch(() => {});
+                for (const id of doneBefore) {
+                  update({ id, input: { completed: true }, after: parent });
+                }
+              }),
             redo: () =>
               ifTodo(todo.id, () =>
                 update({ id: todo.id, input: { completed: true } }),
@@ -347,7 +360,7 @@ export function useTodoActions({
         });
       });
     },
-    [cancel, ifTodo, listName, record, schedule, timeZone, update],
+    [cancel, ifTodo, listName, record, schedule, timeZone, update, updateAsync],
   );
 
   const move = useCallback(
