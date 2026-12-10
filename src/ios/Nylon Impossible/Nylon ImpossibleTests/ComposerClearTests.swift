@@ -25,6 +25,8 @@ final class ComposerClearTests: XCTestCase {
 
     private struct Host: View {
         @Bindable var draft: Draft
+        /// The test's own, for the steps a button press doesn't reproduce.
+        let resync: DraftResync
         @State private var chosen: String?
 
         var body: some View {
@@ -39,10 +41,12 @@ final class ComposerClearTests: XCTestCase {
                     draft.text = ""
                 }
             )
+            .onChange(of: draft.text) { _, value in resync.draftChanged(to: value, $draft.text) }
         }
     }
 
     private var window: UIWindow?
+    private let resync = DraftResync()
 
     override func tearDown() {
         window?.isHidden = true
@@ -60,6 +64,15 @@ final class ComposerClearTests: XCTestCase {
         }
     }
 
+    /// Spin until the draft and the field are both empty, then a while
+    /// longer, so a space the field writes back late is caught. CI's
+    /// simulator can be minutes slow (#974), so the wait isn't a fixed one.
+    private func settle(_ draft: Draft, _ field: UITextView) {
+        let end = Date().addingTimeInterval(20)
+        while Date() < end, !(draft.text.isEmpty && field.text.isEmpty) { spin(0.05) }
+        spin(1)
+    }
+
     private func textView(in view: UIView) -> UITextView? {
         if let found = view as? UITextView { return found }
         return view.subviews.lazy.compactMap { self.textView(in: $0) }.first
@@ -71,7 +84,7 @@ final class ComposerClearTests: XCTestCase {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 400, height: 400)
-        window.rootViewController = UIHostingController(rootView: Host(draft: draft))
+        window.rootViewController = UIHostingController(rootView: Host(draft: draft, resync: resync))
         window.makeKeyAndVisible()
         self.window = window
         spin()
@@ -119,38 +132,67 @@ final class ComposerClearTests: XCTestCase {
         return children.lazy.compactMap { self.element(labeled: label, in: $0) }.first
     }
 
-    /// #973: dictate, then send. Without the refocus the field kept
-    /// "Composition", as in the issue's screenshot.
+    /// #973 itself: after dictation the field drops the clear, and keeps
+    /// "Composition" as in the issue's screenshot. Pressing send through
+    /// accessibility clears the field even without the fix, so this takes
+    /// send's steps by hand: the host clears the draft, then the resync.
+    func testDroppedClearIsWrittenAgain() throws {
+        let (draft, field) = try focusedComposer()
+        dictate("Composition", into: field)
+        draft.text = ""
+        spin()
+        XCTAssertEqual(field.text, "Composition", "The field took the clear: this no longer reproduces #973")
+        resync.afterSend(Bindable(draft).text)
+        settle(draft, field)
+
+        XCTAssertEqual(draft.text, "")
+        XCTAssertEqual(field.text, "", "The added todo's words stayed in the field")
+    }
+
+    /// Dictate, then the real send button: the todo is added, the field is
+    /// empty (no space left behind) and keeps focus.
     func testDictatedTodoClearsTheFieldOnSend() throws {
         let (draft, field) = try focusedComposer()
         dictate("Composition", into: field)
         XCTAssertTrue(try sendButton().accessibilityActivate())
-        spin(1)
-        // The field on screen now, in case taking focus back rebuilt it.
-        let shown = try XCTUnwrap(textView(in: try XCTUnwrap(window)))
+        settle(draft, field)
 
         XCTAssertEqual(draft.added, ["Composition"])
         XCTAssertEqual(draft.text, "")
-        XCTAssertEqual(shown.text, "", "The added todo's words stayed in the field")
-        XCTAssertTrue(shown.isFirstResponder, "The field lost focus after send")
+        XCTAssertEqual(field.text, "", "The added todo's words stayed in the field")
+        XCTAssertTrue(field.isFirstResponder, "The field lost focus after send")
     }
 
+    /// The resync never leaves its space behind when nothing was dictated.
     func testTypedTodoClearsTheFieldOnSend() throws {
         let (draft, field) = try focusedComposer()
         field.insertText("Composition")
         spin()
         XCTAssertTrue(try sendButton().accessibilityActivate())
-        spin(1)
-        // The field on screen now, in case taking focus back rebuilt it.
-        let shown = try XCTUnwrap(textView(in: try XCTUnwrap(window)))
+        settle(draft, field)
 
         XCTAssertEqual(draft.added, ["Composition"])
         XCTAssertEqual(draft.text, "")
-        XCTAssertEqual(shown.text, "")
-        XCTAssertTrue(shown.isFirstResponder, "The field lost focus after send")
+        XCTAssertEqual(field.text, "")
+        XCTAssertTrue(field.isFirstResponder, "The field lost focus after send")
     }
 
-    /// Return clears without a refocus.
+    /// On CI the field wrote the space back after every timed clear had
+    /// run, and kept it (#974). Each time it comes back, it's cleared.
+    func testSpaceWrittenBackLateIsClearedAgain() throws {
+        let (draft, field) = try focusedComposer()
+        dictate("Composition", into: field)
+        XCTAssertTrue(try sendButton().accessibilityActivate())
+        settle(draft, field)
+        // The field's late echo of the space.
+        draft.text = " "
+        settle(draft, field)
+
+        XCTAssertEqual(draft.text, "")
+        XCTAssertEqual(field.text, "")
+    }
+
+    /// Return clears without a resync.
     func testDictatedTodoClearsTheFieldOnReturn() throws {
         let (draft, field) = try focusedComposer()
         dictate("Composition", into: field)
@@ -172,6 +214,34 @@ final class ComposerClearTests: XCTestCase {
         XCTAssertEqual(draft.added, ["Composition"])
         XCTAssertEqual(draft.text, "")
         XCTAssertEqual(field.text, "")
+    }
+
+    func testResyncLeavesWhatWasTypedSinceAlone() {
+        var value = ""
+        let text = Binding(get: { value }, set: { value = $0 })
+        let resync = DraftResync()
+        resync.afterSend(text)
+        value = "N"
+        resync.draftChanged(to: value, text)
+        spin()
+
+        XCTAssertEqual(value, "N")
+    }
+
+    /// Once something's typed it stands down: a space typed after that is
+    /// the user's.
+    func testResyncStandsDownOnceTyped() {
+        var value = ""
+        let text = Binding(get: { value }, set: { value = $0 })
+        let resync = DraftResync()
+        resync.afterSend(text)
+        value = "N"
+        resync.draftChanged(to: value, text)
+        value = " "
+        resync.draftChanged(to: value, text)
+        spin(0.5)
+
+        XCTAssertEqual(value, " ")
     }
 }
 #endif
