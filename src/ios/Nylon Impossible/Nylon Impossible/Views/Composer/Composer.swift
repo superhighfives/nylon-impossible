@@ -59,8 +59,10 @@ struct Composer: View {
     /// field keeps the size it gained focus at.
     @State private var fieldSize: DynamicTypeSize?
     @FocusState private var isFocused: Bool
-    /// Clears the field after a dictated todo is sent (`send`).
-    @State private var resync = DraftResync()
+    #if os(iOS)
+    /// Reaches the field's text view, to clear it after send (`send`).
+    @State private var fieldReach = FieldReach()
+    #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -116,7 +118,6 @@ struct Composer: View {
         .animation(Theme.Motion.moving(Theme.Motion.fast, reduceMotion: reduceMotion), value: typedDue)
         .onChange(of: text) { _, newValue in
             if newValue.isEmpty { keepWords = false }
-            resync.draftChanged(to: newValue, $text)
         }
         .onChange(of: isFocused) { _, focused in
             // Catch up with a size change made while it had focus.
@@ -177,6 +178,9 @@ struct Composer: View {
                 return .handled
             }
             .accessibilityLabel("New todo")
+            #if os(iOS)
+            .background(FieldReach.Anchor(reach: fieldReach))
+            #endif
     }
 
     /// A grabber that hands the keyboard back: drag it down or tap it. The
@@ -384,12 +388,21 @@ struct Composer: View {
         isFocused = true
     }
 
-    /// The send button. After dictation the field ignores the clear that
-    /// follows, so `resync` writes it again (#973). Return doesn't need this:
-    /// its own key is the change the field ignores, and the clear then lands.
+    /// The send button. After dictation (or any keyboard that composes,
+    /// like Japanese) the field ignores the change that clears the draft,
+    /// and the sent words stayed in it (#973). Writing the draft again
+    /// through SwiftUI raced on CI (#974), so the field's text view is
+    /// cleared directly. Return doesn't need this: its own key is the
+    /// change the field ignores, and the clear then lands.
     private func send() {
         submit()
-        resync.afterSend($text)
+        #if os(iOS)
+        fieldReach.clearIfStale(draft: text)
+        // And after SwiftUI's own update, should that put the words back.
+        DispatchQueue.main.async { [fieldReach, $text] in
+            fieldReach.clearIfStale(draft: $text.wrappedValue)
+        }
+        #endif
     }
 
     private func takeFocusIfRequested() {
@@ -399,55 +412,48 @@ struct Composer: View {
     }
 }
 
-/// After dictation (or any keyboard that composes, like Japanese) the
-/// composer's field ignores the first change it's given, so clearing the
-/// draft after the send button left the sent words in it (#973). This
-/// writes the cleared draft again, by way of a space the field does take,
-/// then clears the space.
-///
-/// The field can write the space back into the draft some time after it was
-/// cleared: on a loaded CI simulator, after three clears 150 ms apart (#974).
-/// So the space isn't cleared on a timer: it's cleared each time the draft
-/// becomes a lone space again, up to `clearBudget` times.
+#if os(iOS)
+/// The composer's text view, for the one thing SwiftUI won't do after
+/// dictation: show the cleared draft (#973). An empty view behind the field
+/// gives a way into its window; the field is the text view there that has
+/// focus. A window, not `UIApplication`, so it works in the share extension.
 @MainActor
-final class DraftResync {
-    /// How long after the send the space is written. It has to be a later
-    /// turn than the clear: written in the same one, the two merge into the
-    /// clear the field ignores.
-    static let writeDelay = 0.05
-    /// How long the space stays before it's cleared. A clear 100 ms after the
-    /// space was written was sometimes lost on CI's simulator.
-    static let clearDelay = 0.15
-    /// Clears left before it stands down, should the field keep writing the
-    /// space back.
-    static let clearBudget = 5
+final class FieldReach {
+    fileprivate weak var anchor: UIView?
 
-    private var clearsLeft = 0
-
-    /// After the send button, once the draft is empty.
-    func afterSend(_ text: Binding<String>) {
-        guard text.wrappedValue.isEmpty else { return }
-        clearsLeft = Self.clearBudget
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.writeDelay) { [self] in
-            // Typed in the meantime: leave it.
-            guard clearsLeft > 0, text.wrappedValue.isEmpty else { return }
-            text.wrappedValue = " "
-        }
+    /// Empties the focused text view when the draft is empty but the view
+    /// still shows text. Changing `text` directly tells nobody, so the
+    /// draft stays as it is.
+    func clearIfStale(draft: String) {
+        guard draft.isEmpty, let view = focusedTextView(), view.hasText,
+              view.markedTextRange == nil else { return }
+        view.text = ""
     }
 
-    /// Every change to the draft. A lone space while it's watching is its own
-    /// (or the field's echo of it), and is cleared; anything else was typed,
-    /// and it stands down. `hasDraft` ignores the space, so the send button
-    /// doesn't flash.
-    func draftChanged(to value: String, _ text: Binding<String>) {
-        guard clearsLeft > 0 else { return }
-        guard value == " " else {
-            if !value.isEmpty { clearsLeft = 0 }
-            return
+    private func focusedTextView() -> UITextView? {
+        guard let window = anchor?.window else { return nil }
+        return Self.focusedTextView(in: window)
+    }
+
+    private static func focusedTextView(in view: UIView) -> UITextView? {
+        if let field = view as? UITextView, field.isFirstResponder { return field }
+        return view.subviews.lazy.compactMap { focusedTextView(in: $0) }.first
+    }
+
+    struct Anchor: UIViewRepresentable {
+        let reach: FieldReach
+
+        func makeUIView(context: Context) -> UIView {
+            let view = UIView()
+            view.isUserInteractionEnabled = false
+            view.isAccessibilityElement = false
+            reach.anchor = view
+            return view
         }
-        clearsLeft -= 1
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.clearDelay) {
-            if text.wrappedValue == " " { text.wrappedValue = "" }
+
+        func updateUIView(_ view: UIView, context: Context) {
+            reach.anchor = view
         }
     }
 }
+#endif
