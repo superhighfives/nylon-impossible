@@ -7,8 +7,7 @@ Clerk, Google) and the launch-day steps.
 
 ## Decisions
 
-- 2026-11-24: Launch on web, iOS and Mac. Gmail follows later, as an unlisted
-  add-on first, then the Workspace Marketplace if review allows.
+- 2026-11-24: Launch on web, iOS and Mac.
 - 2026-11-24: Nylon is free. The `plan` field stays and gates nothing.
 - 2026-11-24: Sign-up is open to everyone from launch day. Until then,
   Clerk stays in Waitlist mode, and the owner invites the waitlist at launch.
@@ -17,6 +16,8 @@ Clerk, Google) and the launch-day steps.
   account.
 - 2026-11-24: Support is GitHub issues. The foreman acts only on what the
   owner labels (see "Support").
+- 2026-12-09: The Gmail add-on is gone, so there's no Marketplace listing or
+  OAuth verification to do. The owner never used it.
 
 ## Before submission
 
@@ -227,8 +228,3 @@ Change these in Sentry, then update this note.
 5. Invite the waitlist from Clerk's Waitlist page. Clerk sends each person
    an invitation email, so the owner does this step.
 6. Watch Sentry and the Cloudflare dashboards for the first day.
-
-## Later
-
-- [ ] Gmail add-on: Google Workspace Marketplace listing and OAuth
-      verification (`src/gmail-addon/README.md`).
