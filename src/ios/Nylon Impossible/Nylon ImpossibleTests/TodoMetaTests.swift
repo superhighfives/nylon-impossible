@@ -224,3 +224,43 @@ struct TodoMetaTests {
         #expect(todo.isGone)
     }
 }
+
+/// Runs `RepeatLabel.text` against src/shared/src/repeat-label-fixtures.json,
+/// the file the API's recurrence test checks `repeatLabel` against, so the
+/// iPhone and the web name a repeat with the same word.
+@Suite("RepeatLabel")
+struct RepeatLabelTests {
+    struct Fixture: Decodable, CustomTestStringConvertible {
+        let frequency: String
+        let label: String
+
+        var testDescription: String { frequency }
+    }
+
+    private struct FixtureFile: Decodable {
+        let cases: [Fixture]
+    }
+
+    private final class BundleToken {}
+
+    static let fixtures: [Fixture] = {
+        guard let url = Bundle(for: BundleToken.self)
+            .url(forResource: "repeat-label-fixtures", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let file = try? JSONDecoder().decode(FixtureFile.self, from: data) else {
+            return []
+        }
+        return file.cases
+    }()
+
+    @Test("Covers every frequency")
+    func coversEveryFrequency() {
+        #expect(Set(Self.fixtures.map(\.frequency)) == Set(RecurrenceFrequency.allCases.map(\.rawValue)))
+    }
+
+    @Test("Matches the shared fixtures", arguments: fixtures)
+    func matchesFixture(_ fixture: Fixture) throws {
+        let frequency = try #require(RecurrenceFrequency(rawValue: fixture.frequency))
+        #expect(RepeatLabel.text(frequency) == fixture.label)
+    }
+}

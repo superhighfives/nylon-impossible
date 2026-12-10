@@ -4,8 +4,10 @@ import type { Recurrence, RecurrenceFrequency } from "./schema";
 const DAY_MS = 86_400_000;
 
 /**
- * A repeat's label, in the apps' words. Shared so the web and the Gmail card
- * read one table (iPhone: Utils/TodoMeta.swift).
+ * A repeat's label, in the apps' words (PRINCIPLES.md, the Repeat choices).
+ * Shared so the web and the Gmail card read one table. The iPhone's copy,
+ * Utils/TodoMeta.swift, is tested against repeat-label-fixtures.json, as this
+ * one is: change them together.
  */
 const REPEAT_LABELS: Record<RecurrenceFrequency, string> = {
   daily: "Daily",
