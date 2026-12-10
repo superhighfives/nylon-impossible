@@ -272,7 +272,6 @@ export function buildResetSql(userId: string): string {
     `DELETE FROM todos WHERE user_id = ${user};`,
     `DELETE FROM lists WHERE user_id = ${user};`,
     `DELETE FROM api_tokens WHERE user_id = ${user};`,
-    `DELETE FROM gmail_addon_links WHERE clerk_user_id = ${user};`,
     `DELETE FROM users WHERE id = ${user};`,
     "",
   ].join("\n");

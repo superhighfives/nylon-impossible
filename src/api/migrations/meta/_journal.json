@@ -85,6 +85,13 @@
       "when": 1796439365403,
       "tag": "0011_users_gmail_disconnected_at",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796922056960,
+      "tag": "0012_drop_gmail_addon",
+      "breakpoints": true
     }
   ]
 }
