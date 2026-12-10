@@ -2,11 +2,14 @@ import {
   nextDueDate,
   placementForDueDate,
   previousDueDate,
+  repeatLabel,
 } from "@nylon-impossible/shared/recurrence";
 import {
   previousDueDateFixtures,
   recurrenceFixtures,
 } from "@nylon-impossible/shared/recurrence-test-fixtures";
+import repeatLabelFixtures from "@nylon-impossible/shared/repeat-label-fixtures.json";
+import type { RecurrenceFrequency } from "@nylon-impossible/shared/schema";
 import { describe, expect, it } from "vitest";
 
 describe("nextDueDate", () => {
@@ -89,6 +92,17 @@ describe("previousDueDate", () => {
       expect(result.toISOString()).toBe(
         new Date(fixture.expected).toISOString(),
       );
+    });
+  }
+});
+
+// The same file the iPhone's TodoMetaTests loads, so both show the same word.
+describe("repeatLabel", () => {
+  for (const fixture of repeatLabelFixtures.cases) {
+    it(`labels a ${fixture.frequency} repeat ${fixture.label}`, () => {
+      expect(
+        repeatLabel({ frequency: fixture.frequency as RecurrenceFrequency }),
+      ).toBe(fixture.label);
     });
   }
 });

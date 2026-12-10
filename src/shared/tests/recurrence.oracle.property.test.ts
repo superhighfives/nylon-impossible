@@ -4,7 +4,8 @@
  * completed, the date `previousDueDate(recurrence, due)` steps it back to when
  * the iPhone undoes a completion it has no saved date for, and the list
  * `placementForDueDate(due, now, timeZone)` puts the new occurrence in. It owns
- * those three functions in `src/recurrence.ts`.
+ * those three functions in `src/recurrence.ts`, the day `withRepeatDay` stores
+ * beside a due date, and the word `repeatLabel` shows for a repeat.
  *
  * ```ts
  * nextDueDate({ frequency: "daily" }, dec1, dec5, zone)                  // → Dec 6: missed days are skipped, not queued
@@ -66,6 +67,7 @@ import {
   nextDueDate,
   placementForDueDate,
   previousDueDate,
+  repeatLabel,
   withRepeatDay,
 } from "../src/recurrence";
 import type { Recurrence, RecurrenceFrequency } from "../src/schema";
@@ -592,6 +594,71 @@ oracleProperty({
       law: WRITE,
       history: { constructed: "undo restores Feb 28 for a day-31 repeat" },
       corrupt: (trace) => trace.map((o) => (o.checkpoint === "stored" ? { ...o, value: { frequency: "monthly", day: 28 } } : o)),
+    },
+  ],
+});
+
+// ---------------------------------------------------------------- a repeat's label
+
+interface LabelHistory {
+  frequency: RecurrenceFrequency;
+  /** The repeat's stored day, which the label doesn't depend on. */
+  day: number | null;
+}
+
+const labelArb: fc.Arbitrary<LabelHistory> = fc.record({
+  frequency: fc.constantFrom(...FREQUENCIES),
+  day: fc.option(fc.integer({ min: 1, max: 31 }), { nil: null }),
+});
+
+// PRINCIPLES.md, "Repeat is the same shape: Daily, Weekly, Monthly, Yearly".
+const REPEAT_WORDS: Record<RecurrenceFrequency, string> = {
+  daily: "Daily",
+  weekly: "Weekly",
+  monthly: "Monthly",
+  yearly: "Yearly",
+};
+
+const LABEL = "a repeat's label";
+oracleProperty({
+  id: "recurrence/a-repeats-label",
+  law: {
+    statement:
+      "For every repeat, repeatLabel gives PRINCIPLES.md's word for its frequency: Daily, Weekly, Monthly or Yearly, whatever day it's on.",
+    authority:
+      "PRINCIPLES.md, the Repeat choices (\"Repeat is the same shape: Daily, Weekly, Monthly, Yearly\"); the iPhone shows the same words (Utils/TodoMeta.swift, tested against repeat-label-fixtures.json). Approved by Charlie Gleason (GitHub superhighfives), 2026-12-09.",
+    limits: "The four frequencies the schema has.",
+  },
+  owns: ["src/recurrence.ts#repeatLabel", "src/recurrence.ts#REPEAT_LABELS"],
+  histories: {
+    arbitrary: labelArb,
+    states: FREQUENCIES,
+    runs: 40,
+    fixedSeeds: [20261209],
+    constructed: FREQUENCIES.map((frequency) => ({
+      name: `a ${frequency} repeat`,
+      enters: [frequency],
+      build: (b: LabelHistory): LabelHistory => ({ ...b, frequency }),
+    })),
+  },
+  model: (h) => REPEAT_WORDS[h.frequency],
+  reached: (h) => [h.frequency],
+  driver: (h, observe) => {
+    const recurrence: Recurrence = h.day === null ? { frequency: h.frequency } : { frequency: h.frequency, day: h.day };
+    try {
+      observe("label", repeatLabel(recurrence));
+    } catch (error) {
+      observe("error", String(error));
+    }
+  },
+  check: (_h, trace, expected) =>
+    crashed(trace, LABEL) ?? differs("label", LABEL, value(trace, "label"), expected, "the label differs") ?? pass,
+  calibrations: [
+    {
+      name: "weekly called Every week",
+      law: LABEL,
+      history: { constructed: "a weekly repeat" },
+      corrupt: (trace) => trace.map((o) => (o.checkpoint === "label" ? { ...o, value: "Every week" } : o)),
     },
   ],
 });
