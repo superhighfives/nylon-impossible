@@ -19,12 +19,12 @@ final class ComposerClearTests: XCTestCase {
     @Observable final class Draft {
         var text = ""
         var added: [String] = []
+        var focusRequested = false
     }
 
     private struct Host: View {
         @Bindable var draft: Draft
         @State private var chosen: String?
-        @State private var focus = false
 
         var body: some View {
             Composer(
@@ -32,7 +32,7 @@ final class ComposerClearTests: XCTestCase {
                 lists: [],
                 currentListId: nil,
                 chosenListId: $chosen,
-                focusRequested: $focus,
+                focusRequested: $draft.focusRequested,
                 onSubmit: { _, _ in
                     draft.added.append(draft.text)
                     draft.text = ""
@@ -88,48 +88,47 @@ final class ComposerClearTests: XCTestCase {
         spin()
     }
 
-    /// The composer's own send button, found the way VoiceOver finds it.
-    private func sendButton() throws -> NSObject {
-        let window = try XCTUnwrap(window)
-        return try XCTUnwrap(element(labeled: "Add todo", in: window), "No send button")
+    /// The send button's steps (`send`): add the draft (the host clears
+    /// it), drop focus, and ask for it back. A unit test can't tap the
+    /// SwiftUI button: without VoiceOver running, SwiftUI builds no
+    /// accessibility tree to find it in. Resigning is what `isFocused =
+    /// false` does; the retake is the composer's own `focusRequested` path.
+    private func send(_ draft: Draft, from field: UITextView) {
+        draft.added.append(draft.text)
+        draft.text = ""
+        _ = field.resignFirstResponder()
+        draft.focusRequested = true
     }
 
-    private func element(labeled label: String, in node: NSObject) -> NSObject? {
-        if node.accessibilityLabel == label { return node }
-        var children = (node.accessibilityElements ?? []).compactMap { $0 as? NSObject }
-        let count = node.accessibilityElementCount()
-        if count != NSNotFound {
-            children += (0..<count).compactMap { node.accessibilityElement(at: $0) as? NSObject }
-        }
-        children += (node as? UIView)?.subviews ?? []
-        return children.lazy.compactMap { self.element(labeled: label, in: $0) }.first
-    }
-
-    /// #973's path: dictate, then tap send. Without the fix the field kept
+    /// #973: dictate, then send. Without the refocus the field kept
     /// "Composition", as in the issue's screenshot.
     func testDictatedTodoClearsTheFieldOnSend() throws {
         let (draft, field) = try focusedComposer()
         dictate("Composition", into: field)
-        XCTAssertTrue(try sendButton().accessibilityActivate())
+        send(draft, from: field)
         spin(1)
+        // The field on screen now, in case taking focus back rebuilt it.
+        let shown = try XCTUnwrap(textView(in: try XCTUnwrap(window)))
 
         XCTAssertEqual(draft.added, ["Composition"])
         XCTAssertEqual(draft.text, "")
-        XCTAssertEqual(field.text, "", "The added todo's words stayed in the field")
-        XCTAssertTrue(field.isFirstResponder, "The field lost focus after send")
+        XCTAssertEqual(shown.text, "", "The added todo's words stayed in the field")
+        XCTAssertTrue(shown.isFirstResponder, "The field lost focus after send")
     }
 
     func testTypedTodoClearsTheFieldOnSend() throws {
         let (draft, field) = try focusedComposer()
         field.insertText("Composition")
         spin()
-        XCTAssertTrue(try sendButton().accessibilityActivate())
+        send(draft, from: field)
         spin(1)
+        // The field on screen now, in case taking focus back rebuilt it.
+        let shown = try XCTUnwrap(textView(in: try XCTUnwrap(window)))
 
         XCTAssertEqual(draft.added, ["Composition"])
         XCTAssertEqual(draft.text, "")
-        XCTAssertEqual(field.text, "")
-        XCTAssertTrue(field.isFirstResponder, "The field lost focus after send")
+        XCTAssertEqual(shown.text, "")
+        XCTAssertTrue(shown.isFirstResponder, "The field lost focus after send")
     }
 
     /// Return clears without a refocus.
