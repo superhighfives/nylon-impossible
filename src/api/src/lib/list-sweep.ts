@@ -1,4 +1,5 @@
 import { getSystemListId } from "@nylon-impossible/shared/queries";
+import { isSweepHour } from "@nylon-impossible/shared/sweep-hour";
 import { and, type Db, eq, lt, lte, todos, users } from "./db";
 import { notifySync } from "./notify-sync";
 
@@ -8,36 +9,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
 
 /**
- * True when it's currently the midnight hour (00:xx) in `timezone`. The
- * sweep runs hourly on the hour, so checking "is the local hour 0 right now"
- * is equivalent to "did local midnight fall within the last hour" — no need
- * to persist a per-user last-run timestamp.
- */
-export function isLocalMidnightHour(timezone: string, now: Date): boolean {
-  try {
-    const hour = new Intl.DateTimeFormat("en-US", {
-      timeZone: timezone,
-      hour: "numeric",
-      hour12: false,
-    }).format(now);
-    // "24" is midnight in some locales/environments for hour12: false at the
-    // hour boundary; normalize alongside "0".
-    return hour === "0" || hour === "00" || hour === "24";
-  } catch {
-    // Invalid/unknown IANA identifier — never sweep this user rather than
-    // guessing, so a bad timezone value can't silently demote todos at the
-    // wrong time.
-    return false;
-  }
-}
-
-/**
  * The local midnight that started the current hour's day in `timezone`, as
- * an instant. Only meaningful during the midnight hour, where it's `now`
- * minus the local minutes and seconds past 00:00. Anchoring to midnight
- * rather than `now` keeps the sweep's cutoffs independent of when in the
- * hour the cron fires (or a retry re-runs) — half-hour-offset zones are
- * swept at 00:30 local, not 00:00.
+ * an instant. Only meaningful on the sweep's tick (`isSweepHour`), where it's
+ * `now` minus the local minutes and seconds past the hour: 00:00, or 01:00 on
+ * a day whose midnight a daylight-saving change skipped, when the day
+ * began. Anchoring to midnight rather than `now` keeps the sweep's cutoffs
+ * independent of when in the hour the cron fires (or a retry re-runs) —
+ * half-hour-offset zones are swept at 00:30 local, not 00:00.
  */
 export function localMidnight(timezone: string, now: Date): Date {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -53,7 +31,8 @@ export function localMidnight(timezone: string, now: Date): Date {
 }
 
 /**
- * Hourly aging sweep. For every user whose local midnight just passed:
+ * Hourly aging sweep. For every user whose local day just began (the first
+ * hourly tick of it, `isSweepHour`):
  *
  * - Today → This week: non-completed todos that entered Today at least 24
  *   hours before this midnight. So a todo moves at the first midnight that's
@@ -79,7 +58,7 @@ export async function runListSweep(
     .select({ id: users.id, timezone: users.timezone })
     .from(users);
 
-  const dueUsers = allUsers.filter((u) => isLocalMidnightHour(u.timezone, now));
+  const dueUsers = allUsers.filter((u) => isSweepHour(u.timezone, now));
   if (dueUsers.length === 0) return;
 
   const weekAgo = new Date(now.getTime() - WEEK_MS);
