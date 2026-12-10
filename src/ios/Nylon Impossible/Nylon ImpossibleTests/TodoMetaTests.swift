@@ -253,6 +253,11 @@ struct RepeatLabelTests {
         return file.cases
     }()
 
+    @Test("Loads the shared fixtures")
+    func loadsFixtures() {
+        #expect(!Self.fixtures.isEmpty, "repeat-label-fixtures.json didn't load from the test bundle")
+    }
+
     @Test("Covers every frequency")
     func coversEveryFrequency() {
         #expect(Set(Self.fixtures.map(\.frequency)) == Set(RecurrenceFrequency.allCases.map(\.rawValue)))
