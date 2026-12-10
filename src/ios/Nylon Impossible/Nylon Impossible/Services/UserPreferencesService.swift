@@ -23,9 +23,6 @@ final class UserPreferencesService {
     /// Whether the account has the admin role, which shows the feedback
     /// button. Only `GET /users/me` carries it.
     var isAdmin = false
-    /// Google addresses connected through the Gmail add-on. Settings shows
-    /// its Gmail section, with Disconnect Gmail, while there's one.
-    var gmailAccounts: [String] = []
     var isLoading: Bool = false
 
     /// Set once the account's preferences have loaded, so a device-zone report
@@ -73,7 +70,6 @@ final class UserPreferencesService {
         timezoneAuto = true
         lastSweep = nil
         isAdmin = false
-        gmailAccounts = []
         hasLoaded = false
         persist()
     }
@@ -86,7 +82,6 @@ final class UserPreferencesService {
             apply(user)
             lastSweep = user.lastSweep
             isAdmin = user.isAdmin ?? false
-            gmailAccounts = user.gmailAccounts ?? []
             hasLoaded = true
             persist()
         } catch {
@@ -202,63 +197,6 @@ final class UserPreferencesService {
         theme = user.theme ?? "system"
         timezone = user.timezone ?? "UTC"
         timezoneAuto = user.timezoneAuto ?? true
-        if let accounts = user.gmailAccounts { gmailAccounts = accounts }
         persist()
-    }
-
-    // MARK: - Gmail
-
-    /// Disconnect Gmail, then refresh the user so the section goes away.
-    /// Throws if the request fails, leaving the section as it was; Settings
-    /// shows its failure line.
-    func disconnectGmail() async throws {
-        try await GmailDisconnect.run(
-            disconnect: { try await apiService.disconnectGmail() },
-            refreshUser: { await refreshGmailAccounts() }
-        )
-    }
-
-    /// Hides the section straight away, then asks the server what's still
-    /// connected. A failed refresh keeps it hidden: the disconnect went through.
-    private func refreshGmailAccounts() async {
-        gmailAccounts = []
-        do {
-            if let accounts = try await apiService.getMe().gmailAccounts {
-                gmailAccounts = accounts
-            }
-        } catch {
-            print("Failed to refresh Gmail accounts: \(error)")
-        }
-    }
-}
-
-/// The steps after "Disconnect" is confirmed in Settings, on the iPhone and
-/// the Mac, in order: ask the API to remove every link, then refresh the user
-/// so the Gmail section goes away. A failed request stops before the refresh.
-@MainActor
-enum GmailDisconnect {
-    static func run(
-        disconnect: () async throws -> Void,
-        refreshUser: () async -> Void
-    ) async throws {
-        try await disconnect()
-        await refreshUser()
-    }
-}
-
-/// Settings' Gmail section, the same words on the iPhone, the Mac and the web
-/// (principle 5). The Mac's button adds an ellipsis, because it asks first.
-enum GmailCopy {
-    static let section = "Gmail"
-    static let button = "Disconnect Gmail"
-    static let hint = "The Nylon panel in Gmail will ask you to connect again. To remove the panel, uninstall the add-on in Gmail."
-    static let confirmTitle = "Disconnect Gmail?"
-    static let confirmMessage = "The Nylon panel in Gmail will ask you to connect again."
-    static let confirmAction = "Disconnect"
-    static let failure = "Couldn’t disconnect Gmail"
-
-    /// "Connected as name@gmail.com", several joined with ", ".
-    static func connectedAs(_ accounts: [String]) -> String {
-        "Connected as \(accounts.joined(separator: ", "))"
     }
 }

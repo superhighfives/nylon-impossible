@@ -10,15 +10,6 @@ import {
   getApiToken,
 } from "./handlers/api-token";
 import { submitFeedback } from "./handlers/feedback";
-import {
-  gmailAddonAddFromMessage,
-  gmailAddonQuickAdd,
-  gmailAddonRefresh,
-  gmailAddonToggle,
-  gmailAddonUndoAdd,
-} from "./handlers/gmail-addon/actions";
-import { gmailAddonContextual } from "./handlers/gmail-addon/contextual";
-import { gmailAddonHomepage } from "./handlers/gmail-addon/homepage";
 import { createList, deleteList, getLists, updateList } from "./handlers/lists";
 import { processTodo } from "./handlers/process";
 import { smartCreate } from "./handlers/smart-create";
@@ -29,11 +20,10 @@ import {
   updateTodoUrl,
 } from "./handlers/todo-urls";
 import { getTodo, listTodos } from "./handlers/todos";
-import { deleteMe, disconnectGmail, getMe, updateMe } from "./handlers/users";
+import { deleteMe, getMe, updateMe } from "./handlers/users";
 import { v1List, v1Lists, v1ListTodos, v1Todo } from "./handlers/v1";
 import { clerkWebhook } from "./handlers/webhooks";
 import { createWsTicket } from "./handlers/ws-ticket";
-import { verifyGoogleIdToken } from "./lib/addon-auth";
 import { tokenMiddleware } from "./lib/api-token";
 import { authMiddleware, requireAdmin } from "./lib/auth";
 import { getDb } from "./lib/db";
@@ -120,18 +110,6 @@ app.use("/v1/*", tokenMiddleware);
 // Clerk webhooks (Svix signature is the auth — NOT wrapped in authMiddleware)
 app.post("/webhooks/clerk", clerkWebhook);
 
-// Gmail add-on: Google-signed ID token is the auth (like the Clerk webhook,
-// deliberately NOT wrapped in authMiddleware). Google's calls are
-// server-to-server, so CORS/ALLOWED_ORIGINS doesn't apply.
-app.use("/gmail-addon/*", verifyGoogleIdToken);
-app.post("/gmail-addon/homepage", gmailAddonHomepage);
-app.post("/gmail-addon/contextual", gmailAddonContextual);
-app.post("/gmail-addon/actions/quick-add", gmailAddonQuickAdd);
-app.post("/gmail-addon/actions/add-from-message", gmailAddonAddFromMessage);
-app.post("/gmail-addon/actions/toggle", gmailAddonToggle);
-app.post("/gmail-addon/actions/undo-add", gmailAddonUndoAdd);
-app.post("/gmail-addon/actions/refresh", gmailAddonRefresh);
-
 // Todo routes
 app.post("/todos/smart", smartCreate);
 app.post("/todos/sync", syncTodos);
@@ -158,8 +136,6 @@ app.delete("/users/me", deleteMe);
 app.get("/users/me/api-token", getApiToken);
 app.post("/users/me/api-token", createApiToken);
 app.delete("/users/me/api-token", deleteApiToken);
-
-app.delete("/users/me/gmail", disconnectGmail);
 
 // Public read-only API, v1. Only grows; a breaking change ships as /v2.
 app.get("/v1/lists", v1Lists);

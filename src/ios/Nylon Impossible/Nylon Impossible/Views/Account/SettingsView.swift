@@ -4,8 +4,8 @@
 //
 //  Settings, on the same pieces as the rest of the app: section labels,
 //  hairlines, chips and plain rows — no stock `Form`. Appearance, timezone
-//  (automatic from the device, or picked by hand), Gmail (while it's
-//  connected), links, and account deletion.
+//  (automatic from the device, or picked by hand), links, and account
+//  deletion.
 //
 
 import SwiftData
@@ -29,9 +29,6 @@ struct SettingsView: View {
     @State private var confirmsDelete = false
     @State private var isDeleting = false
     @State private var deleteMessage: String?
-    @State private var confirmsDisconnect = false
-    @State private var isDisconnecting = false
-    @State private var disconnectMessage: String?
 
     var body: some View {
         ScrollView {
@@ -40,9 +37,6 @@ struct SettingsView: View {
                 section("Appearance") { appearance }
                 section("Timezone", footer: "Today moves to this week, and this week to someday, at your local midnight. A todo gets at least a full day in today.") {
                     timezone
-                }
-                if !preferences.gmailAccounts.isEmpty {
-                    section(GmailCopy.section, footer: GmailCopy.hint) { gmail }
                 }
                 section("About") { about }
                 #if DEBUG
@@ -75,12 +69,6 @@ struct SettingsView: View {
             Button("Delete", role: .destructive) { Task { await performDelete() } }
         } message: {
             Text("This permanently deletes your account, todos and lists. This can’t be undone.")
-        }
-        .alert(GmailCopy.confirmTitle, isPresented: $confirmsDisconnect) {
-            Button("Cancel", role: .cancel) {}
-            Button(GmailCopy.confirmAction) { Task { await performDisconnect() } }
-        } message: {
-            Text(GmailCopy.confirmMessage)
         }
     }
 
@@ -141,44 +129,6 @@ struct SettingsView: View {
             }
         }
         .buttonStyle(.plain)
-    }
-
-    // MARK: - Gmail
-
-    /// Who's connected, and Disconnect Gmail, in ink: it deletes no todos.
-    private var gmail: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.s1) {
-            Text(GmailCopy.connectedAs(preferences.gmailAccounts))
-                .textStyle(Theme.Fonts.Role.body)
-                .foregroundStyle(Theme.Colors.inkMuted)
-                .fixedSize(horizontal: false, vertical: true)
-            Button {
-                confirmsDisconnect = true
-            } label: {
-                PlainRow(title: GmailCopy.button) {
-                    if isDisconnecting { ProgressView() }
-                }
-            }
-            .buttonStyle(.plain)
-            .disabled(isDisconnecting)
-
-            if let disconnectMessage {
-                Text(disconnectMessage)
-                    .textStyle(Theme.Fonts.Role.meta)
-                    .foregroundStyle(Theme.Colors.overdue)
-            }
-        }
-    }
-
-    private func performDisconnect() async {
-        isDisconnecting = true
-        disconnectMessage = nil
-        defer { isDisconnecting = false }
-        do {
-            try await preferences.disconnectGmail()
-        } catch {
-            disconnectMessage = GmailCopy.failure
-        }
     }
 
     // MARK: - About

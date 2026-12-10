@@ -130,10 +130,6 @@ const platforms = [
     title: "Mac",
     body: "Quick add and today's todos, from the menu bar.",
   },
-  {
-    title: "Gmail",
-    body: "Turn an email into a todo without leaving your inbox.",
-  },
 ];
 
 const BOARD_ALT =
@@ -604,7 +600,7 @@ export function LandingPage() {
                 </div>
               </div>
             </div>
-            <ul className="mt-8 grid sm:grid-cols-2 sm:gap-x-10 lg:grid-cols-3">
+            <ul className="mt-8 grid sm:grid-cols-2 sm:gap-x-10">
               {platforms.map((platform) => (
                 <li
                   key={platform.title}

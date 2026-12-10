@@ -18,7 +18,6 @@ import { Route as BoardListsRouteImport } from './routes/_board.lists'
 import { Route as BoardSomedayRouteImport } from './routes/_board.someday'
 import { Route as BoardThisWeekRouteImport } from './routes/_board.this-week'
 import { Route as BoardTodayRouteImport } from './routes/_board.today'
-import { Route as ConnectGmailAddonRouteImport } from './routes/connect/gmail-addon'
 import { Route as DocsIndexRouteImport } from './routes/docs/index'
 import { Route as DocsApiRouteImport } from './routes/docs/api'
 import { Route as BoardListIdRouteImport } from './routes/_board.list.$id'
@@ -68,11 +67,6 @@ const BoardTodayRoute = BoardTodayRouteImport.update({
   path: '/today',
   getParentRoute: () => BoardRoute,
 } as any)
-const ConnectGmailAddonRoute = ConnectGmailAddonRouteImport.update({
-  id: '/connect/gmail-addon',
-  path: '/connect/gmail-addon',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const DocsIndexRoute = DocsIndexRouteImport.update({
   id: '/docs/',
   path: '/docs/',
@@ -103,7 +97,6 @@ export interface FileRoutesByFullPath {
   '/someday': typeof BoardSomedayRoute
   '/this-week': typeof BoardThisWeekRoute
   '/today': typeof BoardTodayRoute
-  '/connect/gmail-addon': typeof ConnectGmailAddonRoute
   '/docs/api': typeof DocsApiRoute
   '/docs/': typeof DocsIndexRoute
   '/list/$id': typeof BoardListIdRoute
@@ -117,7 +110,6 @@ export interface FileRoutesByTo {
   '/someday': typeof BoardSomedayRoute
   '/this-week': typeof BoardThisWeekRoute
   '/today': typeof BoardTodayRoute
-  '/connect/gmail-addon': typeof ConnectGmailAddonRoute
   '/docs/api': typeof DocsApiRoute
   '/': typeof BoardIndexRoute
   '/docs': typeof DocsIndexRoute
@@ -134,7 +126,6 @@ export interface FileRoutesById {
   '/_board/someday': typeof BoardSomedayRoute
   '/_board/this-week': typeof BoardThisWeekRoute
   '/_board/today': typeof BoardTodayRoute
-  '/connect/gmail-addon': typeof ConnectGmailAddonRoute
   '/docs/api': typeof DocsApiRoute
   '/_board/': typeof BoardIndexRoute
   '/docs/': typeof DocsIndexRoute
@@ -152,7 +143,6 @@ export interface FileRouteTypes {
     | '/someday'
     | '/this-week'
     | '/today'
-    | '/connect/gmail-addon'
     | '/docs/api'
     | '/docs/'
     | '/list/$id'
@@ -166,7 +156,6 @@ export interface FileRouteTypes {
     | '/someday'
     | '/this-week'
     | '/today'
-    | '/connect/gmail-addon'
     | '/docs/api'
     | '/'
     | '/docs'
@@ -182,7 +171,6 @@ export interface FileRouteTypes {
     | '/_board/someday'
     | '/_board/this-week'
     | '/_board/today'
-    | '/connect/gmail-addon'
     | '/docs/api'
     | '/_board/'
     | '/docs/'
@@ -195,7 +183,6 @@ export interface RootRouteChildren {
   PrivacyRoute: typeof PrivacyRoute
   SupportRoute: typeof SupportRoute
   TermsRoute: typeof TermsRoute
-  ConnectGmailAddonRoute: typeof ConnectGmailAddonRoute
   DocsApiRoute: typeof DocsApiRoute
   DocsIndexRoute: typeof DocsIndexRoute
 }
@@ -265,13 +252,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BoardTodayRouteImport
       parentRoute: typeof BoardRoute
     }
-    '/connect/gmail-addon': {
-      id: '/connect/gmail-addon'
-      path: '/connect/gmail-addon'
-      fullPath: '/connect/gmail-addon'
-      preLoaderRoute: typeof ConnectGmailAddonRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/docs/': {
       id: '/docs/'
       path: '/docs'
@@ -330,7 +310,6 @@ const rootRouteChildren: RootRouteChildren = {
   PrivacyRoute: PrivacyRoute,
   SupportRoute: SupportRoute,
   TermsRoute: TermsRoute,
-  ConnectGmailAddonRoute: ConnectGmailAddonRoute,
   DocsApiRoute: DocsApiRoute,
   DocsIndexRoute: DocsIndexRoute,
 }

@@ -26,14 +26,6 @@ const PRODUCTION_DB_ID = "8a5277a7-a021-4281-a643-1511d3b941f8";
 // (scripts/check-d1-ids.mjs).
 const PREVIEW_DB_ID = "52fb439f-042d-4aea-9450-8667524ce6fd";
 
-// Target audience(s) for the Gmail add-on's Google-signed ID tokens. For the
-// Workspace add-on alternate runtime, Google sets each token's `aud` to the
-// exact endpoint URL it POSTs to — so this is the comma-separated allow-list
-// of every endpoint Google calls, not the base path. Public, not a secret.
-// GMAIL_ADDON_STATE_SECRET is a secret — `cf workers secrets update`.
-const GMAIL_ADDON_AUDIENCE =
-  "https://api.nylonimpossible.com/gmail-addon/homepage,https://api.nylonimpossible.com/gmail-addon/contextual,https://api.nylonimpossible.com/gmail-addon/actions/quick-add,https://api.nylonimpossible.com/gmail-addon/actions/add-from-message,https://api.nylonimpossible.com/gmail-addon/actions/toggle,https://api.nylonimpossible.com/gmail-addon/actions/undo-add,https://api.nylonimpossible.com/gmail-addon/actions/refresh";
-const WEB_BASE_URL = "https://www.nylonimpossible.com";
 // Repo in-app feedback is filed to (screenshots go to its feedback-assets
 // branch). GITHUB_FEEDBACK_TOKEN (a fine-grained PAT scoped to this repo) is
 // a secret — `cf workers secrets update`.
@@ -65,8 +57,6 @@ function productionEnv(mode: string | undefined) {
     ENVIRONMENT: bindings.text(
       mode === "production" ? "production" : "development",
     ),
-    GMAIL_ADDON_AUDIENCE: bindings.text(GMAIL_ADDON_AUDIENCE),
-    WEB_BASE_URL: bindings.text(WEB_BASE_URL),
     FEEDBACK_REPO: bindings.text(FEEDBACK_REPO),
     DB: bindings.d1({ name: "nylon-db", id: PRODUCTION_DB_ID }),
     USER_SYNC,
@@ -98,8 +88,6 @@ function productionEnv(mode: string | undefined) {
 function previewEnv() {
   return {
     ENVIRONMENT: bindings.text("preview"),
-    GMAIL_ADDON_AUDIENCE: bindings.text(GMAIL_ADDON_AUDIENCE),
-    WEB_BASE_URL: bindings.text(WEB_BASE_URL),
     FEEDBACK_REPO: bindings.text(FEEDBACK_REPO),
     DB: bindings.d1({ name: "nylon-preview-db", id: PREVIEW_DB_ID }),
     USER_SYNC,
@@ -109,14 +97,9 @@ function previewEnv() {
 }
 
 // The vitest suite (formerly wrangler.test.jsonc). No ENVIRONMENT, test-only
-// stand-ins for the two secrets, and a feedback repo that isn't the real one.
+// stand-ins for the secret, and a feedback repo that isn't the real one.
 function testEnv() {
   return {
-    GMAIL_ADDON_AUDIENCE: bindings.text(
-      "https://api.nylonimpossible.com/gmail-addon",
-    ),
-    WEB_BASE_URL: bindings.text(WEB_BASE_URL),
-    GMAIL_ADDON_STATE_SECRET: bindings.text("test-addon-state-secret"),
     FEEDBACK_REPO: bindings.text("superhighfives/nylon-feedback-test"),
     GITHUB_FEEDBACK_TOKEN: bindings.text("test-feedback-token"),
     DB: bindings.d1({ name: "nylon-db", id: PRODUCTION_DB_ID }),

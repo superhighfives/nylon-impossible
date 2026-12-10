@@ -444,8 +444,8 @@ export async function syncTodos(c: Context<Env>) {
             recurrencePlacementListId = next.listId;
           }
         }
-        // Completing a pinned todo unpins it, same as the Gmail add-on's
-        // `setTodoCompleted` and the web's server functions.
+        // Completing a pinned todo unpins it, same as the web's server
+        // functions.
         let pinnedToWrite = resolvePinned(change) ?? existing.pinned;
         if (completing && pinnedToWrite) pinnedToWrite = false;
         // A client-supplied listId only ever passes a UUID-format check at

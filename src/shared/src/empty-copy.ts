@@ -3,7 +3,7 @@ import { TIME_LIST_NAMES_IN_SENTENCE } from "./list-name";
 
 /**
  * The written empty states, worded the same on the web's phone and wide
- * layouts and the Gmail card (in Swift, `EmptyCopy`): "Nothing today.",
+ * layouts and the apps (in Swift, `EmptyCopy`): "Nothing today.",
  * "A clear week.", and "Nothing here yet." for Someday and your lists.
  */
 const NOTHING_YET = "Nothing here yet.";

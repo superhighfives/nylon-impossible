@@ -4,8 +4,7 @@
 //
 //  The Settings window, opened from the popover's footer. The same contents
 //  as iOS Settings — appearance, timezone (automatic, or picked by hand),
-//  your account, Gmail (while it's connected), signing out and deleting the
-//  account — plus the Mac's own:
+//  your account, signing out and deleting the account — plus the Mac's own:
 //  open at login and the quick-add hotkey. A native grouped form, because
 //  that's what a Mac Settings window is; the words and the order follow the
 //  app.
@@ -247,9 +246,6 @@ struct MacAccountSettings: View {
     @State private var confirmsSignOut = false
     @State private var isDeleting = false
     @State private var deleteMessage: String?
-    @State private var confirmsDisconnect = false
-    @State private var isDisconnecting = false
-    @State private var disconnectMessage: String?
 
     private var name: String {
         if screenRoute != nil { return "Charlie Gleason" }
@@ -295,30 +291,6 @@ struct MacAccountSettings: View {
                 Link("Report a problem", destination: Config.reportProblemURL)
             }
 
-            if isSignedIn && !preferences.gmailAccounts.isEmpty {
-                Section {
-                    LabeledContent("Connected as") {
-                        Text(preferences.gmailAccounts.joined(separator: ", "))
-                            .textSelection(.enabled)
-                    }
-                    HStack {
-                        // Ink, not red: it deletes no todos.
-                        Button("\(GmailCopy.button)…") { confirmsDisconnect = true }
-                            .disabled(isDisconnecting)
-                        if isDisconnecting { ProgressView().controlSize(.small) }
-                    }
-                    if let disconnectMessage {
-                        Text(disconnectMessage).foregroundStyle(Theme.Colors.overdue)
-                    }
-                } header: {
-                    Text(GmailCopy.section)
-                } footer: {
-                    Text(GmailCopy.hint)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
             if isSignedIn {
                 Section {
                     HStack {
@@ -342,28 +314,11 @@ struct MacAccountSettings: View {
         } message: {
             Text("This permanently deletes your account, todos and lists. This can’t be undone.")
         }
-        .alert(GmailCopy.confirmTitle, isPresented: $confirmsDisconnect) {
-            Button("Cancel", role: .cancel) {}
-            Button(GmailCopy.confirmAction) { Task { await performDisconnect() } }
-        } message: {
-            Text(GmailCopy.confirmMessage)
-        }
         .alert("Some changes haven’t synced", isPresented: $confirmsSignOut) {
             Button("Cancel", role: .cancel) {}
             Button("Sign out", role: .destructive) { Task { await authService.signOut() } }
         } message: {
             Text("If you sign out now, they’re lost. Stay signed in, and they’ll sync when you’re back online.")
-        }
-    }
-
-    private func performDisconnect() async {
-        isDisconnecting = true
-        disconnectMessage = nil
-        defer { isDisconnecting = false }
-        do {
-            try await preferences.disconnectGmail()
-        } catch {
-            disconnectMessage = GmailCopy.failure
         }
     }
 

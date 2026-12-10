@@ -18,8 +18,6 @@
     "./sweep-hour": "./src/sweep-hour.ts",
     "./todo-date": "./src/todo-date.ts",
     "./todo-date-fixtures.json": "./src/todo-date-fixtures.json",
-    "./addon-state": "./src/addon-state.ts",
-    "./gmail-link": "./src/gmail-link.ts",
     "./demo-seed": "./src/demo-seed.ts",
     "./serialize": "./src/serialize.ts",
     "./queries": "./src/queries.ts",

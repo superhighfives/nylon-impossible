@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   checkCase,
   checkString,
-  extractGmail,
   extractJsx,
   extractStringCatalog,
   extractSwift,
@@ -196,19 +195,5 @@ describe("copy lint", () => {
       { text: "Mark Done", line: 4 },
       { text: "⁠ todos", line: 5 },
     ]);
-  });
-
-  it("reads Gmail card fields, both sides of a ternary", () => {
-    const found = extractGmail(
-      [
-        "const card = {",
-        '  header: { title: "Add To Nylon" },',
-        // biome-ignore lint/suspicious/noTemplateCurlyInString: source under test
-        '  text: done ? `<s>${title}</s>` : "Nothing Yet",',
-        '  url: "https://example.com/Path",',
-        "};",
-      ].join("\n"),
-    );
-    expect(found.map((f) => f.text)).toEqual(["Add To Nylon", "Nothing Yet"]);
   });
 });

@@ -7,8 +7,7 @@
 // Usage:
 //   node scripts/db-reset/import.mjs \
 //     --in .cloudflare/db-reset/export.json \
-//     --out .cloudflare/db-reset/import.sql \
-//     [--include-gmail-links]
+//     --out .cloudflare/db-reset/import.sql
 //
 // Mapping into the baseline:
 //   - users: location / plan / hide_completed are already gone (export.mjs
@@ -24,8 +23,6 @@
 //     that wasn't exported) moves to that user's Today list; a subtask whose
 //     parent is missing becomes top-level; links whose todo is missing are
 //     skipped. Each of these is reported.
-//   - gmail_addon_links are left out unless --include-gmail-links, so the
-//     add-on is reconnected once through its "Connect Nylon" card.
 
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -36,7 +33,6 @@ const { values: args } = parseArgs({
   options: {
     in: { type: "string", default: ".cloudflare/db-reset/export.json" },
     out: { type: "string", default: ".cloudflare/db-reset/import.sql" },
-    "include-gmail-links": { type: "boolean", default: false },
   },
 });
 
@@ -221,23 +217,12 @@ for (const x of data.todo_urls) {
   });
 }
 
-// ── gmail_addon_links (opt-in) ───────────────────────────────────────────
-let gmailCount = 0;
-if (args["include-gmail-links"]) {
-  for (const g of data.gmail_addon_links ?? []) {
-    if (!userIds.has(g.clerk_user_id)) continue;
-    gmailCount++;
-    insert("gmail_addon_links", g);
-  }
-}
-
 const summary = {
   users: userIds.size,
   lists: listIds.size,
   droppedCompletedLists: droppedLists,
   todos: todoIds.size,
   todoUrls: urlCount,
-  gmailAddonLinks: gmailCount,
 };
 
 const header = [

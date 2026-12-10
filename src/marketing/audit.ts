@@ -345,7 +345,6 @@ async function auditStates(browser: Browser, mode: Mode) {
     ["/privacy", "privacy"],
     ["/terms", "terms"],
     ["/support", "support"],
-    ["/connect/gmail-addon", "gmail-connect"],
     ["/nope-not-here", "not-found"],
   ]) {
     await page.goto(`${BASE}${path}`);

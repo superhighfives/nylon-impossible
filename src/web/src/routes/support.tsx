@@ -1,8 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { LegalPage } from "@/components/LegalPage";
 
-// The support URL for the Gmail add-on's Workspace Marketplace listing and
-// Google's OAuth consent screen (#924). Signed out, like privacy and terms.
+// Signed out, like privacy and terms.
 export const Route = createFileRoute("/support")({
   component: SupportPage,
   head: () => ({ meta: [{ title: "Support — Nylon Impossible" }] }),
@@ -15,7 +14,7 @@ function SupportPage() {
   return (
     <LegalPage title="Support">
       <p>
-        Need help with Nylon, on the web, iPhone, Mac or in Gmail? Email{" "}
+        Need help with Nylon, on the web, iPhone or Mac? Email{" "}
         <a href={`mailto:${CONTACT_EMAIL}`} className={LINK}>
           {CONTACT_EMAIL}
         </a>{" "}

@@ -91,7 +91,7 @@ describe("LandingPage", () => {
 
   it("lists every platform", () => {
     render(<LandingPage />);
-    for (const name of ["Web", "Web on your phone", "iPhone", "Mac", "Gmail"]) {
+    for (const name of ["Web", "Web on your phone", "iPhone", "Mac"]) {
       expect(
         screen.getByRole("heading", { level: 3, name }),
       ).toBeInTheDocument();
@@ -283,7 +283,6 @@ describe("LandingPage", () => {
       "Someday",
       "Mac",
       "iPhone",
-      "Gmail",
       "Web",
     ]);
     for (const heading of container.querySelectorAll("h2, h3")) {

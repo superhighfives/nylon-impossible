@@ -3142,9 +3142,9 @@ Read the code, and look for:
 
 - simplification: code that could be much shorter or plainer, doing the same;
 - dead code: exports, routes, components, styles and strings nothing uses;
-- drift between platforms: \`src/web\` against \`src/ios\`, the menu bar and
-  \`src/gmail-addon\`, judged by PRINCIPLES.md's "One design, many
-  densities" and its Vocabulary.
+- drift between platforms: \`src/web\` against \`src/ios\` and the menu bar,
+  judged by PRINCIPLES.md's "One design, many densities" and its
+  Vocabulary.
 
 **Read-only.** Don't edit files, make a branch, commit, or open anything on
 GitHub. The foreman files what you find as draft items in the board's Ideas

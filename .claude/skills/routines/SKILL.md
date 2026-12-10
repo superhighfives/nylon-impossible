@@ -52,7 +52,7 @@ logs a `routine` event to `~/.foreman/events.jsonl`.
   PRs, `control-room-review` findings are the foreman's. `shepherd` still
   works as its name in the off switches.
 - **scout** reads the code for simplification, dead code and drift between
-  `src/web`, `src/ios`, the menu bar and `src/gmail-addon` (PRINCIPLES.md's
+  `src/web`, `src/ios` and the menu bar (PRINCIPLES.md's
   "One design, many densities" and Vocabulary). The foreman adds up to 5
   findings to **Ideas** as draft items (a title and a paragraph naming files
   and lines), skipping any whose title is already on the board or in an open

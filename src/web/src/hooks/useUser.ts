@@ -23,9 +23,6 @@ export interface User {
   lastSweep?: LastSweep | null;
   // Admins see the feedback button. Absent from older servers.
   isAdmin?: boolean;
-  // Google addresses connected through the Gmail add-on. Settings shows a
-  // Gmail section while there's one.
-  gmailAccounts: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -111,44 +108,6 @@ export function useDeleteCurrentUser() {
   const { getToken } = useAuth();
   return useMutation({
     mutationFn: () => deleteCurrentUser(getToken),
-  });
-}
-
-async function disconnectGmail(
-  getToken: () => Promise<string | null>,
-): Promise<void> {
-  const token = await getToken();
-  if (!token) {
-    throw new Error("Not authenticated");
-  }
-  const response = await fetch(`${API_URL}/users/me/gmail`, {
-    method: "DELETE",
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!response.ok) {
-    throw new Error("Failed to disconnect Gmail");
-  }
-}
-
-/**
- * Disconnect Gmail: removes every Google account linked through the add-on.
- * On success the user's `gmailAccounts` empties, so Settings drops the section.
- */
-export function useDisconnectGmail() {
-  const { getToken } = useAuth();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: () => disconnectGmail(getToken),
-    onSuccess: () => {
-      const user = queryClient.getQueryData<User>(USER_QUERY_KEY);
-      if (user) {
-        queryClient.setQueryData<User>(USER_QUERY_KEY, {
-          ...user,
-          gmailAccounts: [],
-        });
-      }
-      queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
-    },
   });
 }
 

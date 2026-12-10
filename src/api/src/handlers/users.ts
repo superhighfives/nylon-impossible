@@ -1,7 +1,7 @@
 import { isValidTimeZone } from "@nylon-impossible/shared";
 import type { Context } from "hono";
 import { z } from "zod/v4";
-import { asc, type Db, eq, getDb, gmailAddonLinks, users } from "../lib/db";
+import { eq, getDb, users } from "../lib/db";
 import { deleteUserCascade } from "../lib/delete-user";
 import { ensureUser } from "../lib/ensure-user";
 import { apiError, apiValidationError, readJsonBody } from "../lib/errors";
@@ -32,19 +32,6 @@ const userColumns = {
   updatedAt: users.updatedAt,
 };
 
-/**
- * The Google addresses linked to this account through the Gmail add-on, oldest
- * first. Settings shows a Gmail section (with Disconnect Gmail) while any exist.
- */
-async function gmailAccountsFor(db: Db, userId: string): Promise<string[]> {
-  const rows = await db
-    .select({ email: gmailAddonLinks.email })
-    .from(gmailAddonLinks)
-    .where(eq(gmailAddonLinks.clerkUserId, userId))
-    .orderBy(asc(gmailAddonLinks.createdAt), asc(gmailAddonLinks.email));
-  return [...new Set(rows.map((row) => row.email))];
-}
-
 function serializeUser(
   user: {
     id: string;
@@ -59,7 +46,6 @@ function serializeUser(
     updatedAt: Date;
   },
   role: "admin" | null,
-  gmailAccounts: string[],
 ) {
   return {
     id: user.id,
@@ -81,8 +67,6 @@ function serializeUser(
     // From the token's role claim, not the users table. Clients use it to show
     // admin-only tools such as in-app feedback.
     isAdmin: role === "admin",
-    // Google addresses connected through the Gmail add-on; empty when none.
-    gmailAccounts,
   };
 }
 
@@ -108,9 +92,7 @@ export async function getMe(c: Context<Env>) {
     return apiError(c, "user_not_found");
   }
 
-  return c.json(
-    serializeUser(user, c.get("role"), await gmailAccountsFor(db, userId)),
-  );
+  return c.json(serializeUser(user, c.get("role")));
 }
 
 // PATCH /users/me
@@ -155,27 +137,7 @@ export async function updateMe(c: Context<Env>) {
     return apiError(c, "user_not_found");
   }
 
-  return c.json(
-    serializeUser(user, c.get("role"), await gmailAccountsFor(db, userId)),
-  );
-}
-
-// DELETE /users/me/gmail
-// Disconnect Gmail: removes every link between this account and a Google
-// account, and stops the panel linking one again by email until the user
-// connects from its "Connect Nylon" card (which clears the timestamp). Todos
-// added from Gmail stay. Idempotent: 204 whether or not anything was linked.
-export async function disconnectGmail(c: Context<Env>) {
-  const db = getDb(c.env.DB);
-  const userId = c.get("userId");
-  await db.batch([
-    db.delete(gmailAddonLinks).where(eq(gmailAddonLinks.clerkUserId, userId)),
-    db
-      .update(users)
-      .set({ gmailDisconnectedAt: new Date() })
-      .where(eq(users.id, userId)),
-  ]);
-  return c.body(null, 204);
+  return c.json(serializeUser(user, c.get("role")));
 }
 
 // DELETE /users/me

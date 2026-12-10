@@ -14,7 +14,7 @@ import { eq, getDb, todos, todoTombstones } from "../../src/lib/db";
 import { cleanDb, getTombstone, seedTodo, seedUser } from "../helpers";
 
 // The shared helper behind the web's delete (`src/web/src/server/todos.ts`)
-// and Gmail's Undo, and the hourly cleanup (#890).
+// and the hourly cleanup (#890).
 const USER = "user_test_123";
 const OTHER_USER = "user_other_456";
 const TODO = "89000000-0000-4000-8000-0000000000b1";

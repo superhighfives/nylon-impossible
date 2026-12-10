@@ -53,7 +53,7 @@ What's true when it's done.
 
 ## Behaviour
 
-Per platform: web wide, web phone, iPhone, Mac menu bar, Gmail. Say
+Per platform: web wide, web phone, iPhone, Mac menu bar. Say
 "unchanged" for the ones it doesn't touch.
 
 ## Non-goals
@@ -93,8 +93,8 @@ and say where the answer came from.
 
 Ask each question so it can be answered in a line: number it, give the
 options, and say which you'd pick and why. "Should completing a todo in
-Gmail show Undo? Recommend no: the card can't (Settled table)." beats "What
-about Undo?".
+the menu bar show Undo? Recommend yes: everywhere else does (Settled table)."
+beats "What about Undo?".
 
 ## Arguing
 

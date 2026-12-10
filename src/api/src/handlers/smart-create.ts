@@ -18,8 +18,7 @@ const smartCreateSchema = z.object({
   dueDate: z.coerce.date().transform(toDueDay).nullable().optional(),
 });
 
-// POST /todos/smart — thin wrapper over the shared createSmartTodo core so the
-// REST endpoint and the Gmail add-on stay on the exact same create path.
+// POST /todos/smart — thin wrapper over the createSmartTodo core.
 export async function smartCreate(c: Context<Env>) {
   const json = await readJsonBody(c);
   if (!json.ok) return json.response;

@@ -98,7 +98,6 @@ describe("Report a problem", () => {
       "Web",
       "iPhone",
       "Mac menu bar",
-      "Gmail",
     ]);
     expect(
       form.body.find((field) => field.id === "screenshots")?.attributes

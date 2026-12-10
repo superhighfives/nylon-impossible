@@ -27,7 +27,6 @@ body:
         - Web
         - iPhone
         - Mac menu bar
-        - Gmail
     validations:
       required: true
   - type: textarea

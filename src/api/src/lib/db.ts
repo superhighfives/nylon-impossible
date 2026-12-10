@@ -19,7 +19,6 @@ import { drizzle } from "drizzle-orm/d1";
 // Re-export schema from shared package
 export {
   apiTokens,
-  gmailAddonLinks,
   type List,
   lists,
   type Todo,

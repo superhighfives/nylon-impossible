@@ -9,8 +9,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { getDb, lists, todos } from "../../src/lib/db";
 import { cleanDb, seedTodo, seedUser } from "../helpers";
 
-// Direct coverage for the shared rules both workers call (API sync, v1 and
-// the Gmail add-on; the web's updateTodo).
+// Direct coverage for the shared rules both workers call (API sync and v1;
+// the web's updateTodo).
 
 const USER = "user_test_123";
 const OTHER = "user_other";

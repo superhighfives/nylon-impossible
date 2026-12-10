@@ -53,8 +53,7 @@ export function wordCountLabel(words: number): string {
   return `${words.toLocaleString()} ${words === 1 ? "word" : "words"}`;
 }
 
-// The due and repeat labels are shared with the Gmail card, so they live in
-// shared.
+// The due and repeat labels live in shared.
 export { type DueLabel, daysUntil, dueLabel, repeatLabel };
 
 /**
