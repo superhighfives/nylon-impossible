@@ -46,8 +46,8 @@ extension TodoItem {
     }
 
     /// Take the server's copy of every user-editable field. Callers decide
-    /// whether it should win (last write wins on `updatedAt`, and a pending
-    /// local change is never overwritten); this only does the copying.
+    /// whether it should win (`SyncMerge.takesServerCopy`); this only does
+    /// the copying.
     func apply(remote: APITodo) {
         title = remote.title
         parentId = remote.parentId.flatMap { UUID(uuidString: $0) }
