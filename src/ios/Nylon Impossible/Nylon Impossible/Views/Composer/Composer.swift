@@ -64,6 +64,10 @@ struct Composer: View {
     /// field keeps the size it gained focus at.
     @State private var fieldSize: DynamicTypeSize?
     @FocusState private var isFocused: Bool
+    #if os(iOS)
+    /// Reaches the field's text view, to clear it after send (`send`).
+    @State private var fieldReach = FieldReach()
+    #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -179,6 +183,9 @@ struct Composer: View {
                 return .handled
             }
             .accessibilityLabel("New todo")
+            #if os(iOS)
+            .background(FieldReach.Anchor(reach: fieldReach))
+            #endif
     }
 
     /// A grabber that hands the keyboard back: drag it down or tap it. The
@@ -223,7 +230,7 @@ struct Composer: View {
                     .padding(.vertical, 14)
 
                 if canSubmit {
-                    Button(action: submit) {
+                    Button(action: send) {
                         Image(systemName: "arrow.up")
                             .font(.system(size: 17, weight: .bold))
                             .foregroundStyle(Theme.Colors.brandInk)
@@ -392,9 +399,72 @@ struct Composer: View {
         isFocused = true
     }
 
+    /// The send button. After dictation (or any keyboard that composes,
+    /// like Japanese) the field ignores the change that clears the draft,
+    /// and the sent words stayed in it (#973). Writing the draft again
+    /// through SwiftUI raced on CI (#974), so the field's text view is
+    /// cleared directly. Return doesn't need this: its own key is the
+    /// change the field ignores, and the clear then lands.
+    private func send() {
+        submit()
+        #if os(iOS)
+        fieldReach.clearIfStale(draft: text)
+        // And after SwiftUI's own update, should that put the words back.
+        DispatchQueue.main.async { [fieldReach, $text] in
+            fieldReach.clearIfStale(draft: $text.wrappedValue)
+        }
+        #endif
+    }
+
     private func takeFocusIfRequested() {
         guard focusRequested else { return }
         focusRequested = false
         Task { isFocused = true }
     }
 }
+
+#if os(iOS)
+/// The composer's text view, for the one thing SwiftUI won't do after
+/// dictation: show the cleared draft (#973). An empty view behind the field
+/// gives a way into its window; the field is the text view there that has
+/// focus. A window, not `UIApplication`, so it works in the share extension.
+@MainActor
+final class FieldReach {
+    fileprivate weak var anchor: UIView?
+
+    /// Empties the focused text view when the draft is empty but the view
+    /// still shows text. Changing `text` directly tells nobody, so the
+    /// draft stays as it is.
+    func clearIfStale(draft: String) {
+        guard draft.isEmpty, let view = focusedTextView(), view.hasText,
+              view.markedTextRange == nil else { return }
+        view.text = ""
+    }
+
+    private func focusedTextView() -> UITextView? {
+        guard let window = anchor?.window else { return nil }
+        return Self.focusedTextView(in: window)
+    }
+
+    private static func focusedTextView(in view: UIView) -> UITextView? {
+        if let field = view as? UITextView, field.isFirstResponder { return field }
+        return view.subviews.lazy.compactMap { focusedTextView(in: $0) }.first
+    }
+
+    struct Anchor: UIViewRepresentable {
+        let reach: FieldReach
+
+        func makeUIView(context: Context) -> UIView {
+            let view = UIView()
+            view.isUserInteractionEnabled = false
+            view.isAccessibilityElement = false
+            reach.anchor = view
+            return view
+        }
+
+        func updateUIView(_ view: UIView, context: Context) {
+            reach.anchor = view
+        }
+    }
+}
+#endif
