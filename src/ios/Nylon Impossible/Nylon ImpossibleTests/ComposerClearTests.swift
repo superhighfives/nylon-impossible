@@ -20,6 +20,8 @@ final class ComposerClearTests: XCTestCase {
         var text = ""
         var added: [String] = []
         var focusRequested = false
+        /// Runs after each add, once the draft is cleared.
+        @ObservationIgnored var afterSubmit: () -> Void = {}
     }
 
     private struct Host: View {
@@ -38,6 +40,7 @@ final class ComposerClearTests: XCTestCase {
                 onSubmit: { _, _ in
                     draft.added.append(draft.text)
                     draft.text = ""
+                    draft.afterSubmit()
                 }
             )
             .background(FieldReach.Anchor(reach: reach))
@@ -131,25 +134,25 @@ final class ComposerClearTests: XCTestCase {
         return children.lazy.compactMap { self.element(labeled: label, in: $0) }.first
     }
 
-    /// #973's state: the draft was cleared but the field still shows the
-    /// sent words, as in the issue's screenshot. Dictation leaves the field
-    /// there only some of the time, and never on iOS 27's simulator, so
-    /// this puts it there directly: the field's text, set behind SwiftUI's
-    /// back, with an empty draft.
-    func testStaleFieldIsClearedAfterSend() throws {
+    /// #973's state: the draft is cleared but the field keeps the sent
+    /// words, as in the issue's screenshot. Dictation doesn't leave the
+    /// field there on iOS 27's simulator, so this puts the words back
+    /// behind SwiftUI's back once SwiftUI has cleared the field. Only
+    /// `send` then clears it: with the button calling `submit`, this fails.
+    func testStaleFieldIsClearedBySend() throws {
         let (draft, field) = try focusedComposer()
-        field.text = "Composition"
+        field.insertText("Composition")
         spin()
-        XCTAssertEqual(draft.text, "")
-        XCTAssertEqual(field.text, "Composition")
+        draft.afterSubmit = { [weak field] in
+            DispatchQueue.main.async { field?.text = "Composition" }
+        }
 
-        reach.clearIfStale(draft: draft.text)
-        spin()
+        XCTAssertTrue(try sendButton().accessibilityActivate())
+        spin(1) { draft.added == ["Composition"] && !field.hasText }
 
+        XCTAssertEqual(draft.added, ["Composition"])
         XCTAssertEqual(draft.text, "")
         XCTAssertEqual(field.text, "", "The added todo's words stayed in the field")
-        // Focus after send is the button tests' to check: on CI this field
-        // can lose it to the runner while the test waits.
     }
 
     /// Something typed is the draft: the field is left alone.
@@ -165,7 +168,9 @@ final class ComposerClearTests: XCTestCase {
     }
 
     /// Dictate, then the real send button: the todo is added, the field is
-    /// empty and keeps focus.
+    /// empty and keeps focus. On iOS 27's simulator dictation doesn't leave
+    /// the field stale, so this passes without the fix too;
+    /// `testStaleFieldIsClearedBySend` is the one that needs it.
     func testDictatedTodoClearsTheFieldOnSend() throws {
         let (draft, field) = try focusedComposer()
         dictate("Composition", into: field)
