@@ -47,11 +47,6 @@ export const users = sqliteTable(
     lastSweepMovedToSomeday: integer("last_sweep_moved_to_someday")
       .notNull()
       .default(0),
-    // Unused since the Gmail add-on was removed. Nothing reads or writes it;
-    // a later migration drops it (expand/contract, `d1-migrations` skill).
-    gmailDisconnectedAt: integer("gmail_disconnected_at", {
-      mode: "timestamp",
-    }),
     createdAt: integer("created_at", { mode: "timestamp" })
       .notNull()
       .default(sql`(unixepoch())`),
@@ -176,24 +171,6 @@ export const todos = sqliteTable(
 export function userTitle(title: string) {
   return { title, titleSource: null };
 }
-
-// Linked a Google identity to a Nylon user for the Gmail add-on, which is
-// gone. Nothing reads or writes it; a later migration drops it
-// (expand/contract, `d1-migrations` skill).
-export const gmailAddonLinks = sqliteTable(
-  "gmail_addon_links",
-  {
-    googleSub: text("google_sub").primaryKey(),
-    clerkUserId: text("clerk_user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    email: text("email").notNull(),
-    createdAt: integer("created_at", { mode: "timestamp" })
-      .notNull()
-      .default(sql`(unixepoch())`),
-  },
-  (table) => [index("idx_gmail_addon_links_clerk_user").on(table.clerkUserId)],
-);
 
 // Lists table. Three system lists per user (Today/This week/Someday,
 // kind = "system", fixed first-three order) plus unlimited user-named
