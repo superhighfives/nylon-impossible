@@ -47,12 +47,18 @@ extension SyncService {
                     continue
                 }
 
-                // Conflict: compare updatedAt, last write wins
-                if remote.updatedAt > local.updatedAt {
+                // Which copy wins: SyncMerge (last write wins, in the
+                // server's whole seconds). A copy that already matches needs
+                // no write. A local edit still to send stays, and the next
+                // sync sends it.
+                if SyncMerge.takesServerCopy(
+                    localUpdatedAt: local.updatedAt,
+                    synced: local.isSynced,
+                    remoteUpdatedAt: remote.updatedAt
+                ), !local.matches(remote: remote) {
                     local.apply(remote: remote)
                     takenFromServer.insert(remoteId)
                 }
-                // If local is newer, it will be synced on next sync
             } else {
                 // New remote item - create locally
                 let todo = TodoItem(remote: remote, id: remoteId, userId: userId)

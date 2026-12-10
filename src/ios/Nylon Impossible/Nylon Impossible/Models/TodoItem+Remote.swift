@@ -32,6 +32,22 @@ extension TodoItem {
     /// Take the server's copy of every user-editable field. Callers decide
     /// whether it should win (last write wins on `updatedAt`, and a pending
     /// local change is never overwritten); this only does the copying.
+    /// Whether every field `apply(remote:)` copies already holds the server's
+    /// value. A sync brings back every todo, and most are unchanged: skipping
+    /// those keeps the save from rewriting the whole list.
+    func matches(remote: APITodo) -> Bool {
+        title == remote.title
+            && parentId == remote.parentId.flatMap { UUID(uuidString: $0) }
+            && (remote.listId == nil || remote.listId?.lowercased() == listKey?.lowercased())
+            && itemNotes == remote.notes
+            && isCompleted == remote.completed
+            && completedAt == remote.completedAt
+            && position == (remote.position ?? position)
+            && dueDate == remote.dueDate
+            && recurrence == remote.recurrence
+            && pinned == remote.isPinned
+    }
+
     func apply(remote: APITodo) {
         title = remote.title
         parentId = remote.parentId.flatMap { UUID(uuidString: $0) }

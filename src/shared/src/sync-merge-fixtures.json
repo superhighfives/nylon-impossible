@@ -1,0 +1,13 @@
+{
+  "about": "Whether a device takes the server's copy of a todo. takesServerCopy in sync-merge.ts and SyncMerge.takesServerCopy in the iPhone's Utils/SyncMerge.swift are both tested against this file.",
+  "cases": [
+    { "name": "a later second", "local": { "updatedAt": "2026-12-09T12:00:05.300Z", "synced": true }, "remote": "2026-12-09T12:00:06.000Z", "takes": true },
+    { "name": "a later second, with an edit still to send", "local": { "updatedAt": "2026-12-09T12:00:05.300Z", "synced": false }, "remote": "2026-12-09T12:00:06.000Z", "takes": true },
+    { "name": "the same second: another device's edit the server got last", "local": { "updatedAt": "2026-12-09T12:00:05.900Z", "synced": true }, "remote": "2026-12-09T12:00:05.000Z", "takes": true },
+    { "name": "the same second, at the second exactly", "local": { "updatedAt": "2026-12-09T12:00:05.000Z", "synced": true }, "remote": "2026-12-09T12:00:05.000Z", "takes": true },
+    { "name": "the same second, with an edit still to send", "local": { "updatedAt": "2026-12-09T12:00:05.900Z", "synced": false }, "remote": "2026-12-09T12:00:05.000Z", "takes": false },
+    { "name": "an earlier second", "local": { "updatedAt": "2026-12-09T12:00:05.100Z", "synced": true }, "remote": "2026-12-09T12:00:04.000Z", "takes": false },
+    { "name": "an earlier second, with an edit still to send", "local": { "updatedAt": "2026-12-09T12:00:05.100Z", "synced": false }, "remote": "2026-12-09T12:00:04.000Z", "takes": false },
+    { "name": "the last millisecond of a second, then the next", "local": { "updatedAt": "2026-12-09T12:00:05.999Z", "synced": false }, "remote": "2026-12-09T12:00:06.000Z", "takes": true }
+  ]
+}

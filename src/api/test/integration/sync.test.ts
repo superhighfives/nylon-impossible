@@ -2187,3 +2187,42 @@ describe("Sync tombstones", () => {
     });
   });
 });
+
+// Times are stored in whole seconds, so the server can't order two edits made
+// in one second: the one it gets last wins. Devices then converge on that copy
+// (takesServerCopy in src/shared/src/sync-merge.ts, decided 2026-12-09).
+describe("Sync — two edits in one second", () => {
+  beforeEach(async () => {
+    await cleanDb();
+    mockVerifyToken.mockReset();
+    mockVerifyToken.mockResolvedValue({ sub: "user_test_123" });
+    await seedUser();
+  });
+
+  for (const [first, second] of [
+    [900, 200],
+    [200, 900],
+  ] as const) {
+    it(`keeps the edit it gets last (.${first} then .${second})`, async () => {
+      const id = crypto.randomUUID();
+      const base = Math.floor(Date.now() / 1000) * 1000 - 60_000;
+      await seedTodo(id, "user_test_123", {
+        title: "Seed",
+        updatedAt: new Date(base - 10_000),
+      });
+      const at = (ms: number) => new Date(base + ms).toISOString();
+
+      await syncRequest({ changes: [{ id, title: "First", updatedAt: at(first) }] });
+      const res = await syncRequest({
+        changes: [{ id, title: "Second", updatedAt: at(second) }],
+      });
+      const body = await res.json<any>();
+
+      expect(body.conflicts).toEqual([]);
+      const returned = body.todos.find((t: any) => t.id === id);
+      expect(returned.title).toBe("Second");
+      // The copy every device takes: the second, in whole seconds.
+      expect(new Date(returned.updatedAt).getTime()).toBe(base);
+    });
+  }
+});

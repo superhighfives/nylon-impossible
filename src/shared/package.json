@@ -12,6 +12,8 @@
     "./recurrence-test-fixtures": "./src/recurrence-test-fixtures.ts",
     "./list-order": "./src/list-order.ts",
     "./list-order-fixtures.json": "./src/list-order-fixtures.json",
+    "./sync-merge": "./src/sync-merge.ts",
+    "./sync-merge-fixtures.json": "./src/sync-merge-fixtures.json",
     "./todo-date": "./src/todo-date.ts",
     "./todo-date-fixtures.json": "./src/todo-date-fixtures.json",
     "./addon-state": "./src/addon-state.ts",
@@ -26,7 +28,7 @@
     "./todo-rules": "./src/todo-rules.ts"
   },
   "scripts": {
-    "oracles": "oracle-gaps --package . --source src/todo-date.ts,src/due-date.ts,src/recurrence.ts,src/list-order.ts --seed 20261205",
+    "oracles": "oracle-gaps --package . --source src/todo-date.ts,src/due-date.ts,src/recurrence.ts,src/list-order.ts,src/sync-merge.ts --seed 20261205",
     "typecheck:oracles": "tsc -p tsconfig.oracles.json"
   },
   "dependencies": {
