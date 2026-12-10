@@ -95,7 +95,11 @@ enum WidgetServerRefresh {
             // A pending local change wins: it's newer than anything the server
             // has seen. That includes a pending delete.
             guard local.isSynced, !local.isSoftDeleted else { continue }
-            if remote.updatedAt > local.updatedAt {
+            if SyncMerge.takesServerCopy(
+                localUpdatedAt: local.updatedAt,
+                synced: local.isSynced,
+                remoteUpdatedAt: remote.updatedAt
+            ), !local.matches(remote: remote) {
                 local.apply(remote: remote)
             }
         }
