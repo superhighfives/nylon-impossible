@@ -12,10 +12,10 @@ const WEEK_MS = 7 * DAY_MS;
  * The local midnight that started the current hour's day in `timezone`, as
  * an instant. Only meaningful on the sweep's tick (`isSweepHour`), where it's
  * `now` minus the local minutes and seconds past the hour: 00:00, or 01:00 on
- * a day whose midnight a daylight-saving change skipped, when the day began. Anchoring to midnight
- * rather than `now` keeps the sweep's cutoffs independent of when in the
- * hour the cron fires (or a retry re-runs) — half-hour-offset zones are
- * swept at 00:30 local, not 00:00.
+ * a day whose midnight a daylight-saving change skipped, when the day
+ * began. Anchoring to midnight rather than `now` keeps the sweep's cutoffs
+ * independent of when in the hour the cron fires (or a retry re-runs) —
+ * half-hour-offset zones are swept at 00:30 local, not 00:00.
  */
 export function localMidnight(timezone: string, now: Date): Date {
   const parts = new Intl.DateTimeFormat("en-US", {
