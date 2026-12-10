@@ -15,7 +15,7 @@ export interface Problem {
 }
 
 export interface Finding extends Problem, Found {
-  platform: "web" | "apple" | "gmail";
+  platform: "web" | "apple";
   file: string;
 }
 
@@ -34,7 +34,6 @@ export function checkString(
   vocabulary: VocabularyTerm[],
 ): Problem[];
 export function extractJsx(source: string, fileName?: string): Found[];
-export function extractGmail(source: string, fileName?: string): Found[];
 export function extractSwift(source: string): Found[];
 export function extractStringCatalog(source: string): Found[];
 export function lintRepo(vocabulary?: VocabularyTerm[]): Finding[];

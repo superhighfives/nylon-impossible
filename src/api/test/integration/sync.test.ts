@@ -6,7 +6,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { writeTodoDelete, writeTodoUpdate } from "../../src/handlers/sync";
 import { getDb, lists, todos, todoUrls, userTitle } from "../../src/lib/db";
 import { applyLinkTitle, finishTodoLinks } from "../../src/lib/process-todo";
-import { setTodoCompleted } from "../../src/lib/todos-core";
 import {
   mockFetchUrlMetadata,
   resetUrlMetadataMock,
@@ -44,6 +43,16 @@ async function syncRequest(body: object) {
     headers: { ...AUTH_HEADER, "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+}
+
+
+// A server-side write that isn't sync or link processing: completes the todo
+// in place, as the web's server functions do.
+async function completeOutsideSync(id: string) {
+  await getDb(env.DB)
+    .update(todos)
+    .set({ completed: true, updatedAt: new Date() })
+    .where(eq(todos.id, id));
 }
 
 describe("Sync endpoint", () => {
@@ -918,13 +927,6 @@ describe("Sync — the delta pull's cutoff (#931)", () => {
       });
     });
 
-    it("is stamped by the trigger: Gmail's tick (setTodoCompleted)", async () => {
-      await seedOldTodo(ROW);
-      await expectInNextPull(async () => {
-        await setTodoCompleted(getDb(env.DB), env, USER, ROW, true);
-      });
-    });
-
     it("is stamped by the trigger: link processing's bump (finishTodoLinks)", async () => {
       await seedOldTodo(ROW);
       const url = await seedTodoUrl(ROW, LINK);
@@ -1661,7 +1663,7 @@ describe("Sync — edits made while a link is processed", () => {
     it("loses to a rename even when an edit that wasn't a link write landed after it", async () => {
       const todo = await seedSharedLink();
       await processLinks(todo, { title: PAGE_TITLE });
-      await setTodoCompleted(getDb(env.DB), env, USER, todo.id, true);
+      await completeOutsideSync(todo.id);
 
       const res = await syncRequest({
         changes: [
@@ -1876,7 +1878,7 @@ describe("Sync — edits made while a link is processed", () => {
     await processLinks(todo);
     expect((await getTodo(todo.id)).linkBaseUpdatedAt).not.toBeNull();
 
-    await setTodoCompleted(getDb(env.DB), env, USER, todo.id, true);
+    await completeOutsideSync(todo.id);
 
     expect((await getTodo(todo.id)).linkBaseUpdatedAt).toBeNull();
   });

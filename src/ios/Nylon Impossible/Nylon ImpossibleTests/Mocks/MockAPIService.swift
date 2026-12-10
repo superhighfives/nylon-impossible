@@ -73,28 +73,6 @@ final class MockAPIService: APIProviding {
         }
     }
 
-    var disconnectGmailError: Error?
-    var disconnectGmailCallCount = 0
-
-    func disconnectGmail() async throws {
-        disconnectGmailCallCount += 1
-        if let error = disconnectGmailError {
-            throw error
-        }
-        getMeResponse = APIUser(
-            id: getMeResponse.id,
-            email: getMeResponse.email,
-            theme: getMeResponse.theme,
-            timezone: getMeResponse.timezone,
-            timezoneAuto: getMeResponse.timezoneAuto,
-            lastSweep: getMeResponse.lastSweep,
-            isAdmin: getMeResponse.isAdmin,
-            gmailAccounts: [],
-            createdAt: getMeResponse.createdAt,
-            updatedAt: getMeResponse.updatedAt
-        )
-    }
-
     var processTodoError: Error?
     var processTodoLinkCount: Int = 1
     var lastProcessTodoId: String?

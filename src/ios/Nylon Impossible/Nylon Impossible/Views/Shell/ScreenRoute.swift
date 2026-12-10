@@ -25,8 +25,7 @@
 //  `menubar` the menu bar popover (as an admin, so the footer shows Send
 //  feedback…), `feedback` the form Send feedback… opens, with the popover's
 //  snapshot attached, `settings` the Settings window's view,
-//  `account` the same on its Account tab (with a Gmail account connected,
-//  as on `settings`), `signin` the sign-in window's, `share` the share extension at its Mac
+//  `account` the same on its Account tab, `signin` the sign-in window's, `share` the share extension at its Mac
 //  sheet size, and `widgets` the desktop sizes. Any other route draws the
 //  popover there too, since the Mac has no other view of a list; `composer`
 //  draws it with "Call the dentist friday" typed in the field. With
@@ -156,10 +155,6 @@ struct ScreenRouteRoot: View {
         if route == .overnight {
             preferences.lastSweep = LastSweep(at: Date(), movedToThisWeek: 2, movedToSomeday: 1)
             OvernightDismissal().clear()
-        }
-        // Settings with a Google account connected, so its Gmail section shows.
-        if route == .settings || route == .account {
-            preferences.gmailAccounts = ["charlie@gmail.com"]
         }
         _preferences = State(initialValue: preferences)
         _container = State(initialValue: SampleData.container(for: route))

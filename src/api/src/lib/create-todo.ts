@@ -1,8 +1,4 @@
-import {
-  createInitialTodo,
-  normalizeHttpUrl,
-  parseTodoDate,
-} from "@nylon-impossible/shared";
+import { createInitialTodo, parseTodoDate } from "@nylon-impossible/shared";
 import {
   getSystemListId,
   getUserTimezone,
@@ -22,14 +18,6 @@ type Bindings = Env["Bindings"];
 
 export interface CreateSmartTodoOptions {
   /**
-   * URLs attached with a title already known, which should NOT be fetched for
-   * metadata — e.g. a Gmail thread permalink, where the subject is known up
-   * front and a fetch would just hit an auth wall. Stored as already-`fetched`
-   * so clients render the title (and their email treatment) immediately.
-   * Deduped against parsed URLs.
-   */
-  attachedUrls?: { url: string; title?: string; siteName?: string }[];
-  /**
    * Place the new todo in this list instead of the Today default. Callers
    * MUST verify this belongs to `userId` first (e.g. via
    * `verifyListOwnership`) — this function trusts it as already-checked,
@@ -40,7 +28,7 @@ export interface CreateSmartTodoOptions {
   /**
    * Run the typed-date parser over the title ("Pay rent tomorrow" → "Pay
    * rent", due tomorrow) against the user's timezone. Defaults to true so
-   * Siri, Share and Gmail input gets it. Clients that parse locally (to show
+   * Siri and Share input gets it. Clients that parse locally (to show
    * the "Due Fri ×" chip) pass false along with their own `dueDate`.
    */
   parseDate?: boolean;
@@ -64,12 +52,11 @@ export interface CreateSmartTodoResult {
 }
 
 /**
- * Core of the smart-create path, shared by the `POST /todos/smart` REST
- * handler and the Gmail add-on. Given a resolved `userId` and free text, it
- * creates a top-level todo (prepended to its list), extracts + attaches URLs
- * in the background, and pokes connected clients to sync. Keeping this in one
- * place means URL handling, positioning, and `notifySync` behave identically
- * everywhere.
+ * Core of the smart-create path, used by the `POST /todos/smart` REST
+ * handler. Given a resolved `userId` and free text, it creates a top-level
+ * todo (prepended to its list), extracts + attaches URLs in the background,
+ * and pokes connected clients to sync. Keeping this in one place means URL
+ * handling, positioning, and `notifySync` behave identically everywhere.
  */
 export async function createSmartTodo(
   db: Db,
@@ -120,28 +107,6 @@ export async function createSmartTodo(
   // URLs parsed from the text, which we fetch metadata for in the background.
   const fetchedUrls = Array.from(new Set(initial.urls));
 
-  // Pre-titled attachments (e.g. a Gmail thread permalink) skip the fetch: the
-  // title is already known and the target sits behind auth. Normalize through
-  // the same http/https gate as parsed URLs (a caller-supplied value is
-  // untrusted input, so a `javascript:`/`data:` string can't slip through to a
-  // persisted, clickable link), then dedupe within the group and against the
-  // fetched set (via a running `Set`) so a URL never lands in both places.
-  const seenUrls = new Set(fetchedUrls);
-  const attachedUrls = (options.attachedUrls ?? [])
-    .map((a) => {
-      const url = normalizeHttpUrl(a.url);
-      return url ? { ...a, url } : null;
-    })
-    .filter(
-      (a): a is { url: string; title?: string; siteName?: string } =>
-        a !== null,
-    )
-    .filter((a) => {
-      if (seenUrls.has(a.url)) return false;
-      seenUrls.add(a.url);
-      return true;
-    });
-
   const todoId = crypto.randomUUID();
 
   // Insert todo immediately - this is the fast path
@@ -165,31 +130,19 @@ export async function createSmartTodo(
     url,
   }));
 
-  // Insert any URLs — fetched ones start pending, attachments start settled.
-  const totalUrls = fetchedUrls.length + attachedUrls.length;
-  if (totalUrls > 0) {
-    const urlPositions = generateNKeysBetween(null, null, totalUrls);
-    await insertTodoUrls(db, [
-      ...pendingLinks.map((link, i) => ({
+  // Insert any URLs; their metadata is fetched in the background.
+  if (pendingLinks.length > 0) {
+    const urlPositions = generateNKeysBetween(null, null, pendingLinks.length);
+    await insertTodoUrls(
+      db,
+      pendingLinks.map((link, i) => ({
         ...link,
         position: urlPositions[i],
         fetchStatus: "pending" as const,
         createdAt: now,
         updatedAt: now,
       })),
-      ...attachedUrls.map((a, i) => ({
-        id: crypto.randomUUID(),
-        todoId,
-        url: a.url,
-        title: a.title ?? null,
-        siteName: a.siteName ?? null,
-        position: urlPositions[fetchedUrls.length + i],
-        fetchStatus: "fetched" as const,
-        fetchedAt: now,
-        createdAt: now,
-        updatedAt: now,
-      })),
-    ]);
+    );
   }
 
   let created: typeof todos.$inferSelect;
@@ -203,7 +156,7 @@ export async function createSmartTodo(
       .then((rows) => rows[0]);
     // The links just inserted, so a client can show them before its next sync.
     urls =
-      totalUrls > 0
+      pendingLinks.length > 0
         ? await db
             .select()
             .from(todoUrls)

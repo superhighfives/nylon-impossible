@@ -81,9 +81,6 @@ struct APIUser: Codable, Sendable {
     // Whether the account has the admin role, which shows the feedback
     // button. Optional for an older API; absent means no.
     let isAdmin: Bool?
-    // Google addresses connected through the Gmail add-on. Settings shows a
-    // Gmail section while there's one. Optional for an older API.
-    let gmailAccounts: [String]?
     let createdAt: Date
     let updatedAt: Date
 
@@ -95,7 +92,6 @@ struct APIUser: Codable, Sendable {
         timezoneAuto: Bool? = nil,
         lastSweep: LastSweep? = nil,
         isAdmin: Bool? = nil,
-        gmailAccounts: [String]? = nil,
         createdAt: Date,
         updatedAt: Date
     ) {
@@ -106,7 +102,6 @@ struct APIUser: Codable, Sendable {
         self.timezoneAuto = timezoneAuto
         self.lastSweep = lastSweep
         self.isAdmin = isAdmin
-        self.gmailAccounts = gmailAccounts
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -138,7 +133,6 @@ protocol APIProviding: Sendable {
     func getMe() async throws -> APIUser
     func updateMe(_ request: UpdateUserRequest) async throws -> APIUser
     func deleteMe() async throws
-    func disconnectGmail() async throws
     func processTodo(todoId: String) async throws -> Int
     func submitFeedback(_ request: FeedbackRequest) async throws -> FeedbackResult
     func createWsTicket() async throws -> String
@@ -244,13 +238,6 @@ final class APIService: APIProviding {
     /// only needs to sign out and clear local data afterward.
     func deleteMe() async throws {
         let _: EmptyResponse = try await delete(path: "/users/me")
-    }
-
-    /// Disconnect Gmail: removes every Google account linked through the
-    /// add-on, and stops the panel linking one again by email until it's
-    /// connected from the panel. Answers 204.
-    func disconnectGmail() async throws {
-        let _: EmptyResponse = try await delete(path: "/users/me/gmail")
     }
 
     // MARK: - Feedback

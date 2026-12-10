@@ -15,7 +15,7 @@ databases stay untouched as a backup.
 
 | Script | What it does |
 | --- | --- |
-| `export.mjs` | Runs SELECTs only against a pre-reset database and writes `export.json`. It reads users, lists, todos (subtasks included), todo_urls and gmail_addon_links for one account, or for all of them with `--all`. |
+| `export.mjs` | Runs SELECTs only against a pre-reset database and writes `export.json`. It reads users, lists, todos (subtasks included) and todo_urls for one account, or for all of them with `--all`. |
 | `import.mjs` | Turns `export.json` into `import.sql` for a baseline database. It never talks to D1 itself. |
 
 `import.mjs` makes these mappings (the header of the file has the detail):
@@ -29,8 +29,6 @@ databases stay untouched as a backup.
 - **Dangling references:** a todo whose list didn't survive moves to Today,
   and a subtask whose parent is missing becomes top-level. Both are reported
   as warnings.
-- **Gmail add-on links** are left out unless you pass
-  `--include-gmail-links`.
 
 Both scripts write under `.cloudflare/db-reset/` by default, which is
 gitignored. **Don't commit these files: they hold real todo data.**
@@ -113,7 +111,7 @@ Each should list exactly `0000_baseline.sql`.
 ### 6. Generate and apply the import
 
 ```sh
-node scripts/db-reset/import.mjs        # add --include-gmail-links to keep the add-on link
+node scripts/db-reset/import.mjs
 bunx cf d1 raw <new production id> \
   --sql="$(cat .cloudflare/db-reset/import.sql)"
 ```
@@ -157,14 +155,7 @@ API. Hard refresh after the deploy.
    and links are there, Someday is named correctly, and checking a todo shows
    "Done · Undo".
 
-### 8. Reconnect the Gmail add-on
-
-Skip this step if you imported with `--include-gmail-links`.
-
-Open the add-on in Gmail. The email fast path in `addon-auth.ts` may link it
-automatically. If it doesn't, use the **Connect Nylon** card once.
-
-### 9. Local development
+### 8. Local development
 
 Your local `.cloudflare/state` has the old migration history. Reset it once:
 
@@ -172,7 +163,7 @@ Your local `.cloudflare/state` has the old migration history. Reset it once:
 bun run db:fresh
 ```
 
-### 10. Later: delete the old databases
+### 9. Later: delete the old databases
 
 Once the new databases have run cleanly for a while (a couple of weeks),
 delete the old ones, along with the backup files if you no longer want them:
@@ -199,7 +190,7 @@ These steps were run before the branch was handed over. To repeat them:
    `cf d1 migrations apply` as `--dir`.
 2. Apply those migrations with `--local --persist-to <scratch>`, then seed
    sample data: Sometime and Completed lists, a dashless list id, subtasks, a
-   repeating todo, links, and a Gmail link.
+   repeating todo, and links.
 3. Run `export.mjs` against that scratch database with
    `--local --persist-to`.
 4. Run `import.mjs` on the export.

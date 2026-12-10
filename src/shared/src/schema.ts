@@ -47,10 +47,8 @@ export const users = sqliteTable(
     lastSweepMovedToSomeday: integer("last_sweep_moved_to_someday")
       .notNull()
       .default(0),
-    // Set by Disconnect Gmail (`DELETE /users/me/gmail`). While it's set, the
-    // Gmail panel doesn't link a Google account to this user by matching email
-    // (`resolveNylonUser`, step 2); connecting from the panel's "Connect Nylon"
-    // card clears it.
+    // Unused since the Gmail add-on was removed. Nothing reads or writes it;
+    // a later migration drops it (expand/contract, `d1-migrations` skill).
     gmailDisconnectedAt: integer("gmail_disconnected_at", {
       mode: "timestamp",
     }),
@@ -179,11 +177,9 @@ export function userTitle(title: string) {
   return { title, titleSource: null };
 }
 
-// Links a Google identity (from the Gmail side-panel add-on) to a Nylon Clerk
-// user. The add-on runs as a Google identity; card actions need the matching
-// Clerk `userId` to reuse the same create/list/update code paths as the REST
-// API. Keyed on the Google `sub` (stable per-user), with the verified email
-// kept for the auto-link fast path and for support/debugging.
+// Linked a Google identity to a Nylon user for the Gmail add-on, which is
+// gone. Nothing reads or writes it; a later migration drops it
+// (expand/contract, `d1-migrations` skill).
 export const gmailAddonLinks = sqliteTable(
   "gmail_addon_links",
   {

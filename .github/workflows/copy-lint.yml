@@ -1,10 +1,9 @@
 name: Copy Lint
 
-# Checks UI strings on the web, Apple and Gmail surfaces against PRINCIPLES.md's
+# Checks UI strings on the web and Apple surfaces against PRINCIPLES.md's
 # Vocabulary table and sentence case (src/shared/copy/lint.mjs). Findings show
 # as warnings with file and line, and in the job summary. Warning only for now:
-# once main is clean, add --strict to fail on web and Apple findings. Gmail
-# findings never fail.
+# once main is clean, add --strict to fail on findings.
 
 on:
   pull_request:
@@ -35,8 +34,6 @@ jobs:
             copy:
               - 'src/web/src/**'
               - 'src/ios/**'
-              - 'src/api/src/lib/addon-cards.ts'
-              - 'src/api/src/handlers/gmail-addon/**'
               - 'src/shared/copy/**'
               - 'PRINCIPLES.md'
               - '.github/workflows/copy-lint.yml'

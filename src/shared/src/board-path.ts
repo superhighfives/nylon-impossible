@@ -1,6 +1,5 @@
 /**
- * The web app's per-list URLs, shared so the Gmail card can deep-link into
- * the same places the app routes:
+ * The web app's per-list URLs, the places the app routes:
  *
  *   /today  /this-week  /someday   a time list (phone: that page; wide: its
  *                                  column, focused)

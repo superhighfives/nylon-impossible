@@ -123,7 +123,6 @@ const COLUMNS = {
     "created_at",
     "updated_at",
   ],
-  gmail_addon_links: ["google_sub", "clerk_user_id", "email", "created_at"],
 };
 
 const cols = (table, alias) =>
@@ -149,9 +148,6 @@ const todos = query(
 const todoUrls = query(
   `SELECT ${cols("todo_urls", "x")} FROM todo_urls x JOIN todos t ON t.id = x.todo_id WHERE t.user_id IN (${userIds}) ORDER BY x.todo_id, x.position`,
 );
-const gmailAddonLinks = query(
-  `SELECT ${cols("gmail_addon_links", "g")} FROM gmail_addon_links g WHERE g.clerk_user_id IN (${userIds})`,
-);
 
 const outDir = resolve(args.out);
 mkdirSync(outDir, { recursive: true });
@@ -169,7 +165,6 @@ writeFileSync(
       lists,
       todos,
       todo_urls: todoUrls,
-      gmail_addon_links: gmailAddonLinks,
     },
     null,
     2,
@@ -178,5 +173,5 @@ writeFileSync(
 
 console.log(
   `✓ Exported ${users.length} user(s), ${lists.length} list(s), ${todos.length} todo(s), ` +
-    `${todoUrls.length} link(s), ${gmailAddonLinks.length} Gmail link(s) → ${outFile}`,
+    `${todoUrls.length} link(s) → ${outFile}`,
 );

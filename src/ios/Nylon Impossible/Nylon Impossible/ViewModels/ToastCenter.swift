@@ -13,7 +13,7 @@ import Observation
 /// Toast wording shared by more than one place, so it can't drift.
 enum ToastCopy {
     /// "Added to someday", "3 todos added to Groceries", "Added to this week
-    /// · due Fri": the same words as the web composer and Gmail (shared's
+    /// · due Fri": the same words as the web composer (shared's
     /// `addedToast`). `listName` reads mid-sentence (`nameInSentence`), and
     /// `dueLabel` is the row's due label (`DueLabel.text`) when a day was
     /// given.

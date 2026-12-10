@@ -162,7 +162,6 @@ export async function cleanDb() {
   await env.DB.exec("DELETE FROM todo_urls");
   await env.DB.exec("DELETE FROM todos");
   await env.DB.exec("DELETE FROM lists");
-  await env.DB.exec("DELETE FROM gmail_addon_links");
   await env.DB.exec("DELETE FROM users");
 }
 

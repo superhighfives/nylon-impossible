@@ -10,14 +10,12 @@
  * Strings come from the web app (JSX text, string literals in a JSX
  * expression, aria-label, title, placeholder, and toast messages in `.ts`
  * and `.tsx`), the Apple apps (Text, Label, Button, .navigationTitle and
- * friends, toasts, `text:` arguments, string catalogs) and the Gmail
- * add-on's cards.
+ * friends, toasts, `text:` arguments, string catalogs).
  *
  *   node src/shared/copy/lint.mjs            report, always exit 0
- *   node src/shared/copy/lint.mjs --strict   exit 1 on web or Apple findings
+ *   node src/shared/copy/lint.mjs --strict   exit 1 on any finding
  *
- * Gmail findings are reported but never fail, even with --strict. A line
- * containing `copy-lint-ignore`, or the line after one, is skipped.
+ * A line containing `copy-lint-ignore`, or the line after one, is skipped.
  *
  * Plain Node plus the TypeScript parser: TypeScript 6, aliased as
  * `typescript-6`, because TypeScript 7's npm package has no JavaScript API.
@@ -227,7 +225,6 @@ export function checkString(text, vocabulary) {
 
 const tidy = (s) =>
   s
-    .replace(/<[^>]+>/g, " ") // Gmail card markup like <s>…</s>
     .replace(/\s+/g, " ")
     .trim();
 
@@ -326,56 +323,6 @@ export function extractJsx(source, fileName = "file.tsx") {
       if (second && node.expression.getText(sf) === "messageFromError") {
         addShown(second);
       }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sf);
-  return found;
-}
-
-/** Card fields the Gmail add-on shows: header, text, labels, toasts. */
-const GMAIL_KEYS = new Set([
-  "title",
-  "subtitle",
-  "header",
-  "text",
-  "label",
-  "topLabel",
-  "bottomLabel",
-  "hintText",
-  "notification",
-  "empty",
-]);
-
-export function extractGmail(source, fileName = "file.ts") {
-  const sf = ts.createSourceFile(
-    fileName,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-  );
-  const found = [];
-  const collect = (node) => {
-    const text = templateText(node);
-    if (text != null) {
-      const clean = tidy(text);
-      if (hasLetters(clean)) {
-        const line =
-          sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
-        found.push({ text: clean, line });
-      }
-      return;
-    }
-    // Nested objects get their own visit; functions aren't the field's value
-    if (ts.isObjectLiteralExpression(node) || ts.isFunctionLike(node)) return;
-    ts.forEachChild(node, collect);
-  };
-  const visit = (node) => {
-    if (
-      ts.isPropertyAssignment(node) &&
-      GMAIL_KEYS.has(node.name.getText(sf))
-    ) {
-      collect(node.initializer);
     }
     ts.forEachChild(node, visit);
   };
@@ -562,16 +509,6 @@ export const SOURCES = [
     files: () => walk(IOS_ROOT, (name) => extname(name) === ".xcstrings"),
     extract: extractStringCatalog,
   },
-  {
-    platform: "gmail",
-    files: () => [
-      join(REPO_ROOT, "src/api/src/lib/addon-cards.ts"),
-      ...walk(join(REPO_ROOT, "src/api/src/handlers/gmail-addon"), (name) =>
-        name.endsWith(".ts"),
-      ),
-    ],
-    extract: extractGmail,
-  },
 ];
 
 function ignored(lines, line) {
@@ -610,7 +547,7 @@ function report(findings, strict) {
     const message = `${f.message} in "${display(f.text)}"`;
     console.log(`${f.file}:${f.line}: [${f.platform}/${f.rule}] ${message}`);
     if (github) {
-      const level = strict && f.platform !== "gmail" ? "error" : "warning";
+      const level = strict ? "error" : "warning";
       const file = f.file.replace(/,/g, "%2C");
       const body = message.replace(/%/g, "%25").replace(/\n/g, "%0A");
       console.log(
@@ -619,7 +556,7 @@ function report(findings, strict) {
     }
   }
 
-  const counts = ["web", "apple", "gmail"]
+  const counts = ["web", "apple"]
     .map((p) => `${p} ${findings.filter((f) => f.platform === p).length}`)
     .join(", ");
   console.log(
@@ -654,5 +591,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const strict = process.argv.includes("--strict");
   const findings = lintRepo();
   report(findings, strict);
-  if (strict && findings.some((f) => f.platform !== "gmail")) process.exit(1);
+  if (strict && findings.length > 0) process.exit(1);
 }

@@ -23,7 +23,7 @@ export function duePhrase(label: { text: string; overdue: boolean }): string {
 }
 
 /**
- * The "Added to …" toast, worded the same on the web composer, Gmail and
+ * The "Added to …" toast, worded the same on the web composer and
  * (in Swift, `ToastCopy.added`) the apps: "Added to someday", "3 todos added
  * to Groceries", "Added to this week · due Fri". `list` is the list's name
  * as it reads mid-sentence; `due` is the row's due label, when a day was

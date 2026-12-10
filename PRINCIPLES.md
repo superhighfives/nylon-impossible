@@ -1,6 +1,6 @@
 # Principles
 
-Nylon is a todo app built around time. Today, This week and Someday are a flow that todos move through on their own, and your lists sit beside them as permanent collections. It runs on the web, iPhone, the Mac's menu bar and inside Gmail.
+Nylon is a todo app built around time. Today, This week and Someday are a flow that todos move through on their own, and your lists sit beside them as permanent collections. It runs on the web, iPhone and the Mac's menu bar.
 
 This page is the short, durable version of what Nylon is and how it behaves. Read it before changing UI or copy. Issues and pull requests record how each piece was built; this file records what stays true across them.
 
@@ -12,7 +12,7 @@ This written spec is the reference, not any one platform. The prototype artboard
 2. **Capture in one motion.** Adding is a single gesture everywhere, and the todo lands where you're looking.
 3. **Done means gone.** A checked todo leaves straight away, with Undo. It doesn't move to another column, page or section.
 4. **Todo rows carry information, not controls.** Actions live in gestures, context menus and the keyboard. Todo rows have no visible handles, toolbars or chevrons. Other rows, like sidebar entries, may carry controls.
-5. **One design, many densities.** Phone, wide screen, the menu bar and the Gmail card share the same structure, the same order and the same words.
+5. **One design, many densities.** Phone, wide screen and the menu bar share the same structure, the same order and the same words.
 6. **Editorial type, native behavior.** Archivo display type and hairline rules provide the hierarchy. Each platform keeps its own conventions: sheets, swipe, haptics, Dynamic Type, keyboard shortcuts. Native means native to the input, not the device. A drag works the same with every input, on every layout: the row lifts, the rows part to make room, immediate feedback. Touch long-presses to start one; a pointer starts as it moves, and keeps hover and a click to select.
 7. **Keyboard first where there's a keyboard.** On wide screens and in the menu bar, everything you can click you can also reach from the keyboard, and the same letter does the same thing everywhere. The keyboard is either on a section (the sidebar, a column, the open todo) or in it. Tab, ⇧Tab and ← → move between sections; Return steps in and Esc steps out. Inside, the arrow keys move through items, and in a form, keys do ordinary form things. The section with the keyboard has a light outline.
 8. **Things don't jump.** Space that something might need (a banner) is kept whether or not it's showing. When columns move to make room, they slide; they never jump.
@@ -23,7 +23,7 @@ This written spec is the reference, not any one platform. The prototype artboard
 | Decision | Choice |
 | --- | --- |
 | Third horizon list | Someday |
-| Completing a todo | Leaves the list immediately, with an Undo toast. Gmail is the exception: the card can't show Undo, so a ticked todo stays, crossed out, until the card refreshes, and unticking undoes it |
+| Completing a todo | Leaves the list immediately, with an Undo toast |
 | Deleting a list | Happens straight away, with Undo. No confirmation |
 | Due date vs list | Independent. Lists only ever move backward, through the sweep |
 | Custom lists | Never age |
@@ -59,7 +59,7 @@ One set of words, everywhere. Code identifiers follow the UI words where practic
 - The time lists are lowercase mid-sentence: "Moved to this week", "Back in today", "Today, this week, someday.". They keep their capitals only where the name stands alone: column and page titles, the switcher, the sidebar, menu items and buttons. Your own lists keep their names everywhere: "Moved to Groceries".
 - Short and specific: "Moved to this week", not "Your todo has been moved successfully".
 - Toasts name what happened and, when it can be reversed, offer Undo.
-- Adding somewhere off-screen toasts the same words everywhere: "Added to someday", "3 todos added to Groceries", and from Gmail and Siri, which have no date chip, "Added to this week · due Fri" ("due today", "due tomorrow"). The web and iPhone offer "View". The menu bar doesn't, an exception to principle 5: the toast already names where the todo went, and the popover shows only Today, so View would have to open a browser.
+- Adding somewhere off-screen toasts the same words everywhere: "Added to someday", "3 todos added to Groceries", and from Siri, which has no date chip, "Added to this week · due Fri" ("due today", "due tomorrow"). The web and iPhone offer "View". The menu bar doesn't, an exception to principle 5: the toast already names where the todo went, and the popover shows only Today, so View would have to open a browser.
 - A failed action toasts its own sentence, the same on every platform, with the article and a curly apostrophe: "Couldn’t add the link", "Couldn’t rename the list", "Couldn’t delete your account. Try again." Not the server's or browser's message ("Request failed (500)", "Failed to fetch"), except the API's messages that say what to do: "That doesn't look like a link." and "Too many requests. Try again in a minute." The Mac's Settings window is the exception to the toast: it has none, and the popover's is usually closed, so it shows the same sentence in red under the control, as it does for "Couldn’t turn on open at login": "Couldn’t change the theme" under Appearance, "Couldn’t change the timezone" under Timezone, gone at the next try.
 - Empty states say what's true and, when it helps, where to look next: "Nothing today." with "4 waiting in this week".
 
@@ -75,7 +75,7 @@ One set of words, everywhere. Code identifiers follow the UI words where practic
 
 ## States
 
-How the wide board (the web) shows each interaction state, with a pointer and by touch. Colours are `tokens.json` names; hover and fills ease over `motion.fast` and respect reduced motion. The phone layouts, the menu bar popover and Gmail follow their own conventions (principle 6).
+How the wide board (the web) shows each interaction state, with a pointer and by touch. Colours are `tokens.json` names; hover and fills ease over `motion.fast` and respect reduced motion. The phone layouts and the menu bar popover follow their own conventions (principle 6).
 
 | State | Rows (columns, Done, an open todo) | Column head | Sidebar entry | Composer | Palette item |
 | --- | --- | --- | --- | --- | --- |

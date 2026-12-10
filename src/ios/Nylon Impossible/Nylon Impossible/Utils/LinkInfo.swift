@@ -92,9 +92,7 @@ func socialUrlInfo(for urlString: String) -> SocialUrlInfo? {
 private let gmailHosts: Set<String> = ["mail.google.com"]
 
 /// Whether a URL points at a webmail thread (currently Gmail), so it renders
-/// as an email — the subject as the label — rather than a bare host.
-/// Populated by the Gmail add-on, which attaches the thread permalink with the
-/// subject as its title.
+/// as an email — its title, or "Gmail", as the label — rather than a bare host.
 func isEmailLink(_ urlString: String) -> Bool {
     guard let host = URL(string: urlString)?.host?.lowercased() else {
         return false

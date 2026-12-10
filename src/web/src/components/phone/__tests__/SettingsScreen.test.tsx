@@ -39,8 +39,6 @@ const USER = {
 
 type Info = { createdAt: string; lastUsedAt: string | null } | null;
 let stored: Info;
-let gmailAccounts: string[];
-let gmailFails: boolean;
 let failNext: string | null;
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -59,8 +57,6 @@ const tokenRequests = () =>
 beforeEach(() => {
   stored = null;
   failNext = null;
-  gmailAccounts = [];
-  gmailFails = false;
   vi.mocked(toast.success).mockClear();
   vi.mocked(toast.error).mockClear();
   fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
@@ -72,12 +68,7 @@ beforeEach(() => {
     if (path === "/users/me" && method === "DELETE") {
       return json({ error: "Request failed (500)", code: "internal" }, 500);
     }
-    if (path === "/users/me/gmail" && method === "DELETE") {
-      if (gmailFails) return json({ error: "x", code: "internal" }, 500);
-      gmailAccounts = [];
-      return new Response(null, { status: 204 });
-    }
-    if (path === "/users/me") return json({ ...USER, gmailAccounts });
+    if (path === "/users/me") return json(USER);
     if (path !== "/users/me/api-token") throw new Error(`unexpected ${path}`);
     if (failNext === method) return json({ error: "x", code: "x" }, 500);
     if (method === "GET") return json({ token: stored });
@@ -379,95 +370,5 @@ describe("SettingsScreen: account deletion", () => {
         "Couldn’t delete your account. Try again.",
       ),
     );
-  });
-});
-
-describe("SettingsScreen: Gmail", () => {
-  const CONFIRM =
-    "Disconnect Gmail? The Nylon panel in Gmail will ask you to connect again.";
-  const gmailRequests = () =>
-    fetchMock.mock.calls.filter(([url]) =>
-      String(url).endsWith("/users/me/gmail"),
-    );
-
-  it("has no Gmail section when no Google account is connected", async () => {
-    renderSettings();
-    await screen.findByRole("heading", { name: "About" });
-    await act(async () => {});
-    expect(screen.queryByRole("heading", { name: "Gmail" })).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: "Disconnect Gmail" }),
-    ).toBeNull();
-  });
-
-  it("shows the connected addresses, the button in ink and the hint, after API token and before About", async () => {
-    gmailAccounts = ["sam@gmail.com", "sam.work@gmail.com"];
-    renderSettings();
-    const heading = await screen.findByRole("heading", { name: "Gmail" });
-    const gmail = heading.parentElement as HTMLElement;
-    expect(
-      within(gmail).getByText("Connected as sam@gmail.com, sam.work@gmail.com"),
-    ).toBeInTheDocument();
-    const button = within(gmail).getByRole("button", {
-      name: "Disconnect Gmail",
-    });
-    expect(button).toHaveClass("text-n-ink");
-    expect(button).not.toHaveClass("text-n-overdue");
-    expect(
-      within(gmail).getByText(
-        "The Nylon panel in Gmail will ask you to connect again. To remove the panel, uninstall the add-on in Gmail.",
-      ),
-    ).toBeInTheDocument();
-
-    const headings = screen.getAllByRole("heading").map((h) => h.textContent);
-    expect(headings.indexOf("Gmail")).toBe(headings.indexOf("API token") + 1);
-    expect(headings.indexOf("About")).toBe(headings.indexOf("Gmail") + 1);
-  });
-
-  it("asks first; cancelling sends nothing", async () => {
-    gmailAccounts = ["sam@gmail.com"];
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    renderSettings();
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Disconnect Gmail" }),
-    );
-    expect(confirm).toHaveBeenCalledWith(CONFIRM);
-    expect(gmailRequests()).toEqual([]);
-    expect(screen.getByRole("heading", { name: "Gmail" })).toBeInTheDocument();
-  });
-
-  it("confirming disconnects, toasts without Undo and hides the section", async () => {
-    gmailAccounts = ["sam@gmail.com"];
-    vi.spyOn(window, "confirm").mockReturnValue(true);
-    renderSettings();
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Disconnect Gmail" }),
-    );
-    await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Gmail disconnected"),
-    );
-    expect(vi.mocked(toast.success).mock.calls.at(-1)).toHaveLength(1);
-    expect(gmailRequests()).toHaveLength(1);
-    expect((gmailRequests()[0][1] as RequestInit | undefined)?.method).toBe(
-      "DELETE",
-    );
-    await waitFor(() =>
-      expect(screen.queryByRole("heading", { name: "Gmail" })).toBeNull(),
-    );
-  });
-
-  it("a failure toasts the apps' sentence and keeps the section", async () => {
-    gmailAccounts = ["sam@gmail.com"];
-    gmailFails = true;
-    vi.spyOn(window, "confirm").mockReturnValue(true);
-    renderSettings();
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Disconnect Gmail" }),
-    );
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith("Couldn’t disconnect Gmail"),
-    );
-    expect(toast.success).not.toHaveBeenCalledWith("Gmail disconnected");
-    expect(screen.getByRole("heading", { name: "Gmail" })).toBeInTheDocument();
   });
 });

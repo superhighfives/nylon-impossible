@@ -6,7 +6,7 @@ import { type Recurrence, type Todo, todos } from "./schema";
 
 /**
  * The server's rules for a todo's repeat and completion, shared by the API
- * (sync, v1, the Gmail add-on) and the web's `updateTodo`, so a change to one
+ * (sync and v1) and the web's `updateTodo`, so a change to one
  * rule reaches every client at once.
  */
 

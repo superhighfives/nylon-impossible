@@ -2,8 +2,8 @@
 //  ToastCopyTests.swift
 //  Nylon ImpossibleTests
 //
-//  The "Added to …" toast's words, the same as the web composer's and
-//  Gmail's (shared's `addedToast`, tested in api/test/unit/toast-copy.test.ts).
+//  The "Added to …" toast's words, the same as the web composer's
+//  (shared's `addedToast`, tested in api/test/unit/toast-copy.test.ts).
 //
 
 import Foundation

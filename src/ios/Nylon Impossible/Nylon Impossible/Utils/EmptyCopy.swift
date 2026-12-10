@@ -3,7 +3,7 @@
 //  Nylon Impossible
 //
 //  The written empty states, worded the same on the iPhone's pages, the
-//  menu bar, the widget, the web and the Gmail card (shared's `EMPTY_COPY`).
+//  menu bar, the widget and the web (shared's `EMPTY_COPY`).
 //  Built into the widget extension too.
 //
 

@@ -101,15 +101,13 @@ it, then make it strict in a later migration. Details: `d1-migrations` skill.
 ## Reviewing UI changes
 
 For reviewers, `control-room-review` included. When the diff touches
-`src/web/src`, `src/ios`, `src/gmail-addon`, `src/shared/design` or
-`src/shared/copy`, read PRINCIPLES.md (and its `## States` section, the state
-matrix, once it exists) and check the changed lines against it. Flag:
+`src/web/src`, `src/ios`, `src/shared/design` or `src/shared/copy`, read
+PRINCIPLES.md (and its `## States` section, the state matrix, once it exists)
+and check the changed lines against it. Flag:
 
 - a done todo that moves to another section, column or page instead of
-  leaving (principle 3, Settled "Completing a todo"). Two written
-  exceptions: Gmail's card, where a ticked todo stays, crossed out, until it
-  refreshes; and the wide layout's last column, Done (Settled "Wide
-  layout");
+  leaving (principle 3, Settled "Completing a todo"). One written
+  exception: the wide layout's last column, Done (Settled "Wide layout");
 - visible controls on todo rows: handles, toolbars, chevrons, per-row buttons
   (principle 4);
 - layout that jumps: space for a banner or Done's column that's added and
