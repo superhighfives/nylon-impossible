@@ -12,6 +12,7 @@
 import SwiftUI
 import UIKit
 import XCTest
+import Darwin
 @testable import Nylon_Impossible
 
 @MainActor
@@ -88,16 +89,34 @@ final class ComposerClearTests: XCTestCase {
         spin()
     }
 
-    /// The send button's steps (`send`): add the draft (the host clears
-    /// it), drop focus, and ask for it back. A unit test can't tap the
-    /// SwiftUI button: without VoiceOver running, SwiftUI builds no
-    /// accessibility tree to find it in. Resigning is what `isFocused =
-    /// false` does; the retake is the composer's own `focusRequested` path.
-    private func send(_ draft: Draft, from field: UITextView) {
-        draft.added.append(draft.text)
-        draft.text = ""
-        _ = field.resignFirstResponder()
-        draft.focusRequested = true
+    /// SwiftUI builds its accessibility tree only for an assistive client,
+    /// so a unit test has no send button to find. Turning on automation
+    /// accessibility (what XCUITest does; AccessibilitySnapshot does it the
+    /// same way) builds it.
+    override class func setUp() {
+        super.setUp()
+        guard let lib = dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW),
+              let symbol = dlsym(lib, "_AXSSetAutomationEnabled") else { return }
+        typealias SetEnabled = @convention(c) (Int32) -> Void
+        unsafeBitCast(symbol, to: SetEnabled.self)(1)
+    }
+
+    /// The composer's own send button, found the way VoiceOver finds it,
+    /// so the send tests run `send` itself.
+    private func sendButton() throws -> NSObject {
+        let window = try XCTUnwrap(window)
+        return try XCTUnwrap(element(labeled: "Add todo", in: window), "No send button")
+    }
+
+    private func element(labeled label: String, in node: NSObject) -> NSObject? {
+        if node.accessibilityLabel == label { return node }
+        var children = (node.accessibilityElements ?? []).compactMap { $0 as? NSObject }
+        let count = node.accessibilityElementCount()
+        if count != NSNotFound {
+            children += (0..<count).compactMap { node.accessibilityElement(at: $0) as? NSObject }
+        }
+        children += (node as? UIView)?.subviews ?? []
+        return children.lazy.compactMap { self.element(labeled: label, in: $0) }.first
     }
 
     /// #973: dictate, then send. Without the refocus the field kept
@@ -105,7 +124,7 @@ final class ComposerClearTests: XCTestCase {
     func testDictatedTodoClearsTheFieldOnSend() throws {
         let (draft, field) = try focusedComposer()
         dictate("Composition", into: field)
-        send(draft, from: field)
+        XCTAssertTrue(try sendButton().accessibilityActivate())
         spin(1)
         // The field on screen now, in case taking focus back rebuilt it.
         let shown = try XCTUnwrap(textView(in: try XCTUnwrap(window)))
@@ -120,7 +139,7 @@ final class ComposerClearTests: XCTestCase {
         let (draft, field) = try focusedComposer()
         field.insertText("Composition")
         spin()
-        send(draft, from: field)
+        XCTAssertTrue(try sendButton().accessibilityActivate())
         spin(1)
         // The field on screen now, in case taking focus back rebuilt it.
         let shown = try XCTUnwrap(textView(in: try XCTUnwrap(window)))
