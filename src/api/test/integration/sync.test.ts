@@ -2228,3 +2228,55 @@ describe("Sync — two edits in one second", () => {
     });
   }
 });
+
+// Undo of a parent's Done: reopening the parent reopens every subtask, so the
+// apps send each subtask's own state with it (TodoSnapshot.restore on the
+// iPhone). Subtasks apply after their parent, so the ones done before stay done.
+describe("Sync — Undo of a parent's Done", () => {
+  beforeEach(async () => {
+    await cleanDb();
+    mockVerifyToken.mockReset();
+    mockVerifyToken.mockResolvedValue({ sub: "user_test_123" });
+    await seedUser();
+  });
+
+  it("keeps a subtask that was done before Done", async () => {
+    const t = Math.floor(Date.now() / 1000) * 1000 - 600_000;
+    const at = (ms: number) => new Date(t + ms).toISOString();
+    const [pack, passport, charger] = [
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+    ];
+    await seedTodo(pack, "user_test_123", { title: "Pack", updatedAt: new Date(t) });
+    await seedTodo(passport, "user_test_123", {
+      title: "Passport",
+      parentId: pack,
+      completed: true,
+      updatedAt: new Date(t),
+    });
+    await seedTodo(charger, "user_test_123", {
+      title: "Charger",
+      parentId: pack,
+      updatedAt: new Date(t),
+    });
+
+    await syncRequest({
+      changes: [{ id: pack, completed: true, updatedAt: at(10_000) }],
+    });
+    const res = await syncRequest({
+      changes: [
+        // Sent subtasks first: the server still applies the parent first.
+        { id: passport, parentId: pack, completed: true, updatedAt: at(20_001) },
+        { id: charger, parentId: pack, completed: false, updatedAt: at(20_001) },
+        { id: pack, completed: false, updatedAt: at(20_000) },
+      ],
+    });
+    const body = await res.json<any>();
+    const done = (id: string) => body.todos.find((x: any) => x.id === id).completed;
+
+    expect(done(pack)).toBe(false);
+    expect(done(passport)).toBe(true);
+    expect(done(charger)).toBe(false);
+  });
+});

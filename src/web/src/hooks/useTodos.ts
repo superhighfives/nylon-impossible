@@ -279,10 +279,14 @@ export function useUpdateTodo() {
     mutationFn: async ({
       id,
       input,
+      after,
     }: {
       id: string;
       input: UpdateTodoInput;
+      /** A save this one must follow: Undo restores a subtask after its parent. */
+      after?: Promise<unknown>;
     }) => {
+      await after?.catch(() => {});
       // A todo that's still saving: wait for its real id. Saves waiting on
       // the same create resume in the order they were made.
       const realId = await resolveTodoId(id);

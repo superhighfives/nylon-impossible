@@ -49,6 +49,10 @@ struct TodoSnapshot {
     }
 
     func restore(_ todo: TodoItem, children: [TodoItem] = []) {
+        // When the parent's completion changes, the server sets every subtask
+        // to match it, so each recorded subtask is sent again with its own
+        // state. Sent after the parent (`orderedForSync`), it lands last.
+        let completionChanges = todo.isCompleted != isCompleted
         todo.isCompleted = isCompleted
         todo.completedAt = completedAt
         todo.dueDate = dueDate
@@ -58,7 +62,7 @@ struct TodoSnapshot {
         todo.position = position
         todo.markModified()
         for child in children {
-            guard let was = self.children[child.id], was != child.isCompleted else { continue }
+            guard let was = self.children[child.id], completionChanges || was != child.isCompleted else { continue }
             child.isCompleted = was
             child.markModified()
         }
