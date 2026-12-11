@@ -69,6 +69,7 @@ function makeTodo(overrides?: Partial<TodoWithUrls>): TodoWithUrls {
     userId: "user-1",
     parentId: null,
     listId: "list-today",
+    listEnteredAt: "2026-01-01T00:00:00.000Z",
     title: "Buy milk",
     notes: null,
     completed: false,

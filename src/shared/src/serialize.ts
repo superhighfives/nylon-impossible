@@ -28,6 +28,8 @@ export function serializeTodo(todo: Todo) {
     userId: todo.userId,
     parentId: todo.parentId?.toLowerCase() ?? null,
     listId: todo.listId,
+    // When it entered its list: the sweep and This week's fade read it.
+    listEnteredAt: todo.listEnteredAt.toISOString(),
     title: todo.title,
     notes: todo.notes,
     completed: todo.completed,

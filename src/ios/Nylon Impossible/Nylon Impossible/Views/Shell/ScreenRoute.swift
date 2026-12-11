@@ -377,12 +377,14 @@ enum SampleData {
             notes: String? = nil,
             repeats: RecurrenceFrequency? = nil,
             doneDaysAgo: Int? = nil,
+            enteredDaysAgo: Int = 0,
             link: (String, String)? = nil
         ) -> TodoItem {
             index += 1
             let item = TodoItem(title: title, userId: user, position: String(format: "a%02d", index))
             item.listKey = list.id
-            item.listEnteredAt = now
+            // Days in its list, as in seed-account.ts, so This week shows its fade.
+            item.listEnteredAt = Calendar.current.date(byAdding: .day, value: -enteredDaysAgo, to: now) ?? now
             item.pinned = pinned
             item.itemNotes = notes
             item.dueDate = due.map { DueLabel.inDays($0, now: now) }
@@ -412,13 +414,14 @@ enum SampleData {
         todo("Water the plants", today, due: 0, repeats: .weekly)
 
         todo("Send invoice to Pika", week, due: 1)
-        todo("Renew passport", week, due: -4)
+        todo("Renew passport", week, due: -4, enteredDaysAgo: 6)
         let trip = todo(
             "Plan Lisbon trip", week, due: 4,
             notes: "Flights land **Thursday 9:40am**. Ask Rita for the pastelaria list.\n\nBefore we go:\n- check the [tram 28 pass](https://www.visitlisboa.com/tram-28) covers Belém\n- pack the travel adapter",
+            enteredDaysAgo: 3,
             link: ("https://www.visitlisboa.com/tram-28", "Tram 28 — the complete guide")
         )
-        todo("Book dentist appointment", week)
+        todo("Book dentist appointment", week, enteredDaysAgo: 5)
 
         todo("Repaint the hallway", someday)
         todo("Learn to make sourdough", someday, link: ("https://www.theperfectloaf.com/beginners-sourdough-bread", "Beginner sourdough bread"))

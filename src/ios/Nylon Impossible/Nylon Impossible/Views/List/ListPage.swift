@@ -43,7 +43,10 @@ struct ListPage<Header: View>: View {
             }
 
             ForEach(rows) { todo in
-                TodoRow(todo: todo, subtasks: subtasks[todo.id] ?? [], actions: actions, lists: lists) {
+                TodoRow(
+                    todo: todo, subtasks: subtasks[todo.id] ?? [], actions: actions, lists: lists,
+                    fades: list.systemKind == .thisWeek
+                ) {
                     onOpen(todo)
                 }
                 .listRowInsets(EdgeInsets())

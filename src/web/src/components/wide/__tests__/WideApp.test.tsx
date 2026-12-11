@@ -4846,3 +4846,99 @@ describe("WideApp reordering your lists", () => {
     expect(keysFor("Move list down")).toBe("⌥↓");
   });
 });
+
+describe("WideApp, This week's fade", () => {
+  const DAY = 86_400_000;
+  const enteredDaysAgo = (days: number) =>
+    new Date(Date.now() - days * DAY).toISOString();
+  /** A title's inline colour: empty when it keeps the row's own `ink`. */
+  const titleColor = (title: string) =>
+    (screen.getByText(title) as HTMLElement).style.color;
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    todos = [
+      ["w0", "Just arrived", 0],
+      ["w2", "Two days in", 2],
+      ["w3", "Three days in", 3],
+      ["w45", "Halfway through", 4.5],
+      ["w7", "A week in", 7],
+    ].map(([id, title, days], i) =>
+      makeTodo({
+        id: id as string,
+        title: title as string,
+        listId: "list-week",
+        position: `a${i}`,
+        listEnteredAt: enteredDaysAgo(days as number),
+      }),
+    );
+    // A week old everywhere else: old enough to fade, if anything did.
+    const old = enteredDaysAgo(8);
+    todos.push(
+      makeTodo({
+        id: "t",
+        title: "Old today",
+        listId: "list-today",
+        listEnteredAt: old,
+      }),
+      makeTodo({
+        id: "s",
+        title: "Old someday",
+        listId: "list-someday",
+        listEnteredAt: old,
+      }),
+      makeTodo({
+        id: "g",
+        title: "Old groceries",
+        listId: "list-groceries",
+        listEnteredAt: old,
+      }),
+      makeTodo({
+        id: "d",
+        title: "Old done",
+        listId: "list-week",
+        listEnteredAt: old,
+        completed: true,
+        completedAt: new Date().toISOString(),
+      }),
+    );
+  });
+
+  it("fades This week's titles from ink to inkMuted by their time there", () => {
+    render(<WideApp />);
+    expect(titleColor("Just arrived")).toBe("");
+    expect(titleColor("Two days in")).toBe("");
+    expect(titleColor("Three days in")).toBe(
+      "color-mix(in srgb, var(--n-color-ink-muted) 20%, var(--n-color-ink))",
+    );
+    expect(titleColor("Halfway through")).toBe(
+      "color-mix(in srgb, var(--n-color-ink-muted) 50%, var(--n-color-ink))",
+    );
+    // At the end it is inkMuted itself, which takes its highContrast value
+    // under prefers-contrast: more (tokens.css).
+    expect(titleColor("A week in")).toBe("var(--n-color-ink-muted)");
+  });
+
+  it("keeps the fade on a selected row", async () => {
+    render(<WideApp />);
+    await userEvent.click(screen.getByText("Halfway through"));
+    expect(
+      screen.getByText("Halfway through").closest("[data-row-container]"),
+    ).toHaveAttribute("data-selected");
+    expect(titleColor("Halfway through")).toBe(
+      "color-mix(in srgb, var(--n-color-ink-muted) 50%, var(--n-color-ink))",
+    );
+  });
+
+  it("doesn't fade Today, Someday, your lists or Done", () => {
+    render(<WideApp />);
+    for (const title of [
+      "Old today",
+      "Old someday",
+      "Old groceries",
+      "Old done",
+    ]) {
+      expect(titleColor(title), title).toBe("");
+    }
+  });
+});

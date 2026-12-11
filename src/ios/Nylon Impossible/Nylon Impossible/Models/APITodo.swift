@@ -15,6 +15,9 @@ struct APITodo: Codable, Sendable {
     let userId: String
     let parentId: String?  // Parent todo id for subtasks; nil for top-level
     let listId: String?    // Which list (Today/This week/Someday/custom) this todo belongs to
+    /// When it entered that list, by the server's clock: the sweep and This
+    /// week's fade read it. Absent from a server that predates it.
+    let listEnteredAt: Date?
     let title: String
     let notes: String?
     let completed: Bool
@@ -35,7 +38,8 @@ struct APITodo: Codable, Sendable {
     var isPinned: Bool { pinned ?? sticky ?? false }
 
     init(
-        id: String, userId: String, parentId: String? = nil, listId: String? = nil, title: String,
+        id: String, userId: String, parentId: String? = nil, listId: String? = nil, listEnteredAt: Date? = nil,
+        title: String,
         notes: String? = nil,
         completed: Bool, completedAt: Date? = nil, position: String? = nil,
         dueDate: Date? = nil,
@@ -48,6 +52,7 @@ struct APITodo: Codable, Sendable {
         self.userId = userId
         self.parentId = parentId
         self.listId = listId
+        self.listEnteredAt = listEnteredAt
         self.title = title
         self.notes = notes
         self.completed = completed

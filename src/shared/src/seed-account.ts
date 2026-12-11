@@ -34,6 +34,8 @@ interface SeedTodo {
   notes?: string;
   repeats?: "daily" | "weekly" | "monthly" | "yearly";
   doneDaysAgo?: number;
+  /** Days it has been in its list, so This week shows its fade. */
+  enteredDaysAgo?: number;
   link?: { url: string; title: string; siteName: string };
   subtasks?: { title: string; done: boolean }[];
 }
@@ -58,11 +60,12 @@ export const SEED_TODOS: SeedTodo[] = [
   { title: "Water the plants", list: "today", due: 0, repeats: "weekly" },
 
   { title: "Send invoice to Pika", list: "week", due: 1 },
-  { title: "Renew passport", list: "week", due: -4 },
+  { title: "Renew passport", list: "week", due: -4, enteredDaysAgo: 6 },
   {
     title: "Plan Lisbon trip",
     list: "week",
     due: 4,
+    enteredDaysAgo: 3,
     notes:
       "Flights land **Thursday 9:40am**. Ask Rita for the pastelaria list.\n\nBefore we go:\n- check the [tram 28 pass](https://www.visitlisboa.com/tram-28) covers Belém\n- pack the travel adapter",
     link: {
@@ -77,7 +80,7 @@ export const SEED_TODOS: SeedTodo[] = [
       { title: "Buy a travel adapter", done: false },
     ],
   },
-  { title: "Book dentist appointment", list: "week" },
+  { title: "Book dentist appointment", list: "week", enteredDaysAgo: 5 },
 
   { title: "Repaint the hallway", list: "someday" },
   {
@@ -204,7 +207,7 @@ export function buildSeedSql(opts: {
         user,
         "NULL",
         sql(id(`list_${todo.list}`)),
-        nowS,
+        nowS - (todo.enteredDaysAgo ?? 0) * DAY_S,
         sql(todo.title),
         done ? 1 : 0,
         sql(doneAt),
