@@ -4855,7 +4855,10 @@ describe("WideApp, This week's fade", () => {
   const titleColor = (title: string) =>
     (screen.getByText(title) as HTMLElement).style.color;
 
+  // Freeze the clock: "Two days in" sits on the edge of the hold, and a few
+  // ms between building the todos and rendering would start its fade.
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
     window.localStorage.clear();
     todos = [
       ["w0", "Just arrived", 0],
@@ -4902,6 +4905,10 @@ describe("WideApp, This week's fade", () => {
         completedAt: new Date().toISOString(),
       }),
     );
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("fades This week's titles from ink to inkMuted by their time there", () => {
