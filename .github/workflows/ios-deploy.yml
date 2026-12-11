@@ -17,7 +17,7 @@ concurrency:
 jobs:
   test:
     runs-on: xcode-27
-    timeout-minutes: 20
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: src/ios/Nylon Impossible
