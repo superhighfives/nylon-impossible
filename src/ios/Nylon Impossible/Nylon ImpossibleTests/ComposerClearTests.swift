@@ -89,7 +89,8 @@ final class ComposerClearTests: XCTestCase {
         window.rootViewController = UIHostingController(rootView: Host(draft: draft, reach: reach))
         window.makeKeyAndVisible()
         self.window = window
-        spin()
+        // A loaded CI simulator can take longer than one spin to lay out.
+        spin(0.3) { self.textView(in: window) != nil }
         let field = try XCTUnwrap(textView(in: window))
         XCTAssertTrue(field.becomeFirstResponder())
         spin()

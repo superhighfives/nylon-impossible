@@ -964,8 +964,10 @@ describe("Sync — the delta pull's cutoff (#931)", () => {
       expect(backfill).toBeGreaterThan(-1);
       expect(backfill).toBeLessThan(firstTrigger);
 
-      // A row from before the migration: no stamp yet.
-      await seedTodo(ROW, USER, { updatedAt: hoursAgo(2) });
+      // A row from before the migration: no stamp yet. One `hoursAgo` call:
+      // a second call can land in the next second.
+      const updatedAt = hoursAgo(2);
+      await seedTodo(ROW, USER, { updatedAt });
       await env.DB.prepare("UPDATE todos SET changed_at = NULL WHERE id = ?")
         .bind(ROW)
         .run();
@@ -975,7 +977,7 @@ describe("Sync — the delta pull's cutoff (#931)", () => {
 
       const stored = await storedChangedAt(ROW);
       expect(stored?.changedAt).toBe(stored?.updatedAt);
-      expect(stored?.changedAt).toBe(hoursAgo(2).getTime() / 1000);
+      expect(stored?.changedAt).toBe(updatedAt.getTime() / 1000);
     });
   });
 });
