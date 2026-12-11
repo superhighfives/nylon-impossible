@@ -1,7 +1,9 @@
 import Testing
 import Foundation
 import SwiftUI
+#if os(iOS)
 import UIKit
+#endif
 @testable import Nylon_Impossible
 
 /// Runs `SweepFade.amount` against src/shared/src/sweep-fade-fixtures.json,
@@ -50,6 +52,7 @@ struct SweepFadeTests {
         #expect(SweepFade.amount(listEnteredAt: nil, now: Date()) == 0)
     }
 
+    #if os(iOS)
     private func hex(_ color: UIColor, contrast: UIAccessibilityContrast = .normal, dark: Bool = false) -> UInt32 {
         let traits = UITraitCollection { traits in
             traits.userInterfaceStyle = dark ? .dark : .light
@@ -77,6 +80,8 @@ struct SweepFadeTests {
         #expect(hex(SweepFade.titleUIColor(1), contrast: .high, dark: true) == 0xD4D4D4)
         #expect(hex(UIColor(SweepFade.titleColor(0)), contrast: .high) == 0x000000)
     }
+
+    #endif
 
     @Test("A synced todo takes the server's entry time")
     func takesServerEntryTime() {
