@@ -150,6 +150,29 @@ describe("useTodoActions", () => {
     expect(calls.some((v) => v.id === "charger")).toBe(false);
   });
 
+  it("Undo of Done leaves open a subtask reopened since Done", () => {
+    const todo = makeTodo({ id: "pack", position: "a3" });
+    const passport = makeTodo({
+      id: "passport",
+      parentId: "pack",
+      completed: true,
+    });
+    const { result, rerender } = setup([todo, passport]);
+    act(() => result.current.complete(todo));
+    act(() => vi.advanceTimersByTime(DONE_HOLD_MS + DONE_COLLAPSE_MS));
+    // Passport is reopened in the detail sheet, which keeps no history.
+    rerender({
+      allTodos: [
+        { ...todo, completed: true },
+        { ...passport, completed: false },
+      ],
+    });
+
+    clickToastAction();
+    const calls = update.mock.calls.map(([vars]) => vars);
+    expect(calls.some((v) => v.id === "passport")).toBe(false);
+  });
+
   it("a repeat that stays in its list leaves the list out of the toast", () => {
     const todo = makeTodo({
       listId: "list-week",

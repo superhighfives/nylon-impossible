@@ -329,7 +329,8 @@ export function useTodoActions({
         schedule(`${key}:collapse`, DONE_COLLAPSE_MS, () => {
           // Reopening the parent reopens all its subtasks on the server, so
           // Undo closes again the ones that were done before Done, once the
-          // parent has saved.
+          // parent has saved. One reopened since (the detail sheet keeps no
+          // history) stays open.
           const doneBefore = todosRef.current
             .filter((t) => t.parentId === todo.id && t.completed)
             .map((t) => t.id);
@@ -348,7 +349,10 @@ export function useTodoActions({
                 const parent = updateAsync({ id: todo.id, input: undo });
                 // The mutation reports its own failure.
                 parent.catch(() => {});
-                for (const id of doneBefore) {
+                const stillDone = todosRef.current.filter(
+                  (t) => t.completed && doneBefore.includes(t.id),
+                );
+                for (const { id } of stillDone) {
                   update({ id, input: { completed: true }, after: parent });
                 }
               }),
