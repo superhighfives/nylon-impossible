@@ -42,6 +42,8 @@ AGENT="${FOREMAN_AGENT:-nylon-foreman}" # the machine account the foreman acts a
 TOKEN_WARN_DAYS=7
 WAIT_ALERT_SECONDS=7200 # how long a PR waits for the same reason before an alert
 PENDING_ALERT_SECONDS=43200 # the same, for `checks pending`
+RED_FLAG_SECONDS=3600 # how long a head commit's checks stay red before needs-decision
+IOS_TEST_WORKFLOW="Test iOS" # ios-test.yml: its failed jobs are re-run once per head commit
 SHOTS_TIMEOUT="${FOREMAN_SHOTS_TIMEOUT:-2700}" # seconds per side of the before/after shots
 ROUTINE_TIMEOUT="${FOREMAN_ROUTINE_TIMEOUT:-3600}" # seconds per model-driven routine run
 ROUTINES_ALL="dispatch sentry deps scout digest landing" # the order a tick considers them in
@@ -77,6 +79,7 @@ LOCK="$HOME_DIR/lock"
 ROUNDS="$HOME_DIR/rounds" # per PR: the id of the last review a round answered
 SPECS="$HOME_DIR/specs"   # per issue: the id of the owner's last comment a spec run answered
 WAITS="$HOME_DIR/waits"   # per PR: when its current wait started, the head commit and the reason
+REDS="$HOME_DIR/reds"     # per PR: the head commit, then "retried" or "flagged" (red_checks)
 FEEDBACK="$HOME_DIR/feedback" # per issue: when the foreman triaged that report
 SHOTS="$HOME_DIR/shots"   # per PR: its shot plan and the images being captured
 ONCE="$HOME_DIR/once"     # markers for alerts that go out once
@@ -447,6 +450,10 @@ merge_pass() { # board_json
       "wait: needs-decision"|"wait: draft")
         log "#$pr $verdict"
         clear_wait "$pr" ;;
+      "wait: checks red")
+        log "#$pr $verdict"
+        track_wait "$pr" "$issue" "$sha" "${verdict#wait: }"
+        red_checks "$pr" "$issue" "$sha" ;;
       *)
         verdict="${verdict:-wait: gate printed nothing}"
         log "#$pr $verdict"
@@ -526,14 +533,82 @@ clear_wait() { # pr -> stops its clock
   rm -f "$WAITS/$1" "$WAITS/$1.alerted"
 }
 
-prune_waits() { # open-prs -> removes the clocks of PRs that are no longer open
+prune_waits() { # open-prs -> removes the clocks (and red_checks' notes) of PRs that are no longer open
   local f pr
   dry && return 0
-  for f in "$WAITS"/*; do
+  for f in "$WAITS"/* "$REDS"/*; do
     [ -e "$f" ] || continue
     pr=$(basename "$f" .alerted)
     case " $1 " in *" $pr "*) ;; *) rm -f "$f" ;; esac
   done
+}
+
+# ---- red checks --------------------------------------------------------------
+# A red check has no action in the gate, so #998 sat on a flaky iOS test from
+# 01:10 to 08:06 until the owner noticed (#1000). Once per head commit, the
+# failed jobs of Test iOS are re-run if they're all that's red. Red after that,
+# or red for RED_FLAG_SECONDS, goes to the owner as needs-decision, once per
+# head commit: removing the label doesn't bring it back for the same commit.
+
+red_checks() { # pr issue head
+  local pr="$1" issue="$2" head="$3" f="$REDS/$1" done="" failed runs run since whead reason why
+  if [ -s "$f" ] && [ "$(sed -n 1p "$f")" = "$head" ]; then done=$(sed -n 2p "$f"); fi
+  [ "$done" = flagged ] && return 0
+  failed=$(gh pr view "$pr" -R "$OWNER/$REPO" --json statusCheckRollup --jq '
+    [.statusCheckRollup[]
+      | select((.status? // "COMPLETED") == "COMPLETED" and ((.conclusion? // .state) as $r | ["SUCCESS","SKIPPED","NEUTRAL","PENDING","EXPECTED"] | index($r) | not))
+      | {name: (.name // .context), workflow: (.workflowName // ""), url: (.detailsUrl // .targetUrl // "")}]') \
+    || { log "couldn't read #$pr's checks"; return 0; }
+  [ "$(jq length <<<"$failed")" -gt 0 ] || return 0
+
+  if [ -z "$done" ] && jq -e --arg w "$IOS_TEST_WORKFLOW" 'all(.[]; .workflow == $w)' <<<"$failed" >/dev/null; then
+    runs=$(jq -r '[.[].url | capture("/actions/runs/(?<id>[0-9]+)").id] | unique | join(" ")' <<<"$failed")
+    if [ -n "$runs" ]; then
+      if dry; then log "would re-run #$pr's failed iOS jobs (run $runs)"; return 0; fi
+      for run in $runs; do
+        gh run rerun "$run" -R "$OWNER/$REPO" --failed >/dev/null || { log "couldn't re-run run $run for #$pr"; return 0; }
+      done
+      mkdir -p "$REDS"; printf '%s\nretried\n' "$head" > "$f"
+      log "#$pr re-ran failed iOS jobs (run $runs)"; event retried "$issue" "$pr" "run $runs"
+      return 0
+    fi
+  fi
+
+  if [ "$done" = retried ]; then
+    why="after a re-run of the failed iOS jobs"
+  else
+    [ -s "$WAITS/$pr" ] || return 0
+    since=$(sed -n 1p "$WAITS/$pr"); whead=$(sed -n 2p "$WAITS/$pr"); reason=$(sed -n 3p "$WAITS/$pr")
+    [ "$whead" = "$head" ] && [ "$reason" = "checks red" ] || return 0
+    [ $(( $(now) - since )) -ge "$RED_FLAG_SECONDS" ] || return 0
+    why="for $(( RED_FLAG_SECONDS / 60 )) minutes"
+  fi
+  dry && { log "would flag #$pr: checks red $why"; return 0; }
+
+  local list="" name url tests job
+  while IFS=$'\t' read -r name url; do
+    tests=""
+    if [[ "$url" =~ /actions/runs/([0-9]+)/job/([0-9]+) ]]; then
+      run="${BASH_REMATCH[1]}"; job="${BASH_REMATCH[2]}"
+      tests=$(gh run view "$run" -R "$OWNER/$REPO" --job "$job" --log-failed 2>/dev/null | failing_tests | awk 'NR > 1 { printf ", " } { printf "`%s`", $0 }')
+    fi
+    list+="- [$name]($url)${tests:+: $tests}"$'\n'
+  done < <(jq -r '.[] | [.name, .url] | @tsv' <<<"$failed")
+
+  gh pr edit "$pr" -R "$OWNER/$REPO" --add-label needs-decision >/dev/null || { log "couldn't label #$pr needs-decision"; return 0; }
+  mkdir -p "$REDS"; printf '%s\nflagged\n' "$head" > "$f"
+  gh pr comment "$pr" -R "$OWNER/$REPO" --body "Checks are still red on ${head:0:7} $why, so this waits on you:
+
+$list
+Re-run them, say what to change, or close the PR. Once it's green, remove \`needs-decision\` and the foreman takes it from there. It won't flag this commit again." >/dev/null || true
+  log "#$pr flagged: checks red $why"; event red_flagged "$issue" "$pr" "$why"
+  alert "#$pr has red checks $why, so it waits on you: https://github.com/$OWNER/$REPO/pull/$pr"
+}
+
+failing_tests() { # a job's `gh run view --log-failed` (stdin) -> the tests xcodebuild listed under "Failing tests:"
+  sed -E 's/^.*[0-9]{2}:[0-9]{2}:[0-9.]+Z //' \
+    | awk '/^Failing tests:/ { on = 1; next } on && /^[[:space:]]/ { sub(/^[[:space:]]+/, ""); print; next } { on = 0 }' \
+    | sort -u | head -n 10
 }
 
 stalled_prs() { # the open PRs past their stall threshold, oldest first
