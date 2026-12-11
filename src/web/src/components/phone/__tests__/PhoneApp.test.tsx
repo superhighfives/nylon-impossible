@@ -856,3 +856,59 @@ describe("PhoneApp: reordering lists on the Lists page", () => {
     expect(reorderLists).not.toHaveBeenCalled();
   });
 });
+
+describe("PhoneApp, This week's fade", () => {
+  afterEach(() => {
+    todos = startingTodos;
+  });
+
+  it("fades This week's titles by their time there, and no other page's", () => {
+    const daysAgo = (days: number) =>
+      new Date(Date.now() - days * 86_400_000).toISOString();
+    todos = [
+      makeTodo({
+        id: "w0",
+        title: "Just arrived",
+        listId: "list-week",
+        position: "a0",
+        listEnteredAt: daysAgo(1),
+      }),
+      makeTodo({
+        id: "w1",
+        title: "Halfway through",
+        listId: "list-week",
+        position: "a1",
+        listEnteredAt: daysAgo(4.5),
+      }),
+      makeTodo({
+        id: "w2",
+        title: "A week in",
+        listId: "list-week",
+        position: "a2",
+        listEnteredAt: daysAgo(7),
+      }),
+      makeTodo({
+        id: "t",
+        title: "Old today",
+        listId: "list-today",
+        listEnteredAt: daysAgo(8),
+      }),
+      makeTodo({
+        id: "s",
+        title: "Old someday",
+        listId: "list-someday",
+        listEnteredAt: daysAgo(8),
+      }),
+    ];
+    render(<PhoneApp />);
+    const color = (key: string, title: string) =>
+      (within(page(key)).getByText(title) as HTMLElement).style.color;
+    expect(color("thisWeek", "Just arrived")).toBe("");
+    expect(color("thisWeek", "Halfway through")).toBe(
+      "color-mix(in srgb, var(--n-color-ink-muted) 50%, var(--n-color-ink))",
+    );
+    expect(color("thisWeek", "A week in")).toBe("var(--n-color-ink-muted)");
+    expect(color("today", "Old today")).toBe("");
+    expect(color("someday", "Old someday")).toBe("");
+  });
+});

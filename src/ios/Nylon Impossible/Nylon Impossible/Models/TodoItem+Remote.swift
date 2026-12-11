@@ -16,7 +16,7 @@ extension TodoItem {
         self.id = id
         parentId = remote.parentId.flatMap { UUID(uuidString: $0) }
         listKey = remote.listId?.lowercased()
-        listEnteredAt = Date()
+        listEnteredAt = remote.listEnteredAt ?? Date()
         itemNotes = remote.notes
         isCompleted = remote.completed
         completedAt = remote.completedAt
@@ -36,6 +36,7 @@ extension TodoItem {
         title == remote.title
             && parentId == remote.parentId.flatMap { UUID(uuidString: $0) }
             && (remote.listId == nil || remote.listId?.lowercased() == listKey?.lowercased())
+            && (remote.listEnteredAt == nil || remote.listEnteredAt == listEnteredAt)
             && itemNotes == remote.notes
             && isCompleted == remote.completed
             && completedAt == remote.completedAt
@@ -54,6 +55,11 @@ extension TodoItem {
         if let remoteListId = remote.listId, remoteListId.lowercased() != listKey?.lowercased() {
             listKey = remoteListId.lowercased()
             listEnteredAt = Date()
+        }
+        // The server's time wins, so This week fades by when the sweep will
+        // move it, not by when this device first saw the move.
+        if let remoteEntered = remote.listEnteredAt {
+            listEnteredAt = remoteEntered
         }
         itemNotes = remote.notes
         isCompleted = remote.completed

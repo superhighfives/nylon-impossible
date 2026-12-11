@@ -45,6 +45,8 @@ async function json<T>(res: Response, status: number): Promise<T> {
 function expectSeededTodo(todo: Todo | undefined) {
   expect(todo).toBeDefined();
   expect(todo).toHaveProperty("completedAt", COMPLETED_AT);
+  // This week's fade on both clients reads it.
+  expect(todo?.listEnteredAt).toEqual(expect.stringMatching(/^\d{4}-.*Z$/));
   expect(todo?.urls).toHaveLength(1);
   expect(todo?.urls?.[0]).toHaveProperty("showPreview", false);
 }

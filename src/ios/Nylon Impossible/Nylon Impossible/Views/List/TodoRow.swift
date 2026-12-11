@@ -22,6 +22,9 @@ struct TodoRow: View {
     var isSelected = false
     /// Every list in display order, for VoiceOver's Move actions.
     var lists: [TodoListModel] = []
+    /// This week: the title fades towards `inkMuted` as the sweep gets close
+    /// (`SweepFade`). Selection keeps it; the fill marks the selection.
+    var fades = false
     let onOpen: () -> Void
     /// The Mac popover: a field in the title's place while it's edited.
     var titleField: AnyView?
@@ -89,7 +92,7 @@ struct TodoRow: View {
             VStack(alignment: .leading, spacing: Theme.Space.s1) {
                 Text(todo.title)
                     .textStyle(isWide ? Theme.Fonts.Role.rowTitleWide : Theme.Fonts.Role.rowTitle, tracking: Theme.Tracking.rowTitle)
-                    .foregroundStyle(checked ? Theme.Colors.inkMuted : Theme.Colors.ink)
+                    .foregroundStyle(titleColor(checked: checked))
                     .strikethrough(checked, color: Theme.Colors.inkMuted)
                     .lineLimit(3)
                     .multilineTextAlignment(.leading)
@@ -102,6 +105,12 @@ struct TodoRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    private func titleColor(checked: Bool) -> Color {
+        if checked { return Theme.Colors.inkMuted }
+        guard fades else { return Theme.Colors.ink }
+        return SweepFade.titleColor(SweepFade.amount(listEnteredAt: todo.listEnteredAt, now: Date()))
     }
 
     private func perform(_ action: TodoRowAccessibility.Action) {

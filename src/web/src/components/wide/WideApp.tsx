@@ -1135,6 +1135,7 @@ export function WideApp({
         error={errorView}
         empty={EMPTY_COPY[kind ?? "list"]}
         waiting={waitingFor(kind)}
+        fades={kind === "thisWeek"}
         onRename={
           kind
             ? undefined

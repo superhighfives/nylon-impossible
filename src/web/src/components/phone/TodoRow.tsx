@@ -1,3 +1,4 @@
+import { sweepFade } from "@nylon-impossible/shared/sweep-fade";
 import {
   Calendar,
   Check,
@@ -49,6 +50,32 @@ const META_ICONS = {
  */
 export function metaChip(part: MetaPart): "brand" | null {
   return part.kind === "due" && part.today && !part.overdue ? "brand" : null;
+}
+
+/**
+ * A This week title's colour: `fade` (`sweepFade`) of the way from `ink` to
+ * `inkMuted`, so the todos nearest the sweep read quietest. Both are token
+ * variables, so dark mode and Increase Contrast (`prefers-contrast: more`)
+ * apply, and the end is never lighter than the meta line. Unset at 0, where
+ * the row's own `text-n-ink` holds.
+ */
+export function fadedTitleColor(fade: number): string | undefined {
+  if (fade <= 0) return undefined;
+  if (fade >= 1) return "var(--n-color-ink-muted)";
+  const muted = Math.round(fade * 1000) / 10;
+  return `color-mix(in srgb, var(--n-color-ink-muted) ${muted}%, var(--n-color-ink))`;
+}
+
+/** The title's style: This week's fade, unless the todo is checked. */
+function titleFadeStyle(
+  todo: TodoWithUrls,
+  now: Date,
+  fades: boolean,
+  checked: boolean,
+): CSSProperties | undefined {
+  if (!fades || checked) return undefined;
+  const color = fadedTitleColor(sweepFade(todo.listEnteredAt, now));
+  return color ? { color } : undefined;
 }
 
 /** Due today's chip. */
@@ -238,6 +265,11 @@ export interface TodoRowProps {
   timeZone: string;
   /** Filled and struck through: done, holding before it leaves. */
   checked: boolean;
+  /**
+   * This week's rows: the title fades towards `inkMuted` as the sweep gets
+   * close (`fadedTitleColor`). Selection and hover keep it.
+   */
+  fades?: boolean;
   /** Collapsing out of the list. */
   collapsing: boolean;
   /** The context menu is open for this row. */
@@ -397,6 +429,7 @@ function WideTodoRow({
   rowRef,
   containerProps,
   tabStop = false,
+  fades = false,
 }: TodoRowProps) {
   const parts = rowMeta(todo, subtasks, now, timeZone);
   const title = displayTitle(todo);
@@ -492,6 +525,7 @@ function WideTodoRow({
             className="block w-full cursor-pointer text-left outline-none"
           >
             <span
+              style={titleFadeStyle(todo, now, fades, checked)}
               className={`line-clamp-3 block text-n-wide-row-title wrap-anywhere transition-colors duration-(--n-duration-fast) ${
                 checked ? "text-n-ink-muted line-through" : "text-n-ink"
               }`}
@@ -524,6 +558,7 @@ function PhoneTodoRow({
   bodyProps,
   bodyRef,
   rowRef,
+  fades = false,
 }: TodoRowProps) {
   const parts = rowMeta(todo, subtasks, now, timeZone);
   const title = displayTitle(todo);
@@ -586,6 +621,7 @@ function PhoneTodoRow({
           className="n-focus-inset min-w-0 flex-1 cursor-pointer touch-pan-y rounded-n-chip py-[0.6875rem] text-left select-none [-webkit-touch-callout:none]"
         >
           <span
+            style={titleFadeStyle(todo, now, fades, checked)}
             className={`line-clamp-3 block text-n-phone-row-title wrap-anywhere transition-colors duration-(--n-duration-fast) ${
               checked ? "text-n-ink-muted line-through" : "text-n-ink"
             }`}

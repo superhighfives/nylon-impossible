@@ -1,0 +1,14 @@
+{
+  "description": "sweepFade: a This week todo's age in hours, and how far its title has faded from ink (0) to inkMuted (1). Read by src/web/src/lib/__tests__/sweep-fade.test.ts and SweepFadeTests.swift.",
+  "cases": [
+    { "name": "just arrived", "hours": 0, "fade": 0 },
+    { "name": "a clock behind the server's", "hours": -3, "fade": 0 },
+    { "name": "one day in", "hours": 24, "fade": 0 },
+    { "name": "two days in, the fade starts", "hours": 48, "fade": 0 },
+    { "name": "three days in", "hours": 72, "fade": 0.2 },
+    { "name": "halfway through the fade", "hours": 108, "fade": 0.5 },
+    { "name": "six days in", "hours": 144, "fade": 0.8 },
+    { "name": "the night before the sweep", "hours": 168, "fade": 1 },
+    { "name": "past the sweep", "hours": 200, "fade": 1 }
+  ]
+}

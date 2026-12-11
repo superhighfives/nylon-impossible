@@ -11,6 +11,7 @@
 		EE0000042F6C000000000004 /* list-order-fixtures.json in Resources */ = {isa = PBXBuildFile; fileRef = EE0000052F6C000000000005 /* list-order-fixtures.json */; };
 		EE0000062F6C000000000006 /* repeat-label-fixtures.json in Resources */ = {isa = PBXBuildFile; fileRef = EE0000072F6C000000000007 /* repeat-label-fixtures.json */; };
 		EE0000082F6C000000000008 /* sync-merge-fixtures.json in Resources */ = {isa = PBXBuildFile; fileRef = EE0000092F6C000000000009 /* sync-merge-fixtures.json */; };
+		EE00000A2F6C00000000000A /* sweep-fade-fixtures.json in Resources */ = {isa = PBXBuildFile; fileRef = EE00000B2F6C00000000000B /* sweep-fade-fixtures.json */; };
 		23ABA4082F593570004D3D1A /* Nylon Share.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 23ABA3FE2F593570004D3D1A /* Nylon Share.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		DD00000E2F5B00000000000E /* Nylon Widget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = DD0000012F5B000000000001 /* Nylon Widget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		23E768A62F493BDB00D8344D /* ClerkKit in Frameworks */ = {isa = PBXBuildFile; productRef = 23E768A52F493BDB00D8344D /* ClerkKit */; };
@@ -71,6 +72,7 @@
 		EE0000052F6C000000000005 /* list-order-fixtures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "list-order-fixtures.json"; path = "../../shared/src/list-order-fixtures.json"; sourceTree = SOURCE_ROOT; };
 		EE0000072F6C000000000007 /* repeat-label-fixtures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "repeat-label-fixtures.json"; path = "../../shared/src/repeat-label-fixtures.json"; sourceTree = SOURCE_ROOT; };
 		EE0000092F6C000000000009 /* sync-merge-fixtures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "sync-merge-fixtures.json"; path = "../../shared/src/sync-merge-fixtures.json"; sourceTree = SOURCE_ROOT; };
+		EE00000B2F6C00000000000B /* sweep-fade-fixtures.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "sweep-fade-fixtures.json"; path = "../../shared/src/sweep-fade-fixtures.json"; sourceTree = SOURCE_ROOT; };
 		23ABA3FE2F593570004D3D1A /* Nylon Share.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "Nylon Share.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
 		23C2980D2F1AD043007315F3 /* Nylon Impossible.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Nylon Impossible.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		CC0000012F4A000000000001 /* Nylon ImpossibleTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "Nylon ImpossibleTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -268,6 +270,7 @@
 				EE0000052F6C000000000005 /* list-order-fixtures.json */,
 				EE0000072F6C000000000007 /* repeat-label-fixtures.json */,
 				EE0000092F6C000000000009 /* sync-merge-fixtures.json */,
+				EE00000B2F6C00000000000B /* sweep-fade-fixtures.json */,
 			);
 			name = "Shared Fixtures";
 			sourceTree = "<group>";
@@ -495,6 +498,7 @@
 				EE0000042F6C000000000004 /* list-order-fixtures.json in Resources */,
 				EE0000062F6C000000000006 /* repeat-label-fixtures.json in Resources */,
 				EE0000082F6C000000000008 /* sync-merge-fixtures.json in Resources */,
+				EE00000A2F6C00000000000A /* sweep-fade-fixtures.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

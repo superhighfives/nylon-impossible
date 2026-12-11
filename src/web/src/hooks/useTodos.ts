@@ -164,6 +164,7 @@ export function useCreateTodo() {
         // listId; the `n` shortcut passes the Today list). Falls back to ""
         // only if omitted — resolved for real once the server responds.
         listId: savedListId(input.listId ?? ""),
+        listEnteredAt: new Date().toISOString(),
         title: input.title,
         notes: input.notes ?? null,
         completed: false,
@@ -356,6 +357,11 @@ export function useUpdateTodo() {
                 listId: savedListId(input.listId),
               }),
             };
+            // A move into another list restarts its time there, as the
+            // server does, so This week's fade starts again at full ink.
+            if (merged.listId !== todo.listId) {
+              merged.listEnteredAt = new Date().toISOString();
+            }
             // Optimistic recurrence advance: if this update marks a recurring
             // todo complete, roll dueDate forward, keep completed = false, and
             // stamp completedAt so it shows in Completed until local midnight.
@@ -611,6 +617,7 @@ export function useSmartCreate() {
         // the placeholder is reconciled wholesale by the onSettled refetch
         // regardless.
         listId: savedListId(listId ?? ""),
+        listEnteredAt: now,
         title: preview.title,
         notes: preview.notes,
         completed: false,

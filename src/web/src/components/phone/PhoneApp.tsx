@@ -481,7 +481,7 @@ export function PhoneApp({
     </div>
   );
 
-  const renderRows = (listId: string | undefined, emptyFor: PageKey | null) => {
+  const renderRows = (listId: string | undefined, page: PageKey | null) => {
     const rows = listId ? drag.ordered(listId, rowsFor(listId)) : EMPTY;
     if (loading) {
       return (
@@ -495,7 +495,7 @@ export function PhoneApp({
     }
     if (listsFailed) return loadError("lists", refetchLists, listsFetching);
     if (error) return loadError("todos", refetch, isFetching);
-    if (!listId || rows.length === 0) return renderEmpty(emptyFor);
+    if (!listId || rows.length === 0) return renderEmpty(page);
     return (
       <ViewBoundary view="phone-list" resetKey={todos} className="px-5">
         <PhoneRows
@@ -508,6 +508,7 @@ export function PhoneApp({
           checked={actions.checked}
           collapsing={actions.collapsing}
           highlightedId={menuId}
+          fades={page === "thisWeek"}
           now={now}
           timeZone={timeZone}
           onCheck={actions.complete}

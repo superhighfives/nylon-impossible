@@ -433,6 +433,7 @@ export function Column({
   resetKey,
   keySection,
   addSelected = false,
+  fades = false,
   ...rowCallbacks
 }: RowCallbacks & {
   listId: string;
@@ -488,6 +489,8 @@ export function Column({
   keySection?: "on" | "in";
   /** The keyboard is on Add, not typing: the row keyboard bar beside it. */
   addSelected?: boolean;
+  /** This week: titles fade as the sweep gets close (`TodoRow`'s `fades`). */
+  fades?: boolean;
 }) {
   const {
     setNodeRef,
@@ -639,6 +642,7 @@ export function Column({
                       lifting={!!lift}
                       offset={collapsing.has(todo.id) ? 0 : offset(todo.id)}
                       animate={animate}
+                      fades={fades}
                       {...rowCallbacks}
                     />
                   ))}
