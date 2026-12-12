@@ -153,6 +153,12 @@ enum AuditAllowance {
             return true
         }
 
+        // The same system Done fails contrast on n1, the M1 CI Mac (#844), and
+        // passes on an M4 with the same simulator runtime, device and commit.
+        // UIKit draws its glass and ink, not the app, and the audit samples
+        // them as rendered by the host's GPU.
+        if issue.auditType == .contrast, route == "settings", label == "Done" { return true }
+
         // At AX sizes the switcher's titles don't all fit beside Done's check
         // and the avatar, so they scroll sideways (keeping the current one in
         // view), and "Lists" sits past the edge. The audit samples the
