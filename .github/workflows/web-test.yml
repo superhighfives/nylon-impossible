@@ -122,7 +122,8 @@ jobs:
           fi
 
   # The foreman's merge gate is the only thing between an agent's PR and main,
-  # so its tests run whenever the script changes.
+  # so its tests run whenever the script changes. The CI Mac's lock and
+  # DerivedData scripts (#844) are tested here too.
   foreman:
     if: github.event_name != 'pull_request' || github.event.action != 'closed'
     runs-on: ubuntu-latest
@@ -138,6 +139,9 @@ jobs:
             foreman:
               - 'scripts/foreman/**'
               - '.github/workflows/web-test.yml'
+            ci_mac:
+              - '.github/scripts/**'
+              - '.github/workflows/web-test.yml'
 
       - name: Shellcheck
         if: steps.changes.outputs.foreman == 'true'
@@ -146,3 +150,11 @@ jobs:
       - name: Test the merge gate
         if: steps.changes.outputs.foreman == 'true'
         run: scripts/foreman/test.sh
+
+      - name: Shellcheck the CI Mac's scripts
+        if: steps.changes.outputs.ci_mac == 'true'
+        run: shellcheck .github/scripts/*.sh
+
+      - name: Test the CI Mac's lock and DerivedData scripts
+        if: steps.changes.outputs.ci_mac == 'true'
+        run: .github/scripts/ci-mac.test.sh

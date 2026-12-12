@@ -251,7 +251,8 @@ jobs:
   # The one check main requires from this workflow. It passes when the unit
   # tests passed, or when the PR doesn't touch iOS and they didn't need to
   # run. A fork's iOS change fails it: the tests don't run there, and skipped
-  # isn't passed. The UI tests are in ios-ui-test.yml until #611.
+  # isn't passed. The UI tests are ios-ui-test.yml's, whose `ui-test-ok` works
+  # the same way on the self-hosted Mac (#844).
   ios-ok:
     needs: [changes, test]
     if: always()

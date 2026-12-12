@@ -15,12 +15,12 @@ name: Generate Marketing Screenshots
 # Store release; capture degrading to the last good screenshots (see
 # capturePhase in generate.ts) is what keeps that rare.
 #
-# The iOS shots aren't taken here (#611). The foreman captures them on the
-# owner's Mac mini after a merge that changes the app, force-pushes them to
-# the orphan `marketing-ios` branch, and dispatches this workflow, which
-# fetches them and never runs Xcode (scripts/foreman/README.md, "The iOS
-# lane"). The web shots stay here, on the same macOS image as before, so
-# their fonts and rendering don't change.
+# The iOS shots aren't taken here (#611). ios-captures.yml captures them on
+# the self-hosted CI Mac after a merge that changes the app (#844),
+# force-pushes them to the orphan `marketing-ios` branch, and dispatches this
+# workflow, which fetches them and never runs Xcode. The web shots stay here,
+# on the same macOS image as before, so their fonts and rendering don't
+# change.
 on:
   workflow_dispatch:
     inputs:
@@ -65,8 +65,8 @@ concurrency:
 
 jobs:
   # Whether the iOS shots on `marketing-ios` are this revision's. Their
-  # revision is the git ids of the paths below, which the foreman writes
-  # into revision.json; the list matches IOS_CAPTURE_PATHS in foreman.sh.
+  # revision is the git ids of the paths below, which ios-captures.yml writes
+  # into revision.json; the list matches its `paths`.
   ios-shots:
     # Dispatched and called invocations always run. Only the workflow_run path
     # needs filtering: web-deploy also runs on pull_request, where
@@ -92,7 +92,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
         run: |
-          revision() { # commit -> {path: git id} for the iOS inputs, as the foreman writes it
+          revision() { # commit -> {path: git id} for the iOS inputs, as ios-captures.yml writes it
             for p in src/ios src/shared/src/todo-date-fixtures.json src/shared/design src/marketing/manifest.json; do
               printf '%s\t%s\n' "$p" "$(git rev-parse -q --verify "$1:$p" || echo -)"
             done | jq -Rn -c '[inputs | split("\t") | {key: .[0], value: .[1]}] | from_entries'
@@ -103,12 +103,12 @@ jobs:
             have=$(git show FETCH_HEAD:revision.json | jq -c '.trees // null') || have=null
           fi
           if [ "$(jq -S -c . <<<"$have")" = "$(jq -S -c . <<<"$want")" ]; then
-            echo "The Mac mini's iOS shots are this revision's."
+            echo "The CI Mac's iOS shots are this revision's."
           elif [ "$EVENT" = workflow_run ] && git rev-parse -q --verify HEAD^ >/dev/null \
                && [ "$(revision HEAD^)" != "$want" ]; then
-            # This deploy changed the app. The foreman captures it and then
-            # dispatches this workflow, which publishes both halves at once.
-            echo "::notice title=Waiting for the Mac mini's iOS shots::This deploy changed the iOS app; the foreman's dispatched run publishes once it has captured it."
+            # This deploy changed the app. ios-captures.yml captures it and
+            # then dispatches this workflow, which publishes both halves at once.
+            echo "::notice title=Waiting for the CI Mac's iOS shots::This deploy changed the iOS app; the run ios-captures.yml dispatches publishes once it has captured it."
             echo "publish=0" >> "$GITHUB_OUTPUT"
             exit 0
           else
@@ -173,10 +173,10 @@ jobs:
           key: marketing-web-v2-${{ runner.os }}-${{ github.run_id }}
           restore-keys: marketing-web-v2-${{ runner.os }}-
 
-      # The Mac mini's newest all-fresh iOS set: source/ios-*.png and
-      # source/parity/ios-*.png. The foreman only pushes a set where every
-      # shot was captured, so this is never a mix of revisions.
-      - name: Fetch the Mac mini's iOS screenshots
+      # The CI Mac's newest all-fresh iOS set: source/ios-*.png and
+      # source/parity/ios-*.png. ios-captures.yml only pushes a set where
+      # every shot was captured, so this is never a mix of revisions.
+      - name: Fetch the CI Mac's iOS screenshots
         run: |
           if ! git fetch -q --depth=1 origin marketing-ios; then
             echo "::warning title=No iOS screenshots::the marketing-ios branch couldn't be fetched"
@@ -202,7 +202,7 @@ jobs:
       # No migrate/seed step here: generate.ts applies the D1 migrations and
       # writes the demo data (seed.ts) itself, inside the best-effort web
       # capture, because the seed needs the Clerk id of the capture account.
-      # The iOS shots came from the Mac mini, above.
+      # The iOS shots came from the CI Mac, above.
 
       - name: Generate and publish marketing screenshots
         env:
@@ -243,7 +243,7 @@ jobs:
       # The parity sheet: the same screens on iOS and web, side by side, for
       # review. It's never published, and a failure here doesn't fail the
       # job — a side that didn't capture shows as "not captured" on the sheet.
-      # Its iOS side is the Mac mini's, from marketing-ios.
+      # Its iOS side is the CI Mac's, from marketing-ios.
       - name: Generate the parity sheet
         if: success()
         continue-on-error: true

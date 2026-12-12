@@ -20,9 +20,6 @@ the PR history shows who did what.
 
 Each tick:
 
-0. **iOS statuses.** Give every open PR's head the `foreman/ios-ui-test`
-   status that needs no build: "No iOS change", or "Not run" for someone
-   else's PR that changes the app ("The iOS lane", below).
 1. **Merge.** For each open `foreman/*` PR by `nylon-foreman`, run the merge
    gate. Merge if it passes. A merged PR whose body closes its issue
    (`Closes #n`) sets the issue to Done. One that says `Part of #n` puts it
@@ -32,9 +29,8 @@ Each tick:
    review is 🟡 or 🔴, run a review round (below). A merge alerts with a
    link to the PR's **Try it** section, for the owner to try it once it's
    live.
-2. **Tidy.** Remove worktrees whose PR has merged or closed.
-   Then, if the iOS lane is free, start its next job in the background
-   (below).
+2. **Tidy.** Remove worktrees whose PR has merged or closed. The UI tests
+   and the marketing captures run in Actions now ("The CI Mac", below).
 3. **Spec.** Turn every draft in **Define** into an issue labelled `spec`,
    label `spec` on the owner's open issues there without it, then draft or
    revise at most one spec (below).
@@ -269,45 +265,28 @@ head it last looked at. `foreman shots <pr>` retakes them by hand.
 
 ## The iOS lane
 
-The iOS UI tests and the iOS marketing captures run here on the Mac mini,
-whose simulators and DerivedData stay warm, rather than on a hosted runner
-that starts cold every time (#611). The mini isn't a GitHub Actions runner:
-the repo is public, and a runner here would run strangers' PRs on the
-machine that holds the token. The foreman picks what runs, and that's only
-`main` and the owner's and `nylon-foreman`'s PRs.
+Only the before/after shots run here now, on the Mac mini, whose simulators
+and DerivedData stay warm. The UI tests and the marketing captures moved to
+the self-hosted CI Mac in December 2026 (#844, "The CI Mac" below). The
+mini still isn't a GitHub Actions runner: the repo is public, and a runner
+here would run strangers' PRs on the machine that holds the token.
 
-**One at a time.** UI tests, captures and before/after shots share one lock,
-`~/.foreman/jobs/ios-lane/` (a pid, like the build jobs'). The timing checks
-need a quiet simulator. A tick starts at most one iOS job in the background,
-as `foreman job ios <kind> <sha> [pr|main]`. It doesn't count toward
-`FOREMAN_MAX_JOBS` or the PR limit. Fix-shots waits up to 30 minutes for the
-lane (`FOREMAN_LANE_WAIT`), then gives up best-effort, saying so in the PR's
-**Try it**. The order: UI tests for open PR heads, oldest PR first; then
-`main`'s; then the captures.
-
-**Trusted checkout.** Every job works in `~/.foreman/worktrees/ios-lane`, a
-detached checkout of `main`'s head that's kept between jobs. The scripts,
-the `xcodebuild` invocation and `node_modules` all come from there. Only the
-**iOS paths** come from the commit under test: `src/ios`,
-`src/shared/src/todo-date-fixtures.json` and `src/shared/design`, the list
-`ios-test.yml` watches.
-- A PR's iOS paths replace `main`'s whole, so on a branch that's behind,
-  `main`'s newer iOS changes aren't in the tested tree, and the result may
-  not match the merge. The gate doesn't require an up-to-date branch;
-  rebasing the PR tests it again.
-- Xcode, `generate.ts` and `fix-shots.ts` run without `GH_TOKEN` or
-  `GITHUB_TOKEN`: build phases and tests are the commit's code. That keeps
-  the token out of their environment, not out of the machine; the trust
-  rule above is what keeps strangers' code off it.
+**One at a time.** Fix-shots runs hold one lock, `~/.foreman/jobs/ios-lane/`
+(a pid, like the build jobs'), as a review round's retake and the tick's can
+overlap. It doesn't count toward `FOREMAN_MAX_JOBS` or the PR limit.
+Fix-shots waits up to 30 minutes for the lane (`FOREMAN_LANE_WAIT`), then
+gives up best-effort, saying so in the PR's **Try it**.
 
 **Disk.** Each kind keeps its own DerivedData in `~/.foreman/derived/`
-(`ui-test`, `marketing`, `fix-shots-ios`, `fix-shots-mac`), so the second
-build is incremental. Nothing goes to `/tmp`.
-- After every iOS job, while `~/.foreman/derived` is over 15GB
-  (`FOREMAN_DERIVED_CAP_GB`), the least recently used folder goes.
-- With under 10GB free (`FOREMAN_MIN_FREE_GB`), no iOS job starts: an alert
-  and an `ios_skipped` event, once a day. PRs then wait on the status, and
-  the gate's wait says why.
+(`fix-shots-ios`, `fix-shots-mac`), so the second build is incremental.
+Nothing goes to `/tmp`.
+- After every fix-shots run, while `~/.foreman/derived` is over 15GB
+  (`FOREMAN_DERIVED_CAP_GB`), the least recently used folder goes. The
+  `ui-test` and `marketing` folders from before #844 go first, as nothing
+  uses them.
+- With under 10GB free (`FOREMAN_MIN_FREE_GB`), no fix-shots run starts: an
+  alert and an `ios_skipped` event, once a day, and the PR's **Try it** says
+  why.
 - Agents' xcodebuild runs (builds, triage, rounds, specs, routines) go in
   `~/.foreman/derived/wt-<worktree>`: `headless` sets
   `FOREMAN_DERIVED_DATA` to it, and the shared prompt rules say to pass it as
@@ -319,8 +298,10 @@ build is incremental. Nothing goes to `/tmp`.
 - With under 20GB free (`FOREMAN_WARN_FREE_GB`), each tick warns before the
   lane stops: an alert and a `disk_low` event, once a day, naming the free
   space and the size of Xcode's default DerivedData. The digest lists it.
-- The simulators stay created and are shut down after each job, and
+- The simulators stay created and are shut down after each run, and
   `xcrun simctl delete unavailable` runs. `.xcresult` bundles go after 7 days.
+- The old `~/.foreman/worktrees/ios-lane` checkout goes in the first tick's
+  cleanup after #844, like any worktree with no open PR.
 
 ### The capture helper: Screen Recording for the Mac shots
 
@@ -374,8 +355,9 @@ with no monitor its only screen is 1×. ScreenCaptureKit fails while the
 session is locked (-3811). So when there's a VM here, the Mac shots run in
 it. The VM's own session is logged in, and the host's lock doesn't reach it.
 
-- **How it runs.** Only for a Mac capture: `generate.ts --capture-mac`, and
-  fix-shots when the plan has a Mac shot. `mac_vm_start` starts the VM with
+- **How it runs.** Here, only for fix-shots when the plan has a Mac shot.
+  The CI Mac starts its own VM the same way for `generate.ts --capture-mac`
+  ("The CI Mac", below). `mac_vm_start` starts the VM with
   `tart run --no-graphics` and waits up to 90s (`FOREMAN_MAC_VM_WAIT`) for
   its guest agent. It then passes `NYLON_MAC_VM` and `NYLON_TART` to the
   script. `src/marketing/mac.ts` then runs every step through
@@ -416,84 +398,83 @@ it. The VM's own session is logged in, and the host's lock doesn't reach it.
   After a Tart update, rebuild it the same way. A VM started by any other
   Tart is 1×, and the 2× check says so.
 
-### UI tests: `foreman/ios-ui-test`
+### The CI Mac: UI tests and marketing captures (#844)
 
-- **No iOS change.** A PR whose files (against its merge base) touch none of
-  the iOS paths gets `success`, "No iOS change", in the tick's first pass,
-  with no build. Anyone's PR, forks included: it only reads the file list.
-- **Not run.** Any other PR that touches them (a fork, dependabot, anyone
-  but the owner and `nylon-foreman`) gets `failure`, "Not run: only the
-  owner's and the foreman's PRs run on the Mac mini".
-- **Run.** A trusted, non-draft PR's head, and `main`'s head after a merge
-  that changed the iOS paths, get `pending` ("Running on the Mac mini") when
-  the job starts, then `success` or `failure`: "All N passed", "Passed, 1 on
-  retry: testDoneUnderLoad" or "2 failed: testDoneUnderLoad, …". It's the
-  "Nylon Impossible UI Tests" scheme on `Nylon UI Test iPhone`, with
-  `-retry-tests-on-failure -test-iterations 2`, within 45 minutes
-  (`FOREMAN_IOS_TIMEOUT`). A `main` whose iOS paths didn't change since its
-  last run gets "No iOS change since <sha>".
-- A newer head replaces an older one: the job checks the PR's head before it
-  starts, and a superseded one never runs.
-- If the lane can't check the commit out, the status stays `pending`
-  ("Couldn't check it out…"), so the next tick queues it again.
-- The tests run without `NYLON_SLOW_SIMULATOR`, so the timing checks
-  (`testDoneHoldsInPlaceThenLeavesWithUndo`, `testDoneUnderLoad`, the
-  accessibility audits' -56) run in full here. Only the hosted
-  `ios-ui-test.yml` sets it.
-- A failure or a pass on retry comments on the PR with every test and its
-  result, the failures by name, and the log's path. On `main`, a failure
-  alerts, and a pass on retry is a line in the digest.
-- Logs: `~/.foreman/logs/ui-test-<sha>.log`, with the result bundle beside
-  it.
-- **The gate** waits on a foreman PR whose head has no `foreman/ios-ui-test`
-  yet (`wait: ios-ui-test not posted`), so it can't merge in the gap before
-  the job starts. The owner makes the status a required check on `main`.
+The UI tests and the marketing captures run in GitHub Actions on `nylon-mac`,
+a self-hosted runner on a MacStadium Mac mini (M1, 16GB, 1TB). It isn't the
+owner's machine and holds no foreman token. The foreman doesn't run them any
+more, posts no `foreman/ios-ui-test` status, and doesn't push
+`marketing-ios`.
 
-### Marketing captures
+- **Who runs there.** The runner's only custom label is `nylon-mac`, never
+  bare `self-hosted` (#541). Every job on it has an `if:` that allows only
+  `main`'s pushes, hand runs, `ios-release.yml`'s call, and same-repo PRs by
+  the owner or `nylon-foreman`, as the foreman's lane did. A fork's PR can
+  change the workflow file itself, so the repo also requires approval for
+  fork PR workflows from all outside contributors.
+- **One job at a time.** London (`superhighfives/london`) shares the Mac
+  with its own runner. Every job takes `/Users/Shared/ci-mac.lock` first and
+  releases it at the end, pass, fail or cancel
+  (`.github/scripts/ci-mac-lock.sh`, which London copies). It's a directory
+  with an `owner` file (repo, run URL, job, start time), renamed into place.
+  A job waiting for it logs the holder every 30 seconds. One older than 6
+  hours is stale and is taken over, with a log line (a killed runner can't
+  release it, and London's longest build is 240 minutes). Both runners run
+  as the same user, since `/Users/Shared` won't let one user remove
+  another's lock.
+- **Warm, not dirty.** Every job starts from a clean checkout. DerivedData
+  is in `~/nylon-derived/<job>` (`ui-test`, `captures-ios`, `captures-mac`),
+  and after each job the least recently used folder goes while the total is
+  over 30GB (`.github/scripts/ci-mac-derived.sh`), with the size in the log.
+  The UI tests' simulator, `Nylon CI iPhone`, stays booted between jobs.
+- **UI tests** (`ios-ui-test.yml`). On every push to `main` and every PR
+  that changes the iOS paths (`src/ios`, `src/shared/design`,
+  `src/shared/src/todo-date-fixtures.json`, or the workflow itself). Without
+  `NYLON_SLOW_SIMULATOR`, so the timing checks run in full, with
+  `-retry-tests-on-failure -test-iterations 2`. The job waits up to 300
+  minutes for the lock, then has 60 for the tests. A newer push to a PR
+  cancels the older run. `ui-test-ok`, on `ubuntu-latest`, reports on every
+  PR: "No iOS change" passes, an iOS change from a fork or anyone but the
+  owner and `nylon-foreman` fails with "Not run: only the owner's and the
+  foreman's PRs run on the Mac", and otherwise it takes the Mac job's
+  result. `ios-release.yml` still calls it before a release.
+- **The gate** waits while a PR's head has no `ui-test-ok` check run in its
+  rollup (`wait: ui-test-ok not reported`), so it can't merge in the gap
+  before the job reports (#611). Once it's there, the all-green rule needs
+  it to pass. A long London build delays a merge but never skips the tests.
+  A PR opened before #844 merged has no `ui-test-ok`, and waits for a new
+  push.
+- **Marketing captures** (`ios-captures.yml`). On a push to `main` that
+  changes the iOS paths or `src/marketing/manifest.json`, and by hand; one at
+  a time, a newer merge queued behind the older. `generate.ts --capture-ios
+  --capture-parity-ios`, then, if that set is all fresh, `--capture-mac` in
+  the patched Tart VM ("The Mac VM", above, set up on that Mac the same
+  way). A Mac failure never holds the iPhone set back (#864). The Mac job
+  uploads the set as an artifact and holds no write token. `publish`, on
+  `ubuntu-latest`, force-pushes it to the orphan `marketing-ios` branch as
+  one parentless commit (`capture-status.json`, `revision.json`, `source/`),
+  then dispatches `marketing.yml` with `strict=false`. A set that isn't all
+  fresh isn't pushed, and the run fails with each stale shot named;
+  `marketing.yml` is still dispatched, to publish the web shots with the
+  last good iOS set.
+- **By hand.** Actions → Test iOS UI, or Capture iOS marketing shots → Run
+  workflow.
 
-- After a merge that changed the iOS paths or `src/marketing/manifest.json`
-  since the last capture. The revision is those paths' git ids
-  (`git rev-parse <sha>:src/ios` …), which `marketing.yml` computes the same
-  way. A failed capture isn't retried until the next change, or by hand.
-- In the lane's checkout of that commit: `generate.ts --capture-ios
-  --capture-parity-ios` (the parity sheet's iOS half; its web half needs
-  Clerk), within 45 minutes.
-- Then, if that set is all fresh, the Mac App Store windows, as a step of
-  their own: `generate.ts --capture-mac`, with DerivedData in
-  `~/.foreman/derived/marketing-mac` and its own 45 minutes. It builds the
-  macOS app, launches each route with `-NylonRealWindow YES` and takes its
-  window at 2× into `source/mac/`. They ride along only when all six are
-  fresh (`source/mac/capture-status.json`); otherwise the iPhone set is
-  pushed without them, and the log says so. A Mac failure never holds the
-  iPhone set back (#864).
-- An all-fresh set (every entry in `capture-status.json` is `fresh`) goes to
-  the orphan `marketing-ios` branch, force-pushed as one parentless commit:
-  `source/ios-*.png`, `source/parity/ios-*.png`, `source/mac/*.png` (when
-  there's a fresh Mac set), `capture-status.json` and
-  `revision.json` (the source commit and the tree ids). It's the only branch
-  the foreman force-pushes. A partial set is never pushed.
-- Then, whether it worked or not, the foreman dispatches `marketing.yml`
-  (`strict=false`). That run fetches `marketing-ios` and publishes, without
-  Xcode. Its `workflow_run` trigger, after a deploy that changed the iOS
-  paths, skips publishing until `revision.json` matches, so the landing page
-  changes once, with both halves fresh.
-- A failure is a `captures` routine event and a line in the digest, and two
-  in a row alert. The hosted job publishes with the last good set.
+**Setting it up, once** (the owner):
 
-### By hand
-
-```sh
-~/.foreman/bin/foreman.sh ui-test 640       # a PR (the owner's or the foreman's), its head
-~/.foreman/bin/foreman.sh ui-test main      # or main's head, or a commit on main
-~/.foreman/bin/foreman.sh captures --force  # even if main's revision was captured
-~/.foreman/bin/foreman.sh routine ui-test off
-```
-
-Both go through the lane, waiting for it, and `ui-test` re-runs a head that
-already has its status. `ui-test` and `captures` turn off like the routines:
-`foreman routine <name> off`, or `FOREMAN_ROUTINES_OFF`. With `ui-test` off,
-no statuses are posted, so foreman PRs wait, and stall where the owner can see
-it.
+1. Sign in with the credentials in the MacStadium portal, and add an SSH key
+   for local sessions.
+2. Check the macOS version. Install Xcode 27
+   (`.github/scripts/require-xcode-27.sh` checks it), the iOS 27 simulator
+   runtime, Bun, Node, and the patched Tart with its `nylon-capture` VM
+   ("The Mac VM", above).
+3. Turn on automatic login for the runner's account, so its session and the
+   runner come back after a reboot.
+4. Settings → Actions → General: require approval for fork PR workflows from
+   **all outside contributors**.
+5. Settings → Actions → Runners → New self-hosted runner → macOS, with the
+   label `nylon-mac` and no other custom label. Install it as a LaunchAgent
+   in the logged-in session, so the simulator has a GUI session.
 
 ## After the merge
 
@@ -726,8 +707,6 @@ off.
   list of names (`sentry,scout`);
 - on the Mac: `foreman.sh routine <name> off`, and `on` to undo it (a
   `~/.foreman/routines/<name>.off` marker);
-- the iOS lane's `ui-test` and `captures` turn off the same two ways ("The
-  iOS lane");
 - `FOREMAN_PAUSED`, or `foreman.sh pause`, stops everything, routines
   included.
 
@@ -744,6 +723,7 @@ hold:
 - it's open, not a draft, mergeable, and has no `needs-decision` label;
 - every check is complete and green (success, skipped or neutral), and there's
   at least one;
+- `ui-test-ok`, ios-ui-test.yml's check run, is among them ("The CI Mac");
 - the latest `control-room-review` review is for the head commit and is 🟢.
   🟡 "approved with comments" doesn't count;
 - there are no unresolved review threads started by the owner;
@@ -777,10 +757,11 @@ expiry, and the routines: schedules either side of each time, the off
 switches and pause, the PR limit, the Sentry and scout filing rules, the
 dispatch, retaking shots after a push, closing superseded dependabot PRs, the
 `waiting-on-owner` label, the digest's sections from a fixture
-`events.jsonl`, and the iOS lane: which PRs get which status, the queue's
-order, the trusted checkout, the status's words from a sample
-`summary.json`, the push to `marketing-ios` and the failed-capture path, the
-DerivedData cap and the free-space refusal. CI runs it whenever `scripts/foreman/` changes.
+`events.jsonl`, the wait for `ui-test-ok`, and the iOS lane: that it no
+longer runs UI tests or captures, the DerivedData cap and the free-space
+refusal. CI runs it whenever `scripts/foreman/` changes.
+`.github/scripts/ci-mac.test.sh` tests the CI Mac's lock and DerivedData
+scripts, and CI runs it whenever `.github/scripts/` changes.
 
 ## What it trusts
 
@@ -788,8 +769,10 @@ The repo is public, so:
 
 - The foreman **polls**. It isn't a self-hosted runner, so nothing on GitHub
   can push work to the machine.
-- The iOS lane builds only `main` and the owner's and `nylon-foreman`'s PRs,
-  not forks, and only their iOS paths, inside `main`'s scripts.
+- The iOS lane builds only the before/after shots of the foreman's own PRs,
+  with only their `src/ios`, inside `main`'s scripts. The UI tests and the
+  captures run on the CI Mac, which isn't this machine and has no token
+  ("The CI Mac").
 - It only builds issues **opened by the owner or `nylon-foreman`** that are
   in Ready. `foreman build <n>` applies the same rule, and the spec check.
   `nylon-foreman`'s issues are the Sentry sweep's, which can carry
@@ -848,8 +831,6 @@ scripts/foreman/foreman.sh install           # copies itself to ~/.foreman/bin, 
 ~/.foreman/bin/foreman.sh build 548          # build one issue now
 ~/.foreman/bin/foreman.sh triage 568         # triage one feedback report now
 ~/.foreman/bin/foreman.sh shots 572          # retake a PR's before/after shots
-~/.foreman/bin/foreman.sh ui-test 640        # the iOS UI tests of a PR now ("The iOS lane")
-~/.foreman/bin/foreman.sh captures           # main's iOS marketing shots now, if they're out of date
 ~/.foreman/bin/foreman.sh routine digest --dry-run  # what a routine would do (below)
 ~/.foreman/bin/foreman.sh logs -f
 ```
