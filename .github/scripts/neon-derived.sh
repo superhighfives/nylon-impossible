@@ -1,11 +1,11 @@
 #!/bin/bash
-# DerivedData on the shared CI Mac (#844), kept warm between jobs: one
+# DerivedData on the shared Neon (#844), kept warm between jobs: one
 # folder per kind of job in ~/nylon-derived, capped at 30GB in all. The same
 # pruning as the foreman's on the Mac mini (derived_prune in
 # scripts/foreman/foreman.sh), with a larger cap: the runner's disk is 1TB.
 #
-#   ci-mac-derived.sh use <job>   print <job>'s folder, made and marked as just used
-#   ci-mac-derived.sh prune       while over the cap, delete the least recently used folder; log the size
+#   neon-derived.sh use <job>   print <job>'s folder, made and marked as just used
+#   neon-derived.sh prune       while over the cap, delete the least recently used folder; log the size
 
 set -u
 
@@ -13,7 +13,7 @@ DERIVED="${NYLON_DERIVED:-$HOME/nylon-derived}"
 CAP_KB=${NYLON_DERIVED_CAP_KB:-$((${NYLON_DERIVED_CAP_GB:-30} * 1048576))} # KB only for the tests
 
 use() {
-  case "$1" in '' | */* | .*) echo "ci-mac-derived: not a job name: '$1'" >&2; return 2 ;; esac
+  case "$1" in '' | */* | .*) echo "neon-derived: not a job name: '$1'" >&2; return 2 ;; esac
   mkdir -p "$DERIVED/$1" && touch "$DERIVED/$1" && echo "$DERIVED/$1"
 }
 

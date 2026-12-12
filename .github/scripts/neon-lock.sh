@@ -1,11 +1,11 @@
 #!/bin/bash
-# The machine-wide lock on the shared CI Mac (#844). Every job on it takes
+# The machine-wide lock on the shared Neon (#844). Every job on it takes
 # the lock before it builds and releases it when it ends, so two jobs never
 # run at once and the simulator is quiet for the timing checks. London
 # (superhighfives/london) runs on the same Mac and copies this script.
 #
-#   ci-mac-lock.sh take      wait for the lock, then hold it
-#   ci-mac-lock.sh release   free the lock, if this job holds it
+#   neon-lock.sh take      wait for the lock, then hold it
+#   neon-lock.sh release   free the lock, if this job holds it
 #
 # The lock is a directory (macOS has no flock), made whole beside it and
 # renamed into place, which fails while it exists. Its `owner` file holds
@@ -14,12 +14,12 @@
 
 set -u
 
-LOCK="${CI_MAC_LOCK:-/Users/Shared/ci-mac.lock}"
-STALE="${CI_MAC_LOCK_STALE:-21600}" # seconds
-POLL="${CI_MAC_LOCK_POLL:-30}"      # seconds
+LOCK="${NEON_LOCK:-/Users/Shared/neon.lock}"
+STALE="${NEON_LOCK_STALE:-21600}" # seconds
+POLL="${NEON_LOCK_POLL:-30}"      # seconds
 
 now() { date +%s; }
-say() { echo "ci-mac-lock: $*"; }
+say() { echo "neon-lock: $*"; }
 
 # This job, as one line. A rerun is a new attempt, so it doesn't match an
 # older attempt's lock.

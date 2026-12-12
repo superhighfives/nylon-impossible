@@ -10,7 +10,7 @@ name: Capture iOS marketing shots
 # `publish`, on a hosted runner, pushes `marketing-ios` and dispatches
 # marketing.yml. So no write token is ever on the shared Mac. London
 # (superhighfives/london) shares the Mac, and every job on it takes the
-# machine-wide lock in .github/scripts/ci-mac-lock.sh first.
+# machine-wide lock in .github/scripts/neon-lock.sh first.
 
 on:
   push:
@@ -59,7 +59,7 @@ jobs:
         timeout-minutes: 300
         run: |
           echo "Runner: $RUNNER_NAME"
-          .github/scripts/ci-mac-lock.sh take
+          .github/scripts/neon-lock.sh take
 
       - name: Select Xcode
         run: .github/scripts/require-xcode-27.sh
@@ -85,7 +85,7 @@ jobs:
         timeout-minutes: 45
         working-directory: src/marketing
         run: |
-          MARKETING_DERIVED_DATA=$("$GITHUB_WORKSPACE/.github/scripts/ci-mac-derived.sh" use captures-ios)
+          MARKETING_DERIVED_DATA=$("$GITHUB_WORKSPACE/.github/scripts/neon-derived.sh" use captures-ios)
           export MARKETING_DERIVED_DATA
           npx tsx generate.ts --capture-ios --capture-parity-ios
 
@@ -136,7 +136,7 @@ jobs:
           else
             echo "::warning title=No Mac VM::no patched Tart or no $MAC_VM VM, so the Mac shots run on this Mac"
           fi
-          MARKETING_MAC_DERIVED_DATA=$("$GITHUB_WORKSPACE/.github/scripts/ci-mac-derived.sh" use captures-mac)
+          MARKETING_MAC_DERIVED_DATA=$("$GITHUB_WORKSPACE/.github/scripts/neon-derived.sh" use captures-mac)
           export MARKETING_MAC_DERIVED_DATA
           npx tsx generate.ts --capture-mac
 
@@ -176,12 +176,12 @@ jobs:
 
       - name: Prune DerivedData
         if: always()
-        run: .github/scripts/ci-mac-derived.sh prune
+        run: .github/scripts/neon-derived.sh prune
 
       # Pass, fail or cancel. It frees the lock only if this job holds it.
       - name: Release the Mac's lock
         if: always()
-        run: .github/scripts/ci-mac-lock.sh release
+        run: .github/scripts/neon-lock.sh release
 
   # On a hosted runner, with the write token the Mac never sees: an
   # all-fresh set goes to `marketing-ios`, and marketing.yml publishes.

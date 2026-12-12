@@ -19,7 +19,7 @@ name: Test iOS UI
 # `ui-test-ok` with "Not run".
 #
 # London (superhighfives/london) shares the Mac. Every job on it takes the
-# machine-wide lock in .github/scripts/ci-mac-lock.sh first, so jobs run one
+# machine-wide lock in .github/scripts/neon-lock.sh first, so jobs run one
 # at a time.
 
 on:
@@ -111,7 +111,7 @@ jobs:
         timeout-minutes: 300
         run: |
           echo "Runner: $RUNNER_NAME"
-          "$GITHUB_WORKSPACE/.github/scripts/ci-mac-lock.sh" take
+          "$GITHUB_WORKSPACE/.github/scripts/neon-lock.sh" take
 
       - name: Select Xcode
         run: "$GITHUB_WORKSPACE/.github/scripts/require-xcode-27.sh"
@@ -136,7 +136,7 @@ jobs:
       - name: Run UI tests
         timeout-minutes: 60
         run: |
-          derived=$("$GITHUB_WORKSPACE/.github/scripts/ci-mac-derived.sh" use ui-test)
+          derived=$("$GITHUB_WORKSPACE/.github/scripts/neon-derived.sh" use ui-test)
           # No NYLON_SLOW_SIMULATOR, so the timing checks run in full. A
           # failed test runs once more, so a real regression fails both times.
           xcodebuild test \
@@ -195,12 +195,12 @@ jobs:
 
       - name: Prune DerivedData
         if: always()
-        run: '"$GITHUB_WORKSPACE/.github/scripts/ci-mac-derived.sh" prune'
+        run: '"$GITHUB_WORKSPACE/.github/scripts/neon-derived.sh" prune'
 
       # Pass, fail or cancel. It frees the lock only if this job holds it.
       - name: Release the Mac's lock
         if: always()
-        run: '"$GITHUB_WORKSPACE/.github/scripts/ci-mac-lock.sh" release'
+        run: '"$GITHUB_WORKSPACE/.github/scripts/neon-lock.sh" release'
 
   # The one check to gate on, on every PR: the foreman's merge gate waits for
   # it by name. It passes when the UI tests passed, or when nothing they cover

@@ -356,7 +356,7 @@ gate() { # pr -> "merge <head-sha>", "wait: <why>" or "guarded: <why>"
       elif all($c[]; (.conclusion? // .state) as $r | ["SUCCESS","SKIPPED","NEUTRAL"] | index($r)) then "green"
       else "red" end' <<<"$view")
   [ "$checks" = green ] || { echo "wait: checks ${checks:-unreadable}"; return; }
-  # The UI tests on the CI Mac (#844). A check run that hasn't started isn't
+  # The UI tests on Neon (#844). A check run that hasn't started isn't
   # in the rollup at all, so without this a PR could merge in the gap before
   # ios-ui-test.yml's last job reports (#611).
   if ! jq -e --arg c "$UI_TEST_CHECK" 'any(.statusCheckRollup[]; .name? == $c)' <<<"$view" >/dev/null; then
@@ -1947,7 +1947,7 @@ shots_pass() { # retakes one PR's shots if its app changed since they were taken
 # ---- the iOS lane ------------------------------------------------------------
 # The before/after shots run here on the Mac mini, whose simulators and
 # DerivedData stay warm. The UI tests and the marketing captures moved to the
-# self-hosted CI Mac (#844): ios-ui-test.yml and ios-captures.yml. The gate
+# self-hosted Neon (#844): ios-ui-test.yml and ios-captures.yml. The gate
 # waits for ios-ui-test.yml's last job, $UI_TEST_CHECK.
 #
 # One fix-shots run at a time. The lane is $LANE, a pid lock like the build
@@ -2054,7 +2054,7 @@ derived_for() { # kind -> its DerivedData folder, marked as just used
 # The Mac shots run in a macOS VM when there's one here (README, "The Mac
 # VM"): the mini is locked and headless, and the VM's session is neither.
 # It runs only for a fix-shots plan with a Mac shot, and ios_tidy stops it
-# after every run. The CI Mac's captures start their own (ios-captures.yml).
+# after every run. Neon's captures start their own (ios-captures.yml).
 
 mac_vm() { # -> 0 if the patched Tart and the VM are set up here
   [ -x "$TART" ] && "$TART" get "$MAC_VM" >/dev/null 2>&1

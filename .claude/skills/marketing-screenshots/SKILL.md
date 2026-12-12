@@ -29,8 +29,8 @@ Two rules keep it that way, and both are easy to undo by accident:
 
 Not from `marketing.yml` (#611). The hosted runner spent 25–44 minutes of
 each iOS run on a cold platform download, build and simulator boot, so
-`ios-captures.yml` takes them on the self-hosted CI Mac, `nylon-mac`, where
-all of that stays warm (#844, `scripts/foreman/README.md`, "The CI Mac"):
+`ios-captures.yml` takes them on the self-hosted Neon, `nylon-mac`, where
+all of that stays warm (#844, `scripts/foreman/README.md`, "Neon"):
 
 - After a merge that changes `src/ios`, `src/shared/design`,
   `src/shared/src/todo-date-fixtures.json` or `manifest.json`, it runs
@@ -63,7 +63,7 @@ publishing with a notice, and `ios-captures.yml`'s dispatch publishes once
 both halves are fresh. Otherwise it publishes, with a warning if the iOS set
 is an older revision's.
 
-So if the CI Mac is offline, or `ios-captures.yml` is disabled, the web
+So if Neon is offline, or `ios-captures.yml` is disabled, the web
 shots don't publish after a deploy that changed the app, until someone
 dispatches `marketing.yml` by hand (Actions → Marketing → Run workflow, with
 `strict` off, to publish over the older iOS set). A capture run waits up to

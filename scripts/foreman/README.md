@@ -30,7 +30,7 @@ Each tick:
    link to the PR's **Try it** section, for the owner to try it once it's
    live.
 2. **Tidy.** Remove worktrees whose PR has merged or closed. The UI tests
-   and the marketing captures run in Actions now ("The CI Mac", below).
+   and the marketing captures run in Actions now ("Neon", below).
 3. **Spec.** Turn every draft in **Define** into an issue labelled `spec`,
    label `spec` on the owner's open issues there without it, then draft or
    revise at most one spec (below).
@@ -267,7 +267,7 @@ head it last looked at. `foreman shots <pr>` retakes them by hand.
 
 Only the before/after shots run here now, on the Mac mini, whose simulators
 and DerivedData stay warm. The UI tests and the marketing captures moved to
-the self-hosted CI Mac in December 2026 (#844, "The CI Mac" below). The
+the self-hosted Neon in December 2026 (#844, "Neon" below). The
 mini still isn't a GitHub Actions runner: the repo is public, and a runner
 here would run strangers' PRs on the machine that holds the token.
 
@@ -356,8 +356,8 @@ session is locked (-3811). So when there's a VM here, the Mac shots run in
 it. The VM's own session is logged in, and the host's lock doesn't reach it.
 
 - **How it runs.** Here, only for fix-shots when the plan has a Mac shot.
-  The CI Mac starts its own VM the same way for `generate.ts --capture-mac`
-  ("The CI Mac", below). `mac_vm_start` starts the VM with
+  Neon starts its own VM the same way for `generate.ts --capture-mac`
+  ("Neon", below). `mac_vm_start` starts the VM with
   `tart run --no-graphics` and waits up to 90s (`FOREMAN_MAC_VM_WAIT`) for
   its guest agent. It then passes `NYLON_MAC_VM` and `NYLON_TART` to the
   script. `src/marketing/mac.ts` then runs every step through
@@ -398,7 +398,7 @@ it. The VM's own session is logged in, and the host's lock doesn't reach it.
   After a Tart update, rebuild it the same way. A VM started by any other
   Tart is 1×, and the 2× check says so.
 
-### The CI Mac: UI tests and marketing captures (#844)
+### Neon: UI tests and marketing captures (#844)
 
 The UI tests and the marketing captures run in GitHub Actions on `nylon-mac`,
 a self-hosted runner on a MacStadium Mac mini (M1, 16GB, 1TB). It isn't the
@@ -413,9 +413,9 @@ more, posts no `foreman/ios-ui-test` status, and doesn't push
   change the workflow file itself, so the repo also requires approval for
   fork PR workflows from all outside contributors.
 - **One job at a time.** London (`superhighfives/london`) shares the Mac
-  with its own runner. Every job takes `/Users/Shared/ci-mac.lock` first and
+  with its own runner. Every job takes `/Users/Shared/neon.lock` first and
   releases it at the end, pass, fail or cancel
-  (`.github/scripts/ci-mac-lock.sh`, which London copies). It's a directory
+  (`.github/scripts/neon-lock.sh`, which London copies). It's a directory
   with an `owner` file (repo, run URL, job, start time), renamed into place.
   A job waiting for it logs the holder every 30 seconds. One older than 6
   hours is stale and is taken over, with a log line (a killed runner can't
@@ -425,7 +425,7 @@ more, posts no `foreman/ios-ui-test` status, and doesn't push
 - **Warm, not dirty.** Every job starts from a clean checkout. DerivedData
   is in `~/nylon-derived/<job>` (`ui-test`, `captures-ios`, `captures-mac`),
   and after each job the least recently used folder goes while the total is
-  over 30GB (`.github/scripts/ci-mac-derived.sh`), with the size in the log.
+  over 30GB (`.github/scripts/neon-derived.sh`), with the size in the log.
   The UI tests' simulator, `Nylon CI iPhone`, stays booted between jobs.
 - **UI tests** (`ios-ui-test.yml`). On every push to `main` and every PR
   that changes the iOS paths (`src/ios`, `src/shared/design`,
@@ -723,7 +723,7 @@ hold:
 - it's open, not a draft, mergeable, and has no `needs-decision` label;
 - every check is complete and green (success, skipped or neutral), and there's
   at least one;
-- `ui-test-ok`, ios-ui-test.yml's check run, is among them ("The CI Mac");
+- `ui-test-ok`, ios-ui-test.yml's check run, is among them ("Neon");
 - the latest `control-room-review` review is for the head commit and is 🟢.
   🟡 "approved with comments" doesn't count;
 - there are no unresolved review threads started by the owner;
@@ -760,7 +760,7 @@ dispatch, retaking shots after a push, closing superseded dependabot PRs, the
 `events.jsonl`, the wait for `ui-test-ok`, and the iOS lane: that it no
 longer runs UI tests or captures, the DerivedData cap and the free-space
 refusal. CI runs it whenever `scripts/foreman/` changes.
-`.github/scripts/ci-mac.test.sh` tests the CI Mac's lock and DerivedData
+`.github/scripts/neon.test.sh` tests Neon's lock and DerivedData
 scripts, and CI runs it whenever `.github/scripts/` changes.
 
 ## What it trusts
@@ -771,8 +771,8 @@ The repo is public, so:
   can push work to the machine.
 - The iOS lane builds only the before/after shots of the foreman's own PRs,
   with only their `src/ios`, inside `main`'s scripts. The UI tests and the
-  captures run on the CI Mac, which isn't this machine and has no token
-  ("The CI Mac").
+  captures run on Neon, which isn't this machine and has no token
+  ("Neon").
 - It only builds issues **opened by the owner or `nylon-foreman`** that are
   in Ready. `foreman build <n>` applies the same rule, and the spec check.
   `nylon-foreman`'s issues are the Sentry sweep's, which can carry

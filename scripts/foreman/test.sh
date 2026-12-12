@@ -2257,7 +2257,7 @@ mkdir -p "$IOS" "$LOGS" "$WORKTREES"
 
 yn() { "$@" && echo yes || echo no; }
 
-# The UI tests and the captures moved to the CI Mac (ios-ui-test.yml,
+# The UI tests and the captures moved to Neon (ios-ui-test.yml,
 # ios-captures.yml): nothing here runs them, posts foreman/ios-ui-test or
 # pushes marketing-ios any more.
 expect "the foreman has no UI test or capture job" "no no no no no" \

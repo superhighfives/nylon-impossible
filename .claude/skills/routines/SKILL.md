@@ -126,8 +126,8 @@ A routine that's off stays due, so it runs on the next tick after it's
 turned back on.
 
 The iOS UI tests and the marketing captures aren't the foreman's any more:
-they run in Actions on the self-hosted CI Mac (`ios-ui-test.yml`,
+they run in Actions on the self-hosted Neon (`ios-ui-test.yml`,
 `ios-captures.yml`, #844). Turn one off there (Actions → the workflow →
 Disable workflow), not here. With the UI tests off, no `ui-test-ok` is
 reported, so foreman PRs wait and stall visibly. `scripts/foreman/README.md`,
-"The CI Mac".
+"Neon".
