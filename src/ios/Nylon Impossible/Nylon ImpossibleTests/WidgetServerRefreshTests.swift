@@ -256,18 +256,21 @@ struct WidgetServerRefreshTests {
     func deadlineGivesUp() async {
         let operation = Finished()
         let value: Int? = await WidgetServerRefresh.withDeadline(.milliseconds(100)) {
-            // A detached sleep can't be cancelled from here, like a Clerk
-            // client refresh that doesn't check for cancellation.
-            await Task.detached { try? await Task.sleep(for: .seconds(60)) }.value
+            // Ignores cancellation, like a Clerk client refresh that doesn't
+            // check for it, and can't finish until the test resumes it below.
+            // A timed sleep finished first on slow runners (#999).
+            await withCheckedContinuation { operation.continuation = $0 }
             operation.done = true
             return 1
         }
         #expect(value == nil)
         #expect(!operation.done)
+        operation.continuation?.resume()
     }
 }
 
 @MainActor
 private final class Finished {
     var done = false
+    var continuation: CheckedContinuation<Void, Never>?
 }
