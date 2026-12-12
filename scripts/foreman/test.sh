@@ -2277,6 +2277,7 @@ rm -rf "$WORKTREES/ios-lane"
 # ---- disk ----
 
 DU_KB="ui-test=$((9 * 1048576)) marketing=$((5 * 1048576)) fix-shots-ios=$((4 * 1048576)) fix-shots-mac=$((1 * 1048576))"
+# shellcheck disable=SC2329 # du and df here are fakes that foreman.sh's functions call
 du() { local p="${*: -1}" kv; for kv in $DU_KB; do [ "${p##*/}" != "${kv%%=*}" ] || printf '%s\t%s\n' "${kv#*=}" "$p"; done; }
 rm -rf "$DERIVED"; mkdir -p "$DERIVED"/{ui-test,marketing,fix-shots-ios,fix-shots-mac}
 touch -t 202611010100 "$DERIVED/fix-shots-mac"; touch -t 202611010200 "$DERIVED/fix-shots-ios"
@@ -2298,6 +2299,7 @@ rm -rf "$DERIVED/wt-7"
 unset -f du
 
 FREE_KB=$((8 * 1048576))
+# shellcheck disable=SC2329
 df() { printf 'Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/disk3s5 1 1 %s 96%% /\n' "$FREE_KB"; }
 rm -rf "$ONCE"; : > "$CALLS"
 expect "under 10GB free, fix-shots can't start" no "$(yn disk_ok)"
@@ -2312,6 +2314,7 @@ expect "and the note goes" no "$([ -e "$IOS/low-disk" ] && echo yes || echo no)"
 
 # #960: a warning before the lane stops, not after.
 XCODE_DERIVED="$tmp/xcode-derived"; mkdir -p "$XCODE_DERIVED"
+# shellcheck disable=SC2329
 du() { printf '%s\t%s\n' "$((40 * 1048576))" "${*: -1}"; }
 FREE_KB=$((25 * 1048576)); rm -rf "$ONCE"; : > "$CALLS"
 disk_watch
