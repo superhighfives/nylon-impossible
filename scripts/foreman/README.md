@@ -415,7 +415,7 @@ more, posts no `foreman/ios-ui-test` status, and doesn't push
 - **One job at a time.** London (`superhighfives/london`) shares the Mac
   with its own runner. Every job takes `/Users/Shared/neon.lock` first and
   releases it at the end, pass, fail or cancel
-  (`.github/scripts/neon-lock.sh`, which London copies). It's a directory
+  (`neon-lock`, installed on the Mac by superhighfives/neon, the same script London uses). It's a directory
   with an `owner` file (repo, run URL, job, start time), renamed into place.
   A job waiting for it logs the holder every 30 seconds. One older than 6
   hours is stale and is taken over, with a log line (a killed runner can't
@@ -425,7 +425,7 @@ more, posts no `foreman/ios-ui-test` status, and doesn't push
 - **Warm, not dirty.** Every job starts from a clean checkout. DerivedData
   is in `~/nylon-derived/<job>` (`ui-test`, `captures-ios`, `captures-mac`),
   and after each job the least recently used folder goes while the total is
-  over 30GB (`.github/scripts/neon-derived.sh`), with the size in the log.
+  over 30GB (`neon-derived`, also installed by superhighfives/neon), with the size in the log.
   The UI tests' simulator, `Nylon CI iPhone`, stays booted between jobs.
 - **UI tests** (`ios-ui-test.yml`). On every push to `main` and every PR
   that changes the iOS paths (`src/ios`, `src/shared/design`,
@@ -760,8 +760,7 @@ dispatch, retaking shots after a push, closing superseded dependabot PRs, the
 `events.jsonl`, the wait for `ui-test-ok`, and the iOS lane: that it no
 longer runs UI tests or captures, the DerivedData cap and the free-space
 refusal. CI runs it whenever `scripts/foreman/` changes.
-`.github/scripts/neon.test.sh` tests Neon's lock and DerivedData
-scripts, and CI runs it whenever `.github/scripts/` changes.
+The tests for Neon's lock and DerivedData scripts are in superhighfives/neon.
 
 ## What it trusts
 

@@ -139,9 +139,6 @@ jobs:
             foreman:
               - 'scripts/foreman/**'
               - '.github/workflows/web-test.yml'
-            neon:
-              - '.github/scripts/**'
-              - '.github/workflows/web-test.yml'
 
       - name: Shellcheck
         if: steps.changes.outputs.foreman == 'true'
@@ -150,11 +147,3 @@ jobs:
       - name: Test the merge gate
         if: steps.changes.outputs.foreman == 'true'
         run: scripts/foreman/test.sh
-
-      - name: Shellcheck Neon's scripts
-        if: steps.changes.outputs.neon == 'true'
-        run: shellcheck .github/scripts/*.sh
-
-      - name: Test Neon's lock and DerivedData scripts
-        if: steps.changes.outputs.neon == 'true'
-        run: .github/scripts/neon.test.sh
