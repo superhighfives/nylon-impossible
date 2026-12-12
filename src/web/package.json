@@ -28,7 +28,7 @@
     "@fontsource-variable/archivo": "^5.3.0",
     "@nylon-impossible/shared": "workspace:*",
     "@sentry/cloudflare": "^11.17.0",
-    "@sentry/react": "^10.52.0",
+    "@sentry/react": "^11.24.0",
     "@sentry/vite-plugin": "^11.16.0",
     "@tailwindcss/vite": "^4.3.3",
     "@tanstack/react-devtools": "^0.10.15",
