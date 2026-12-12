@@ -125,7 +125,9 @@ To turn one off:
 A routine that's off stays due, so it runs on the next tick after it's
 turned back on.
 
-The iOS lane's two jobs, `ui-test` (the `foreman/ios-ui-test` status) and
-`captures` (the iOS marketing shots), aren't on a schedule, but they turn off
-the same two ways. With `ui-test` off, no statuses are posted, so foreman PRs
-wait and stall visibly. `scripts/foreman/README.md`, "The iOS lane".
+The iOS UI tests and the marketing captures aren't the foreman's any more:
+they run in Actions on the self-hosted Neon (`ios-ui-test.yml`,
+`ios-captures.yml`, #844). Turn one off there (Actions → the workflow →
+Disable workflow), not here. With the UI tests off, no `ui-test-ok` is
+reported, so foreman PRs wait and stall visibly. `scripts/foreman/README.md`,
+"Neon".

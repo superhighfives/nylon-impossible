@@ -7,72 +7,155 @@ name: Test iOS UI
 # `-NylonScreen` routes over in-memory sample data, so there's no network or
 # account.
 #
-# On PRs and main they run on the owner's Mac mini, not here: the foreman
-# runs them there and posts the `foreman/ios-ui-test` status (#611,
-# scripts/foreman/README.md, "The iOS lane"). This workflow stays for hand
-# runs (Actions → Test iOS UI → Run workflow) and before every App Store
-# release (ios-release.yml calls this). The hosted simulator is too slow for
-# the timing checks, so here they're skipped (NYLON_SLOW_SIMULATOR below);
-# the mini runs them in full.
+# They run on `nylon-mac`, the self-hosted MacStadium Mac (#844), whose
+# simulator and DerivedData stay warm between jobs. The hosted simulator was
+# too slow for the timing checks (#770), so nothing sets NYLON_SLOW_SIMULATOR
+# here and they run in full.
+#
+# The repo is public, so the Mac job runs only for main, a hand run, the call
+# from ios-release.yml, and same-repo PRs by the owner, nylon-foreman or
+# Dependabot. Dependabot's are GitHub Actions bumps that edit this file: the
+# new action versions would run here after the merge anyway. The
+# repo's fork-approval setting (all outside contributors) is the other half:
+# a fork's PR could change this file. Anyone else's iOS change fails
+# `ui-test-ok` with "Not run".
+#
+# London (superhighfives/london) shares the Mac. Every job on it takes the
+# machine-wide lock first, so jobs run one at a time. `neon-lock` and
+# `neon-derived` are installed on the Mac by superhighfives/neon, not kept
+# here, so one copy serves every repo.
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "src/ios/**"
+      - "src/shared/src/todo-date-fixtures.json"
+      - "src/shared/design/**"
+      - ".github/workflows/ios-ui-test.yml"
+  # Every PR, not only iOS ones, as in ios-test.yml: `ui-test-ok` is the check
+  # the foreman's gate waits on, and a check that never starts holds a PR
+  # forever. `changes` decides whether the Mac runs; the paths match push's.
+  pull_request:
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
+  # ios-release.yml, before every App Store release. Inside a called
+  # workflow, github.event_name is the caller's: workflow_dispatch.
   workflow_call:
 
 permissions:
   contents: read
+  pull-requests: read
+
+# A newer push to a PR cancels its older run, as the foreman skipped a
+# superseded head. Nothing else cancels: a push to main mustn't stop a
+# release's run. github.workflow is the caller's name in a called workflow.
+concurrency:
+  group: ios-ui-test-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      ios: ${{ steps.diff.outputs.ios }}
+      trusted: ${{ steps.diff.outputs.trusted }}
+    steps:
+      - id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          # Pushes were already filtered by `paths`; hand runs and releases asked for it.
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo "ios=true" >> "$GITHUB_OUTPUT"; echo "trusted=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)')
+          if grep -qE '^(src/ios/|src/shared/design/|src/shared/src/todo-date-fixtures\.json$|\.github/workflows/ios-ui-test\.yml$)' <<<"$files"; then
+            echo "ios=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ios=false" >> "$GITHUB_OUTPUT"
+          fi
+          # The foreman lane's rule (#611), the owner's and its own PRs, and
+          # Dependabot's, whose branches GitHub makes in this repo.
+          case "$HEAD_REPO/$AUTHOR" in
+            "$GITHUB_REPOSITORY/superhighfives" | "$GITHUB_REPOSITORY/nylon-foreman" | "$GITHUB_REPOSITORY/dependabot[bot]") echo "trusted=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "trusted=false" >> "$GITHUB_OUTPUT" ;;
+          esac
+
   ui-test:
-    runs-on: xcode-27
-    timeout-minutes: 60
+    needs: changes
+    # The trust rule again, from the event itself rather than from `changes`,
+    # so a fork's job is skipped here and never queues on the Mac.
+    if: >-
+      needs.changes.outputs.ios == 'true'
+      && needs.changes.outputs.trusted == 'true'
+      && (github.event_name == 'workflow_dispatch'
+        || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        || (github.event_name == 'pull_request'
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && contains(fromJSON('["superhighfives", "nylon-foreman", "dependabot[bot]"]'), github.event.pull_request.user.login)))
+    runs-on: nylon-mac
+    # Up to 300 minutes for the lock (a London build takes up to 240), then
+    # 60 for the tests, and a little for the rest.
+    timeout-minutes: 380
     defaults:
       run:
         working-directory: src/ios/Nylon Impossible
 
     steps:
+      # A clean checkout every job: checkout's default `clean` removes the
+      # last job's untracked files, the result bundle included.
       - name: Checkout
         uses: actions/checkout@v7
+
+      - name: Take the Mac's lock
+        timeout-minutes: 300
+        run: |
+          echo "Runner: $RUNNER_NAME"
+          # Installed by superhighfives/neon, not this repo: say so, rather
+          # than "command not found".
+          for cmd in neon-lock neon-derived; do
+            command -v "$cmd" >/dev/null || {
+              echo "::error title=$cmd missing::$cmd isn't on $RUNNER_NAME's PATH. Run ./provision.sh in superhighfives/neon."
+              exit 1
+            }
+          done
+          neon-lock take
 
       - name: Select Xcode
         run: "$GITHUB_WORKSPACE/.github/scripts/require-xcode-27.sh"
 
-      - name: Clear stale SwiftPM artifacts
-        run: rm -rf ~/Library/Caches/org.swift.swiftpm ~/Library/Developer/Xcode/DerivedData
-
-      # The same simulator pick as ios-test.yml's iPhone leg.
-      - name: Run UI tests
-        env:
-          # xcodebuild hands TEST_RUNNER_* to the tests with the prefix
-          # stripped, so they see NYLON_SLOW_SIMULATOR=1 and skip the timing
-          # checks. Only this runner sets it; the Mac mini doesn't.
-          TEST_RUNNER_NYLON_SLOW_SIMULATOR: "1"
+      # Its own simulator, kept booted between jobs so it stays warm. Booted
+      # and done booting before xcodebuild: a runner launched mid-boot was
+      # refused as "Busy" on the Mac mini (#887).
+      - name: Boot the simulator
+        timeout-minutes: 10
         run: |
-          xcrun simctl list runtimes
-          DEVICE=$(xcrun simctl list devices available -j | python3 -c "
-          import json, sys
-          data = json.load(sys.stdin)
-          devices = [d for devs in data['devices'].values() for d in devs if d.get('isAvailable') and 'iPhone' in d['name']]
-          print(devices[0]['name'] if devices else '')
-          ")
-          if [ -z "$DEVICE" ]; then
-            echo "No available iPhone simulator found, downloading iOS platform..."
-            xcodebuild -downloadPlatform iOS
-            DEVICE=$(xcrun simctl list devices available -j | python3 -c "
-          import json, sys
-          data = json.load(sys.stdin)
-          devices = [d for devs in data['devices'].values() for d in devs if d.get('isAvailable') and 'iPhone' in d['name']]
-          print(devices[0]['name'] if devices else 'iPhone 16 Pro')
-            ")
+          name="Nylon CI iPhone"
+          udid=$(xcrun simctl list devices available -j | jq -r --arg n "$name" '[.devices[][] | select(.name == $n)][0].udid // empty')
+          if [ -z "$udid" ]; then
+            for type in "iPhone 17 Pro" "iPhone 16 Pro"; do
+              udid=$(xcrun simctl create "$name" "$type" 2>/dev/null) && break
+            done
           fi
-          echo "Running UI tests on: $DEVICE"
-          # The hosted simulator sometimes times out launching the app or
-          # misses a frame, so a failed test runs once more. A real
-          # regression fails both times.
+          [ -n "$udid" ] || { echo "::error title=No simulator::couldn't find or create $name"; exit 1; }
+          xcrun simctl bootstatus "$udid" -b
+          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
+
+      - name: Run UI tests
+        timeout-minutes: 60
+        run: |
+          derived=$(neon-derived use ui-test)
+          # No NYLON_SLOW_SIMULATOR, so the timing checks run in full. A
+          # failed test runs once more, so a real regression fails both times.
           xcodebuild test \
             -project "Nylon Impossible.xcodeproj" \
             -scheme "Nylon Impossible UI Tests" \
-            -destination "platform=iOS Simulator,name=$DEVICE" \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -derivedDataPath "$derived" \
             -resultBundlePath UITestResults \
             -retry-tests-on-failure \
             -test-iterations 2 \
@@ -87,27 +170,27 @@ jobs:
             echo "### UI tests: no result bundle (the failure was before or outside the test run)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          xcrun xcresulttool get test-results tests --path UITestResults.xcresult > tests.json || true
-          xcrun xcresulttool get test-results summary --path UITestResults.xcresult > summary.json || true
+          xcrun xcresulttool get test-results tests --path UITestResults.xcresult > "$RUNNER_TEMP/tests.json" || true
+          xcrun xcresulttool get test-results summary --path UITestResults.xcresult > "$RUNNER_TEMP/summary.json" || true
           {
-            echo "### UI tests"
+            echo "### UI tests on $RUNNER_NAME"
             echo
             echo "| Test | Result |"
             echo "| --- | --- |"
             jq -r '.. | objects | select(.nodeType? == "Test Case")
-              | "| `\(.nodeIdentifier // .name)` | \(.result) |"' tests.json 2>/dev/null || true
+              | "| `\(.nodeIdentifier // .name)` | \(.result) |"' "$RUNNER_TEMP/tests.json" 2>/dev/null || true
             echo
           } >> "$GITHUB_STEP_SUMMARY"
           # A test that passes on its retry can still be listed in
           # testFailures. Keep it visible as a warning, so a test that
           # flakes on every run doesn't go unnoticed. Anything but a run
           # that passed, an unreadable summary included, reports errors.
-          if [ "$(jq -r '.result // ""' summary.json 2>/dev/null)" = "Passed" ]; then
+          if [ "$(jq -r '.result // ""' "$RUNNER_TEMP/summary.json" 2>/dev/null)" = "Passed" ]; then
             level=warning; title="UI test passed on retry"; mark="⚠️"
           else
             level=error; title="UI test failed"; mark="❌"
           fi
-          jq -r '.testFailures[]? | "\(.testIdentifierString // .testName): \(.failureText)"' summary.json 2>/dev/null \
+          jq -r '.testFailures[]? | "\(.testIdentifierString // .testName): \(.failureText)"' "$RUNNER_TEMP/summary.json" 2>/dev/null \
             | while read -r failed; do
                 echo "::$level title=$title::$failed"
                 echo "- $mark $failed" >> "$GITHUB_STEP_SUMMARY"
@@ -121,3 +204,39 @@ jobs:
           path: src/ios/Nylon Impossible/UITestResults.xcresult
           retention-days: 7
           if-no-files-found: ignore
+
+      - name: Prune DerivedData
+        if: always()
+        run: 'neon-derived prune'
+
+      # Pass, fail or cancel. It frees the lock only if this job holds it.
+      - name: Release the Mac's lock
+        if: always()
+        run: 'neon-lock release'
+
+  # The one check to gate on, on every PR: the foreman's merge gate waits for
+  # it by name. It passes when the UI tests passed, or when nothing they cover
+  # changed. Anyone else's or a fork's iOS change fails it: skipped isn't
+  # passed.
+  ui-test-ok:
+    needs: [changes, ui-test]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          IOS: ${{ needs.changes.outputs.ios }}
+          TRUSTED: ${{ needs.changes.outputs.trusted }}
+          TEST: ${{ needs.ui-test.result }}
+        run: |
+          echo "changes=$CHANGES ios=$IOS trusted=$TRUSTED ui-test=$TEST"
+          [ "$CHANGES" = success ] || exit 1
+          if [ "$IOS" = false ]; then
+            echo "No iOS change" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          if [ "$TRUSTED" != true ]; then
+            echo "::error title=Not run::Not run: only the owner's, the foreman's and Dependabot's PRs run on the Mac"
+            echo "Not run: only the owner's, the foreman's and Dependabot's PRs run on the Mac" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          [ "$TEST" = success ]

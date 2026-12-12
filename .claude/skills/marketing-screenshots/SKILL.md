@@ -28,26 +28,28 @@ Two rules keep it that way, and both are easy to undo by accident:
 ## Where the iOS shots come from
 
 Not from `marketing.yml` (#611). The hosted runner spent 25–44 minutes of
-each iOS run on a cold platform download, build and simulator boot, so the
-foreman takes them on the owner's Mac mini, where all of that stays warm
-(`scripts/foreman/README.md`, "The iOS lane"):
+each iOS run on a cold platform download, build and simulator boot, so
+`ios-captures.yml` takes them on the self-hosted Neon, `nylon-mac`, where
+all of that stays warm (#844, `scripts/foreman/README.md`, "Neon"):
 
 - After a merge that changes `src/ios`, `src/shared/design`,
   `src/shared/src/todo-date-fixtures.json` or `manifest.json`, it runs
-  `generate.ts --capture-ios --capture-parity-ios` in a checkout of `main`'s
-  scripts with that commit's iOS paths.
+  `generate.ts --capture-ios --capture-parity-ios` in a clean checkout of
+  that commit.
 - An all-fresh set (every entry in `capture-status.json`) is force-pushed to
   the orphan **`marketing-ios`** branch as one parentless commit:
   `source/ios-*.png`, `source/parity/ios-*.png`, `capture-status.json` and
   `revision.json` (the commit and the git ids of those paths). A partial set
   is never pushed: it would pin stale shots to a revision they don't belong
-  to. Don't commit to that branch by hand.
+  to, and the run fails, naming each stale shot. The Mac job holds no write
+  token: it uploads the set, and a job on `ubuntu-latest` pushes it. Don't
+  commit to that branch by hand.
 - After an all-fresh iOS set, it takes the Mac App Store windows as a step
   of its own (`generate.ts --capture-mac`, into `source/mac/`): the DEBUG
   macOS app on the `today`, `composer` and `settings` routes with
   `-NylonRealWindow YES`, each window taken at 2× with `screencapture`.
-  On the mini they run in a macOS VM, because the mini is locked and has no
-  2× screen (`scripts/foreman/README.md`, "The Mac VM"). They're pushed
+  They run in a macOS VM, which is logged in and at 2×
+  (`scripts/foreman/README.md`, "The Mac VM"). They're pushed
   beside the iOS shots only when all six are fresh; a Mac failure pushes
   the iOS set without them.
 - Then it dispatches `marketing.yml` (`strict=false`), worked or not.
@@ -57,18 +59,19 @@ foreman takes them on the owner's Mac mini, where all of that stays warm
 starts a simulator: a missing iOS shot reads `missing`. Its `ios-shots` job
 compares `revision.json` with the deployed commit's ids. After a deploy that
 changed the app and isn't captured yet, the `workflow_run` trigger skips
-publishing with a notice, and the foreman's dispatch publishes once both
-halves are fresh. Otherwise it publishes, with a warning if the iOS set is
-an older revision's.
+publishing with a notice, and `ios-captures.yml`'s dispatch publishes once
+both halves are fresh. Otherwise it publishes, with a warning if the iOS set
+is an older revision's.
 
-So if the mini is off, or `captures` is turned off (`routines` skill), the
-web shots don't publish after a deploy that changed the app, until someone
+So if Neon is offline, or `ios-captures.yml` is disabled, the web
+shots don't publish after a deploy that changed the app, until someone
 dispatches `marketing.yml` by hand (Actions → Marketing → Run workflow, with
-`strict` off, to publish over the older iOS set).
+`strict` off, to publish over the older iOS set). A capture run waits up to
+300 minutes for the Mac's lock, which London's builds share.
 
-To recapture by hand, on the mini: `foreman captures --force`. A hand
-dispatch of `marketing.yml` runs `strict` by default, so a fallback fails
-rather than passing quietly.
+To recapture by hand: Actions → Capture iOS marketing shots → Run workflow.
+A hand dispatch of `marketing.yml` runs `strict` by default, so a fallback
+fails rather than passing quietly.
 
 ## What gets captured
 
