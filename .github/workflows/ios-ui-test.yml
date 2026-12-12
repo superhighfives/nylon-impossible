@@ -13,7 +13,9 @@ name: Test iOS UI
 # here and they run in full.
 #
 # The repo is public, so the Mac job runs only for main, a hand run, the call
-# from ios-release.yml, and same-repo PRs by the owner or nylon-foreman. The
+# from ios-release.yml, and same-repo PRs by the owner, nylon-foreman or
+# Dependabot. Dependabot's are GitHub Actions bumps that edit this file: the
+# new action versions would run here after the merge anyway. The
 # repo's fork-approval setting (all outside contributors) is the other half:
 # a fork's PR could change this file. Anyone else's iOS change fails
 # `ui-test-ok` with "Not run".
@@ -76,9 +78,10 @@ jobs:
           else
             echo "ios=false" >> "$GITHUB_OUTPUT"
           fi
-          # The foreman lane's rule (#611): only the owner's and its own PRs.
+          # The foreman lane's rule (#611), the owner's and its own PRs, and
+          # Dependabot's, whose branches GitHub makes in this repo.
           case "$HEAD_REPO/$AUTHOR" in
-            "$GITHUB_REPOSITORY/superhighfives" | "$GITHUB_REPOSITORY/nylon-foreman") echo "trusted=true" >> "$GITHUB_OUTPUT" ;;
+            "$GITHUB_REPOSITORY/superhighfives" | "$GITHUB_REPOSITORY/nylon-foreman" | "$GITHUB_REPOSITORY/dependabot[bot]") echo "trusted=true" >> "$GITHUB_OUTPUT" ;;
             *) echo "trusted=false" >> "$GITHUB_OUTPUT" ;;
           esac
 
@@ -93,7 +96,7 @@ jobs:
         || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         || (github.event_name == 'pull_request'
           && github.event.pull_request.head.repo.full_name == github.repository
-          && contains(fromJSON('["superhighfives", "nylon-foreman"]'), github.event.pull_request.user.login)))
+          && contains(fromJSON('["superhighfives", "nylon-foreman", "dependabot[bot]"]'), github.event.pull_request.user.login)))
     runs-on: nylon-mac
     # Up to 300 minutes for the lock (a London build takes up to 240), then
     # 60 for the tests, and a little for the rest.
@@ -232,8 +235,8 @@ jobs:
             echo "No iOS change" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
           fi
           if [ "$TRUSTED" != true ]; then
-            echo "::error title=Not run::Not run: only the owner's and the foreman's PRs run on the Mac"
-            echo "Not run: only the owner's and the foreman's PRs run on the Mac" >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=Not run::Not run: only the owner's, the foreman's and Dependabot's PRs run on the Mac"
+            echo "Not run: only the owner's, the foreman's and Dependabot's PRs run on the Mac" >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
           [ "$TEST" = success ]

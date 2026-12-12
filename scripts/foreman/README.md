@@ -435,9 +435,9 @@ more, posts no `foreman/ios-ui-test` status, and doesn't push
   minutes for the lock, then has 60 for the tests. A newer push to a PR
   cancels the older run. `ui-test-ok`, on `ubuntu-latest`, reports on every
   PR: "No iOS change" passes, an iOS change from a fork or anyone but the
-  owner and `nylon-foreman` fails with "Not run: only the owner's and the
-  foreman's PRs run on the Mac", and otherwise it takes the Mac job's
-  result. `ios-release.yml` still calls it before a release.
+  owner, `nylon-foreman` and Dependabot fails with "Not run: only the
+  owner's, the foreman's and Dependabot's PRs run on the Mac", and otherwise
+  it takes the Mac job's result. `ios-release.yml` still calls it before a release.
 - **The gate** waits while a PR's head has no `ui-test-ok` check run in its
   rollup (`wait: ui-test-ok not reported`), so it can't merge in the gap
   before the job reports (#611). Once it's there, the all-green rule needs
