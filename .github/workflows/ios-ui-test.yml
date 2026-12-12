@@ -19,8 +19,9 @@ name: Test iOS UI
 # `ui-test-ok` with "Not run".
 #
 # London (superhighfives/london) shares the Mac. Every job on it takes the
-# machine-wide lock in neon-lock first, so jobs run one
-# at a time.
+# machine-wide lock first, so jobs run one at a time. `neon-lock` and
+# `neon-derived` are installed on the Mac by superhighfives/neon, not kept
+# here, so one copy serves every repo.
 
 on:
   push:
@@ -111,6 +112,14 @@ jobs:
         timeout-minutes: 300
         run: |
           echo "Runner: $RUNNER_NAME"
+          # Installed by superhighfives/neon, not this repo: say so, rather
+          # than "command not found".
+          for cmd in neon-lock neon-derived; do
+            command -v "$cmd" >/dev/null || {
+              echo "::error title=$cmd missing::$cmd isn't on $RUNNER_NAME's PATH. Run ./provision.sh in superhighfives/neon."
+              exit 1
+            }
+          done
           neon-lock take
 
       - name: Select Xcode

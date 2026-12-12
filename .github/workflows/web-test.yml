@@ -122,8 +122,7 @@ jobs:
           fi
 
   # The foreman's merge gate is the only thing between an agent's PR and main,
-  # so its tests run whenever the script changes. Neon's lock and
-  # DerivedData scripts (#844) are tested here too.
+  # so its tests run whenever the script changes.
   foreman:
     if: github.event_name != 'pull_request' || github.event.action != 'closed'
     runs-on: ubuntu-latest

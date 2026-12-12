@@ -10,7 +10,8 @@ name: Capture iOS marketing shots
 # `publish`, on a hosted runner, pushes `marketing-ios` and dispatches
 # marketing.yml. So no write token is ever on the shared Mac. London
 # (superhighfives/london) shares the Mac, and every job on it takes the
-# machine-wide lock in neon-lock first.
+# machine-wide lock first. `neon-lock` and `neon-derived` are installed on
+# the Mac by superhighfives/neon, not kept here.
 
 on:
   push:
@@ -59,6 +60,14 @@ jobs:
         timeout-minutes: 300
         run: |
           echo "Runner: $RUNNER_NAME"
+          # Installed by superhighfives/neon, not this repo: say so, rather
+          # than "command not found".
+          for cmd in neon-lock neon-derived; do
+            command -v "$cmd" >/dev/null || {
+              echo "::error title=$cmd missing::$cmd isn't on $RUNNER_NAME's PATH. Run ./provision.sh in superhighfives/neon."
+              exit 1
+            }
+          done
           neon-lock take
 
       - name: Select Xcode
