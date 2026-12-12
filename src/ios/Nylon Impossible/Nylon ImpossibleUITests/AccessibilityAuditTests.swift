@@ -156,8 +156,9 @@ enum AuditAllowance {
         // The same system Done fails contrast on n1, the M1 CI Mac (#844), and
         // passes on an M4 with the same simulator runtime, device and commit.
         // UIKit draws its glass and ink, not the app, and the audit samples
-        // them as rendered by the host's GPU.
-        if issue.auditType == .contrast, route == "settings", label == "Done" { return true }
+        // them as rendered by the host's GPU. Only on an M1 host, so the M4
+        // still catches a real regression; remove it when n1 passes without it.
+        if issue.auditType == .contrast, route == "settings", label == "Done", onM1Host { return true }
 
         // At AX sizes the switcher's titles don't all fit beside Done's check
         // and the avatar, so they scroll sideways (keeping the current one in
@@ -214,6 +215,16 @@ enum AuditAllowance {
     /// How far up from the bottom the phone's glass composer reaches at AX5,
     /// home indicator included.
     private static let composerReach: CGFloat = 200
+
+    /// Whether the simulator runs on an M1 Mac. The simulator reads the host's
+    /// CPU, so this is "Apple M1" on n1 and "Apple M4" on the mini.
+    private static let onM1Host: Bool = {
+        var size = 0
+        sysctlbyname("machdep.cpu.brand_string", nil, &size, nil, 0)
+        var brand = [CChar](repeating: 0, count: max(size, 1))
+        sysctlbyname("machdep.cpu.brand_string", &brand, &size, nil, 0)
+        return String(cString: brand).hasPrefix("Apple M1")
+    }()
 
     /// Sample-data titles, which rows draw under the 3-line limit.
     private static let rowTitles: Set<String> = [
