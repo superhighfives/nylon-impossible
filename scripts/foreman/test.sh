@@ -463,6 +463,68 @@ at 600
 expect "a failed PR list says so"                 "couldn't list the open PRs"  "$( (gh() { return 1; }; merge_pass '{}') | sed -E 's/^[0-9-]+ [0-9:]+ //')"
 expect "and keeps every clock"                    "yes"  "$([ -e "$WAITS/7" ] && echo yes || echo no)"
 
+# ---- red checks ----------------------------------------------------------------
+
+echo "red checks"
+
+# #1000: #998 sat on a flaky iOS test for 7 hours. ROLLUP is the PR's
+# statusCheckRollup (the stub applies gh's --jq to it), JOB_LOG what
+# `gh run view --log-failed` prints.
+IOS_RED='[{"name":"test (iPhone)","workflowName":"Test iOS","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/o/r/actions/runs/111/job/222"},{"name":"ios-ok","workflowName":"Test iOS","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/o/r/actions/runs/111/job/333"},{"name":"test (macOS)","workflowName":"Test iOS","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://github.com/o/r/actions/runs/111/job/444"},{"context":"foreman/ios-ui-test","state":"SUCCESS"}]'
+WEB_RED='[{"name":"test","workflowName":"Test Web","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/o/r/actions/runs/555/job/666"},{"context":"foreman/ios-ui-test","state":"SUCCESS"}]'
+JOB_LOG=$(printf 'test (iPhone)\tRun tests\t2026-12-11T09:09:02.8140370Z Failing tests:\ntest (iPhone)\tRun tests\t2026-12-11T09:09:02.8208460Z \tWidgetServerRefreshTests.deadlineGivesUp()\ntest (iPhone)\tRun tests\t2026-12-11T09:09:02.8211920Z ** TEST FAILED **\n')
+ROLLUP=""
+rc() { # [--dry-run] -> merge_pass's log, with the gate saying `checks red`
+  (
+    [ "${1:-}" = --dry-run ] && DRY=1
+    gate() { echo "wait: checks red"; }
+    gh() {
+      echo "$*" >> "$CALLS"
+      case "$1 $2" in
+        "pr list") printf '%s' "$OPEN_PRS" ;;
+        "pr view") local q=""; while [ $# -gt 0 ]; do [ "$1" = --jq ] && q="$2"; shift; done
+                   jq -c "$q" <<<"{\"statusCheckRollup\":$ROLLUP}" ;;
+        "run view") printf '%s\n' "$JOB_LOG" ;;
+        *) return 0 ;;
+      esac
+    }
+    event() { echo "event $*" >> "$CALLS"; }
+    review_round() { :; }
+    merge_pass '{}'
+  ) | sed -E 's/^[0-9-]+ [0-9:]+ //'
+}
+reruns() { grep -c '^run rerun ' "$CALLS"; }
+flags() { grep -c '^pr edit 7 .*--add-label needs-decision' "$CALLS"; }
+redfresh() { fresh; rm -rf "$REDS"; }
+
+redfresh; ROLLUP="$IOS_RED"; rc >/dev/null
+expect "a red iOS job is re-run once"             "yes"  "$(called "run rerun 111 -R superhighfives/nylon-impossible --failed")"
+expect "one re-run for the run, not one per job"  "1 0"  "$(reruns) $(flags)"
+at 600; rc >/dev/null
+expect "red again after the retry flags the owner" "1 1" "$(reruns) $(flags)"
+expect "the comment names the job and the test"   "yes"  "$(called "- [test (iPhone)](https://github.com/o/r/actions/runs/111/job/222): \`WidgetServerRefreshTests.deadlineGivesUp()\`")"
+expect "and says it was re-run"                   "yes"  "$(called "after a re-run of the failed iOS jobs")"
+at 1200; rc >/dev/null; at 9000; rc >/dev/null
+expect "not twice on the same head"               "1 1"  "$(reruns) $(flags)"
+
+redfresh; ROLLUP="$IOS_RED"; rc >/dev/null
+at 600; OPEN_PRS=$(open_pr "$SHA_B"); rc >/dev/null
+expect "a new head is retried again"              "2 0"  "$(reruns) $(flags)"
+
+redfresh; ROLLUP="$WEB_RED"; rc >/dev/null
+expect "a red web check isn't re-run"             "0 0"  "$(reruns) $(flags)"
+at 3599; rc >/dev/null
+expect "59 minutes red is quiet"                  "0"    "$(flags)"
+at 3600; rc >/dev/null
+expect "an hour red flags"                        "1"    "$(flags)"
+expect "and says how long"                        "yes"  "$(called "for 60 minutes")"
+
+redfresh; ROLLUP=$(jq -sc add <<<"$IOS_RED $WEB_RED"); rc >/dev/null
+expect "iOS red beside another red isn't re-run"  "0"    "$(reruns)"
+
+redfresh; ROLLUP="$IOS_RED"; rc --dry-run >/dev/null
+expect "a dry run re-runs nothing"                "0"    "$(reruns)"
+
 # ---- after a merge -------------------------------------------------------------
 
 echo "after a merge"

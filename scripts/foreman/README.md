@@ -563,6 +563,24 @@ it started, the head commit, and the reason.
   the daily digest lists them under Problems. `tick --dry-run` writes no
   clock and logs `would alert` instead.
 
+## Red checks
+
+A red check has no action in the gate, so #998 sat on a flaky iOS test for
+7 hours (#1000). The merge pass does two things with `checks red`, each at
+most once per head commit, and notes which in `~/.foreman/reds/<pr>`:
+
+- **A retry.** If every red check is a job of **Test iOS** (`ios-test.yml`),
+  it re-runs the run's failed jobs (`gh run rerun <run> --failed`) and logs a
+  `retried` event. The Mac mini's `foreman/ios-ui-test` isn't an Actions run,
+  so it isn't retried.
+- **A flag.** If checks are red again after the retry, or have been red for
+  an hour on the same commit, it adds `needs-decision`, comments with each
+  failing job and the tests from xcodebuild's "Failing tests:" list, alerts,
+  and logs a `red_flagged` event. Removing the label doesn't bring the flag
+  back for the same commit; a new commit starts over.
+
+`tick --dry-run` logs `would re-run` and `would flag` instead.
+
 ## Review rounds
 
 `control-room-review` reviews every push. The foreman merges only on 🟢, so
