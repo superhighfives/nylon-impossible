@@ -63,7 +63,8 @@ lock 4 ui-test release >/dev/null
 
 mkdir "$CI_MAC_LOCK"
 printf 'job=london build\nstarted=%s\n' $(($(date +%s) - 21000)) > "$CI_MAC_LOCK/owner"
-CI_MAC_LOCK_STALE=21600 lock 5 ui-test take > "$tmp/fresh.log" 2>&1 &
+# The script itself in the background, not the lock function, so the kill below stops it.
+CI_MAC_LOCK_STALE=21600 GITHUB_RUN_ID=5 GITHUB_JOB=ui-test "$here/ci-mac-lock.sh" take > "$tmp/fresh.log" 2>&1 &
 fresh=$!
 sleep 2
 expect "a lock under 6 hours old isn't" "london build" "$(sed -n 's/^job=//p' "$CI_MAC_LOCK/owner")"
