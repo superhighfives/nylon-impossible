@@ -37,13 +37,26 @@ final class NotesShortcutsUITests: NylonUITestCase {
         notes.typeKey(key, modifierFlags: modifiers)
     }
 
+    /// ⌘A, then the text, so the text replaces the notes. On n1, the M1 CI
+    /// Mac, the field takes the cursor before it takes commands: the first
+    /// ⌘A is dropped and the text goes in front. So check, and try again.
+    /// The next ⌘A selects the earlier try too.
+    private func replaceNotes(with text: String) {
+        let matches = NSPredicate(format: "value == %@", text)
+        for _ in 0..<5 {
+            press("a")
+            notes.typeText(text)
+            let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: matches, object: notes)], timeout: 1)
+            if result == .completed { return }
+        }
+        expectNotes(text)
+    }
+
     func testShortcutsWrapUnwrapUndoAndSave() {
         launch("detail")
         editNotes()
 
-        press("a")
-        notes.typeText("Fancy chair")
-        expectNotes("Fancy chair")
+        replaceNotes(with: "Fancy chair")
 
         // Wrap the selection, then unwrap it: the selection stays on the text
         // inside the markers.
