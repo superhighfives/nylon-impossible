@@ -1,0 +1,254 @@
+name: Capture iOS marketing shots
+
+# The iPhone and Mac marketing shots, on `nylon-mac`, the self-hosted
+# MacStadium Mac (#844), after a merge that changes the app or the manifest.
+# The foreman took them on the Mac mini until #844; marketing.yml fetches
+# them from the orphan `marketing-ios` branch the same way as before, and
+# never runs Xcode.
+#
+# The Mac job holds no write token: it uploads the set as an artifact, and
+# `publish`, on a hosted runner, pushes `marketing-ios` and dispatches
+# marketing.yml. So no write token is ever on the shared Mac. London
+# (superhighfives/london) shares the Mac, and every job on it takes the
+# machine-wide lock first. `neon-lock` and `neon-derived` are installed on
+# the Mac by superhighfives/neon, not kept here.
+
+on:
+  push:
+    branches: [main]
+    # IOS_CAPTURE_PATHS in scripts/foreman/foreman.sh until #844, and the
+    # revision marketing.yml checks: the same list as `revision` below.
+    paths:
+      - "src/ios/**"
+      - "src/shared/src/todo-date-fixtures.json"
+      - "src/shared/design/**"
+      - "src/marketing/manifest.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time, and a newer merge queues behind the older rather than
+# cancelling it: a cancelled run could be halfway through its push.
+concurrency:
+  group: ios-captures
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    # Never a PR: only main's pushes and hand runs reach the Mac.
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: nylon-mac
+    # Up to 300 minutes for the lock (a London build takes up to 240), then
+    # 45 for each set, and a little for the rest.
+    timeout-minutes: 420
+    env:
+      # The VM, and the patched Tart at the path the foreman's setup gives it
+      # (scripts/foreman/README.md, "The Mac VM").
+      MAC_VM: nylon-capture
+      TART_PATH: .local/tart/tart.app/Contents/MacOS/tart
+
+    steps:
+      # A clean checkout every job: checkout's default `clean` removes the
+      # last job's shots in src/marketing/source.
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Take the Mac's lock
+        timeout-minutes: 300
+        run: |
+          echo "Runner: $RUNNER_NAME"
+          # Installed by superhighfives/neon, not this repo: say so, rather
+          # than "command not found".
+          for cmd in neon-lock neon-derived; do
+            command -v "$cmd" >/dev/null || {
+              echo "::error title=$cmd missing::$cmd isn't on $RUNNER_NAME's PATH. Run ./provision.sh in superhighfives/neon."
+              exit 1
+            }
+          done
+          neon-lock take
+
+      - name: Select Xcode
+        run: .github/scripts/require-xcode-27.sh
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.21.0
+
+      - name: Install workspace dependencies
+        run: bun install --frozen-lockfile
+
+      # The iPhone set and the iOS half of the parity sheet (its web half
+      # needs Clerk, so marketing.yml takes it). Best-effort per shot:
+      # capture-status.json says which were taken, and the next step checks.
+      - name: Capture the iPhone set
+        continue-on-error: true
+        timeout-minutes: 45
+        working-directory: src/marketing
+        run: |
+          MARKETING_DERIVED_DATA=$(neon-derived use captures-ios)
+          export MARKETING_DERIVED_DATA
+          npx tsx generate.ts --capture-ios --capture-parity-ios
+
+      # Only an all-fresh set is pushed, so marketing-ios is never a mix of
+      # revisions. A stale one fails the run, naming each shot.
+      - name: Check the iPhone set
+        id: ios
+        working-directory: src/marketing/source
+        run: |
+          if ! jq -e 'to_entries | any(.key | startswith("ios-")) and any(.key | startswith("parity/ios-"))' capture-status.json >/dev/null 2>&1; then
+            echo "::error title=iPhone set incomplete::capture-status.json is missing, or has no iPhone or parity shots"
+            exit 1
+          fi
+          stale=$(jq -r 'to_entries[] | select(.value != "fresh") | "\(.key) (\(.value))"' capture-status.json)
+          if [ -n "$stale" ]; then
+            while read -r shot; do echo "::error title=Shot not fresh::$shot"; done <<<"$stale"
+            exit 1
+          fi
+          echo "All $(jq length capture-status.json) iPhone and parity shots are fresh."
+
+      # The Mac App Store windows, a step of their own after the iPhone's:
+      # they ride along only when all of them are fresh, and a failure or a
+      # hang never holds the iPhone set back (#864). In the patched Tart VM
+      # when it's set up (scripts/foreman/README.md, "The Mac VM"): its
+      # session is logged in and at 2×.
+      - name: Capture the Mac set
+        id: mac
+        if: steps.ios.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 45
+        working-directory: src/marketing
+        run: |
+          tart="$HOME/$TART_PATH"
+          if [ -x "$tart" ] && "$tart" get "$MAC_VM" >/dev/null 2>&1; then
+            if [ "$("$tart" get "$MAC_VM" --format json | jq -r .State)" != running ]; then
+              # The density makes the guest 2× (README, "The Mac VM").
+              TART_DISPLAY_PPI=220 nohup "$tart" run --no-graphics "$MAC_VM" >> "$RUNNER_TEMP/mac-vm.log" 2>&1 &
+            fi
+            # exec fails at once while the VM boots, and hangs while its agent starts.
+            waited=0
+            until perl -e 'alarm shift; exec @ARGV' 10 "$tart" exec "$MAC_VM" true >/dev/null 2>&1; do
+              if [ "$waited" -ge 90 ]; then echo "::warning::the Mac VM $MAC_VM didn't answer in 90s"; break; fi
+              sleep 5; waited=$((waited + 5))
+            done
+            # Passed on even if it didn't start: each Mac shot then fails with
+            # the reason, rather than falling back to this Mac's screen.
+            export NYLON_MAC_VM="$MAC_VM" NYLON_TART="$tart"
+          else
+            echo "::warning title=No Mac VM::no patched Tart or no $MAC_VM VM, so the Mac shots run on this Mac"
+          fi
+          MARKETING_MAC_DERIVED_DATA=$(neon-derived use captures-mac)
+          export MARKETING_MAC_DERIVED_DATA
+          npx tsx generate.ts --capture-mac
+
+      - name: Check the Mac set
+        if: steps.ios.outcome == 'success'
+        working-directory: src/marketing/source
+        run: |
+          if jq -e 'length > 0 and all(.[]; . == "fresh")' mac/capture-status.json >/dev/null 2>&1; then
+            echo "All $(jq length mac/capture-status.json) Mac shots are fresh."
+            exit 0
+          fi
+          jq -r 'to_entries[]? | select(.value != "fresh") | "\(.key) (\(.value))"' mac/capture-status.json 2>/dev/null \
+            | while read -r shot; do echo "::warning title=Mac shot not fresh::$shot"; done
+          echo "::warning title=No Mac set::pushing the iPhone set without the Mac shots"
+          rm -rf mac
+
+      - name: Upload the set
+        if: steps.ios.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-marketing-shots
+          path: |
+            src/marketing/source/capture-status.json
+            src/marketing/source/ios-*.png
+            src/marketing/source/parity/ios-*.png
+            src/marketing/source/mac/*.png
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Stop the Mac VM
+        if: always()
+        run: |
+          tart="$HOME/$TART_PATH"
+          [ ! -x "$tart" ] || "$tart" stop "$MAC_VM" >/dev/null 2>&1 || true
+          # A capture the timeout stopped can leave the app up.
+          pkill -f "$HOME/nylon-derived/captures-mac/Build/Products/" || true
+
+      - name: Prune DerivedData
+        if: always()
+        run: neon-derived prune
+
+      # Pass, fail or cancel. It frees the lock only if this job holds it.
+      - name: Release the Mac's lock
+        if: always()
+        run: neon-lock release
+
+  # On a hosted runner, with the write token the Mac never sees: an
+  # all-fresh set goes to `marketing-ios`, and marketing.yml publishes.
+  publish:
+    needs: capture
+    # After a failed capture too, so marketing.yml still publishes the web
+    # shots, with the last good iOS set, as the foreman's dispatch did.
+    if: always() && (needs.capture.result == 'success' || needs.capture.result == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # the push to marketing-ios
+      actions: write # the dispatch of marketing.yml
+    steps:
+      - name: Checkout nylon-impossible
+        if: needs.capture.result == 'success'
+        uses: actions/checkout@v7
+
+      - name: Download the set
+        if: needs.capture.result == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          name: ios-marketing-shots
+          path: ${{ runner.temp }}/set/source
+
+      # One parentless commit, force-pushed: capture-status.json,
+      # revision.json and source/, the layout marketing.yml reads. The
+      # revision is the git ids of the capture paths, as marketing.yml
+      # computes them.
+      - name: Push marketing-ios
+        if: needs.capture.result == 'success'
+        env:
+          SET: ${{ runner.temp }}/set
+        run: |
+          src="$SET/source"
+          jq -e 'all(.[]; . == "fresh")' "$src/capture-status.json" >/dev/null \
+            || { echo "::error::the set isn't all fresh; not pushing it"; exit 1; }
+          mv "$src/capture-status.json" "$SET/capture-status.json"
+          trees=$(for p in src/ios src/shared/src/todo-date-fixtures.json src/shared/design src/marketing/manifest.json; do
+                    printf '%s\t%s\n' "$p" "$(git rev-parse -q --verify "HEAD:$p" || echo -)"
+                  done | jq -Rn -S -c '[inputs | split("\t") | {key: .[0], value: .[1]}] | from_entries')
+          jq -n --arg sha "$GITHUB_SHA" --argjson trees "$trees" --arg at "$(date -u +%FT%TZ)" \
+            '{sha: $sha, trees: $trees, captured_at: $at}' > "$SET/revision.json"
+          cat "$SET/revision.json"
+          # A tree of the set alone, in an index of its own; -f past any .gitignore.
+          export GIT_INDEX_FILE="$RUNNER_TEMP/marketing-ios.index" GIT_DIR="$PWD/.git"
+          (cd "$SET" && git --work-tree=. add -A -f .)
+          tree=$(git write-tree)
+          commit=$(GIT_AUTHOR_NAME="github-actions[bot]" GIT_AUTHOR_EMAIL="github-actions[bot]@users.noreply.github.com" \
+            GIT_COMMITTER_NAME="github-actions[bot]" GIT_COMMITTER_EMAIL="github-actions[bot]@users.noreply.github.com" \
+            git commit-tree "$tree" -m "iOS marketing shots for ${GITHUB_SHA:0:12}")
+          git push -q -f origin "$commit:refs/heads/marketing-ios"
+          echo "Pushed $(git ls-tree -r --name-only "$commit" | grep -c '\.png$') shots to marketing-ios: $commit" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Either way: the run publishes once, with the newest good iOS set.
+      # A dispatch with the job's token starts a run; other events from it don't.
+      - name: Dispatch marketing.yml
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run marketing.yml -R "$GITHUB_REPOSITORY" --ref main -f strict=false

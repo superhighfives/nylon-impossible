@@ -57,10 +57,14 @@ jobs:
             -resultBundlePath TestResults \
             -quiet
 
-  # The UI tests don't run on PRs while CI is on the hosted Mac (#611), so a
-  # release waits for them instead.
+  # The UI tests, on the self-hosted Mac with the timing checks in full
+  # (#844), once more before a release. A called workflow gets no more than
+  # its caller grants, and its `changes` job reads pull requests.
   ui-test:
     uses: ./.github/workflows/ios-ui-test.yml
+    permissions:
+      contents: read
+      pull-requests: read
 
   deploy:
     needs: [test, ui-test]
