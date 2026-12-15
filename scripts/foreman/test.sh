@@ -1735,7 +1735,8 @@ FIX_SHA=$(g rev-parse HEAD)
   expect "nor inputs of the wrong shape, unread"     "run=false run=false no" "$(check '10; rm' "$FIX_SHA") $(check 10 "${FIX_SHA:0:7}") $(called 'api ')"
 
   # The swap: in main's checkout, only src/ios (and the UI tests) change.
-  git clone -q "$tmp/origin.git" "$tmp/capture" && git -C "$tmp/capture" fetch -q origin "$FIX_SHA"
+  # -b main: the bare origin's HEAD may name another default branch (CI's git does).
+  git clone -q -b main "$tmp/origin.git" "$tmp/capture" && git -C "$tmp/capture" fetch -q origin "$FIX_SHA"
   in_capture() { (cd "$tmp/capture" && "$@"); }
   in_capture cmd_swap "$FIX_SHA"
   expect "the after side is the branch's app" "after new" "$(cat "$tmp/capture/src/ios/app.swift" "$tmp/capture/src/ios/added.swift" | paste -sd' ' -)"
@@ -1785,7 +1786,7 @@ Fix shots for #90 at 2222222222222222222222222222222222222222"
   PR_FAIL=""
 
   # Publishing, from a checkout of main, as the publish job's.
-  git clone -q "$tmp/origin.git" "$tmp/publish"
+  git clone -q -b main "$tmp/origin.git" "$tmp/publish"
   git -C "$tmp/publish" config user.name t; git -C "$tmp/publish" config user.email t@t
   in_publish() { (cd "$tmp/publish" && "$@"); }
   shots="$tmp/fs-shots"; mkdir -p "$shots"
