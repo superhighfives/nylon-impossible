@@ -137,11 +137,14 @@ jobs:
           filters: |
             foreman:
               - 'scripts/foreman/**'
+              - '.github/scripts/fix-shots.sh'
+              - '.github/workflows/fix-shots.yml'
               - '.github/workflows/web-test.yml'
 
+      # test.sh tests fix-shots.yml's shell too (#1010).
       - name: Shellcheck
         if: steps.changes.outputs.foreman == 'true'
-        run: shellcheck -x scripts/foreman/*.sh
+        run: shellcheck -x scripts/foreman/*.sh .github/scripts/fix-shots.sh
 
       - name: Test the merge gate
         if: steps.changes.outputs.foreman == 'true'

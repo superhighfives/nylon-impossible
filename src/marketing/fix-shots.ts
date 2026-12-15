@@ -1,7 +1,8 @@
 #!/usr/bin/env tsx
 /**
- * Before/after screenshots for an Apple fix PR, taken by the foreman
- * (scripts/foreman/foreman.sh, `fix_shots`) on the Mac mini.
+ * Before/after screenshots for an Apple fix PR, taken by
+ * .github/workflows/fix-shots.yml on `nylon-mac` (#1010). The foreman
+ * dispatches it after a build.
  *
  * Usage:
  *   npx tsx fix-shots.ts capture --plan <plan.json> --as before|after --out <dir>
@@ -18,12 +19,11 @@
  *                  "note": "Pulling the chip row down while adding a todo" }] }
  *   { "skip": "Copy fix in an error path no route reaches." }
  *
- * The foreman runs `capture` on the fix branch (`--as after`) and on main
+ * The workflow runs `capture` on the fix branch (`--as after`) and on main
  * (`--as before`) — same derived data, so the second build is incremental —
  * then commits the PNGs (and GIFs) to feedback-assets and puts `report`'s Markdown in
  * the PR's "Try it" section, with the plan in a hidden comment so a retake
- * (a review round that changes src/ios, or `foreman.sh shots <pr>`) can
- * reuse it. Capture is best-effort per shot: a failure is recorded in
+ * (a push that changes src/ios, or `foreman.sh shots <pr>`) can reuse it. Capture is best-effort per shot: a failure is recorded in
  * <dir>/status-<as>.json and shown in the report, never thrown.
  *
  * Routes run on in-memory sample data with no account, so nothing personal
@@ -408,7 +408,7 @@ function hasFfmpeg(): boolean {
 }
 
 async function captureVideo(video: Video, dest: string, as: string, run: { testExit?: number | null }): Promise<void> {
-  // Installed on the Mac mini; without it there's nothing to make the GIF.
+  // Installed on nylon-mac; without it there's nothing to make the GIF.
   if (!hasFfmpeg()) throw new Error("ffmpeg isn't on the PATH, so there's no GIF to make");
   const udid = ensureSimulator(SIMULATOR_NAME[video.device], manifest.ios.devices[video.device].types);
   const common = [

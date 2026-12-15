@@ -16,10 +16,10 @@ export FOREMAN_MERGEABLE_RETRY_SECONDS=0
 export FOREMAN_NOW=1793520000 # 2026-11-01T08:00:00Z, a Sunday
 export TZ=UTC # the routines' schedules are in local time
 export FOREMAN_OPERATOR_PLISTS="$tmp/LaunchAgents"
-# The tests run on the Mac mini too (builds run them), beside the real iOS
-# lane. A real `xcrun simctl shutdown` from ios_tidy would stop a live UI
-# test there (#852's audits crashed with SIGTERM that way), so Apple's tools
-# are fakes on PATH, which also covers calls through `env` and child scripts.
+# The tests run on the foreman's Mac too (builds run them). Nothing here
+# should reach a real simulator (#852's audits crashed with SIGTERM when a
+# test shut one down), so Apple's tools are fakes on PATH, which also covers
+# calls through `env` and child scripts.
 mkdir -p "$tmp/bin"
 export APPLE_CALLS="$tmp/apple-calls"
 for tool in xcrun xcodebuild; do
@@ -33,21 +33,15 @@ esac
 FAKE
   chmod +x "$tmp/bin/$tool"
 done
-# The same goes for Tart: the mini's real one would stop the real Mac VM.
-# FAKE_TART unset is a Mac with no VM; "stopped" has one, and "dead" has one
-# whose agent never answers.
-export FOREMAN_TART="$tmp/bin/tart"
-cat > "$FOREMAN_TART" <<'FAKE'
+# Claude too: `claude auth status --text` prints $FAKE_LOGIN, and nothing
+# else here reaches the real one.
+export FOREMAN_CLAUDE="$tmp/bin/claude" FAKE_LOGIN=""
+cat > "$FOREMAN_CLAUDE" <<'FAKE'
 #!/bin/sh
-echo "tart $*${TART_DISPLAY_PPI:+ ppi=$TART_DISPLAY_PPI}" >> "$APPLE_CALLS"
-[ -n "$FAKE_TART" ] || exit 1
-case "$1" in
-  get) [ "$3" != --format ] || echo '{"State":"stopped"}' ;;
-  exec) [ "$FAKE_TART" != dead ] || exit 1 ;;
-esac
-exit 0
+echo "claude $*" >> "$APPLE_CALLS"
+[ "$1 $2" != "auth status" ] || printf '%s\n' "$FAKE_LOGIN"
 FAKE
-chmod +x "$FOREMAN_TART"
+chmod +x "$FOREMAN_CLAUDE"
 export PATH="$tmp/bin:$PATH"
 # shellcheck source=SCRIPTDIR/foreman.sh
 source "$here/foreman.sh"
@@ -175,11 +169,12 @@ gh() {
     "pr view")  echo "$VIEW" ;;
     "api graphql") echo "$THREADS" ;;
     api\ repos/*) api_stub "$@" ;;
+    "run list") [ "$API_FAIL" != runs ] || return 1; echo "$RUNS" ;;
     *) return 1 ;;
   esac
 }
 reset() {
-  GH_FAIL="" THREADS=0 API_FAIL=""
+  GH_FAIL="" THREADS=0 API_FAIL="" RUNS="[]"
   VIEW=$(view "$HEAD_SHA" "$GREEN_CHECKS")
   REVIEW="[$(review "$HEAD_SHA" "🟢 Approved" 2026-11-01T09:00:00Z)]"
 }
@@ -263,6 +258,27 @@ expect "gh failing waits"                              "wait: couldn't read the 
 reset; VIEW=$(jq -c '.labels = [{name:"needs-decision"}]' <<<"$VIEW")
 expect "needs-decision waits"                          "wait: needs-decision"            "$(gate 7)"
 
+# The before/after shots (#1010): it waits while a run for the head is queued
+# or running, up to 90 minutes, and never minds how one ended. Now is 08:00.
+shots_run() { # status created-at [conclusion] [sha] [pr] -> one `gh run list` entry
+  jq -cn --arg s "$1" --arg c "$2" --arg r "${3:-}" --arg t "Fix shots for #${5:-7} at ${4:-$HEAD_SHA}" \
+    '{displayTitle:$t, status:$s, conclusion:$r, createdAt:$c}'
+}
+reset; RUNS="[$(shots_run queued 2026-11-01T07:30:00Z)]"
+expect "shots queued for the head wait"                "wait: fix shots queued"          "$(gate 7)"
+reset; RUNS="[$(shots_run in_progress 2026-11-01T07:00:00Z)]"
+expect "so do running ones"                            "wait: fix shots running"         "$(gate 7)"
+reset; RUNS="[$(shots_run completed 2026-11-01T07:50:00Z failure)]"
+expect "a failed shots run doesn't stop the merge"     "merge $HEAD_SHA"                 "$(gate 7)"
+reset; RUNS="[$(shots_run completed 2026-11-01T07:50:00Z success)]"
+expect "nor does a finished one"                       "merge $HEAD_SHA"                 "$(gate 7)"
+reset; RUNS="[$(shots_run in_progress 2026-11-01T06:29:00Z)]"
+expect "after 90 minutes it merges without the table"  "merge $HEAD_SHA"                 "$(gate 7)"
+reset; RUNS="[$(shots_run queued 2026-11-01T07:30:00Z "" "$OLD_SHA"),$(shots_run queued 2026-11-01T07:30:00Z "" "$HEAD_SHA" 8)]"
+expect "an older head's run, or another PR's, doesn't hold it" "merge $HEAD_SHA"         "$(gate 7)"
+reset; API_FAIL=runs
+expect "runs it can't read wait"                       "wait: couldn't read the fix-shots.yml runs" "$(gate 7)"
+
 # No `verified` (owner, 2026-11-10): checks, the review and the guarded
 # areas are the whole gate, for every foreman/* PR alike.
 reset; VIEW=$(jq -c '.headRefName = "foreman/deps-2026-11-02"' <<<"$VIEW")
@@ -293,6 +309,7 @@ gh() {
       else echo "$VIEW"; fi ;;
     "api graphql") echo "$THREADS" ;;
     api\ repos/*) api_stub "$@" ;;
+    "run list") echo "$RUNS" ;;
     *) return 1 ;;
   esac
 }
@@ -758,8 +775,10 @@ expect "cleanup leaves a running job's worktree alone"          "13"  "$REMOVED"
 # #960: an agent's DerivedData goes with its worktree, however it went.
 mkdir -p "$DERIVED/wt-11" "$DERIVED/wt-gone" "$DERIVED/ui-test"
 ( gh() { :; }; rm_worktree() { :; }; log() { :; }; cleanup_worktrees )
-expect "cleanup removes a wt- folder whose worktree has gone, and only that" "no yes yes" \
-  "$([ -d "$DERIVED/wt-gone" ] && echo yes || echo no) $([ -d "$DERIVED/wt-11" ] && echo yes) $([ -d "$DERIVED/ui-test" ] && echo yes)"
+expect "cleanup removes a wt- folder whose worktree has gone, and keeps a live one" "no yes" \
+  "$([ -d "$DERIVED/wt-gone" ] && echo yes || echo no) $([ -d "$DERIVED/wt-11" ] && echo yes)"
+expect "and the old shots' and UI tests' DerivedData, which nothing uses since #1010" "no" \
+  "$([ -d "$DERIVED/ui-test" ] && echo yes || echo no)"
 mkdir -p "$DERIVED/wt-13"
 ( unset -f rm_worktree; eval "$(sed -n '/^rm_worktree() {/,/^}/p' "$here/foreman.sh")"; rm_worktree 13 )
 expect "rm_worktree takes the worktree's DerivedData with it" "no gone" \
@@ -1363,10 +1382,11 @@ read -r pass fail < "$tmp/counts"
 
 echo "headless runs"
 
-# $SHIM stands in for the operator's shim: it records the environment and
-# flags each run got, and on call $SHIM_ACT_ON runs $SHIM_ACT in the run's
+# $CLAUDE_BIN stands in for claude: it records the environment and flags
+# each run got, and on call $SHIM_ACT_ON runs $SHIM_ACT in the run's
 # directory (a push, say).
 SHIM="$tmp/shim" SHIM_LOG="$tmp/shim-log" SHIM_COUNT="$tmp/shim-count"
+CLAUDE_BIN="$SHIM"
 export SHIM_LOG SHIM_COUNT SHIM_ACT="" SHIM_ACT_ON=0 SHIM_EXIT=0
 cat > "$SHIM" <<'EOF'
 #!/usr/bin/env bash
@@ -1565,116 +1585,254 @@ expect "a body without Try it gets one"  "yes"  "$(splice_shots "X" <<<"Closes #
 expect "the plan can be read back"       '{"shots":[{"device":"iphone","screen":"today"}]}'  "$(saved_plan <<<"$spliced")"
 expect "no plan, nothing"                ""  "$(saved_plan <<<"$PR_BODY")"
 
+expect "the foreman's copy and the workflow's splice alike" "yes" \
+  "$(fs=$(bash -c 'source "$1"; splice_shots "$2" <<<"$3"' _ "$here/../../.github/scripts/fix-shots.sh" "$SECTION_ONE" "$PR_BODY"); [ "$fs" = "$spliced" ] && echo yes)"
+
+# ---- the foreman's side: save the plan, dispatch the run (#1010) ----
+
+QHEAD=1111111111111111111111111111111111111111
+SHOTS_RUN="workflow run fix-shots.yml -R superhighfives/nylon-impossible --ref main -f pr=10 -f sha=$QHEAD" # not DISPATCH: that's foreman.sh's
+(
+  : > "$CALLS"
+  event() { echo "event $*" >> "$CALLS"; }
+  log() { :; }; use_token() { :; }
+  gh() {
+    echo "$*" >> "$CALLS"
+    case "$1 $2" in
+      "pr view")
+        case "$*" in
+          *"--json headRefOid"*) echo "$QHEAD" ;;
+          *"headRefName,body"*) jq -cn --arg b "$Q_BODY" --arg r "$Q_REF" '{headRefName:$r, body:$b}' ;;
+          *) echo "$PR_BODY" ;;
+        esac ;;
+      "pr edit") eval "printf '%s' \"\${$#}\"" > "$tmp/edited" ;;
+      "pr list") echo 10 ;;
+      *) return 0 ;;
+    esac
+  }
+  printf '%s' '{"shots":[{"device":"iphone","screen":"today","note":"a --> b"}]}' > "$tmp/plan.json"
+  queue_shots 10 9 "$tmp/plan.json"
+  edited=$(cat "$tmp/edited")
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  expect "a build's plan goes in Try it, queued, linking Actions" "yes" \
+    "$(sed -n '/## Try it/,/## Notes/p' <<<"$edited" | grep -qF 'Queued: [**Actions → Fix shots**](https://github.com/superhighfives/nylon-impossible/actions/workflows/fix-shots.yml) takes them on `nylon-mac`.' && echo yes)"
+  expect "with the plan, escaped so it can't end the comment" "0" "$(saved_plan <<<"$edited" | grep -c '[<>]')"
+  expect "which reads back as the plan"           "a --> b"  "$(saved_plan <<<"$edited" | jq -r '.shots[0].note')"
+  expect "then fix-shots.yml is dispatched from main for the PR's head" "yes" "$(called "$SHOTS_RUN")"
+  expect "with a shots event"                     "yes"  "$(called 'event shots 9 10')"
+  : > "$CALLS"; rm -f "$tmp/edited"; echo 'not json' > "$tmp/bad.json"
+  queue_shots 10 9 "$tmp/bad.json"
+  expect "a plan that isn't JSON dispatches nothing" "no no" "$(called 'workflow run') $([ -e "$tmp/edited" ] && echo yes || echo no)"
+
+  # opened_pr: the build's worktree holds the plan.
+  : > "$CALLS"
+  # shellcheck disable=SC2329 # opened_pr calls it
+  set_status() { :; }
+  # shellcheck disable=SC2329
+  install_operator() { :; }
+  mkdir -p "$tmp/wt-q/.fix-shots"; cp "$tmp/plan.json" "$tmp/wt-q/.fix-shots/plan.json"
+  opened_pr '{}' 9 foreman/9-x "$tmp/wt-q"
+  expect "a build that opens a PR saves the plan and dispatches the shots" "yes yes" "$(called 'pr edit 10') $(called "$SHOTS_RUN")"
+  : > "$CALLS"; rm -f "$tmp/wt-q/.fix-shots/plan.json"
+  opened_pr '{}' 9 foreman/9-x "$tmp/wt-q"
+  expect "one with no plan, neither"              "no no"  "$(called 'pr edit') $(called 'workflow run')"
+
+  # foreman shots <pr>
+  : > "$CALLS"; Q_REF=foreman/9-x Q_BODY="$edited"
+  (cmd_shots 10) >/dev/null 2>&1
+  expect "foreman shots dispatches for the PR's head" "yes" "$(called "$SHOTS_RUN")"
+  : > "$CALLS"; Q_BODY="No plan."
+  expect "but not without a saved plan"           "1 no"  "$( (cmd_shots 10) >/dev/null 2>&1; echo "$? $(called 'workflow run')")"
+  : > "$CALLS"; Q_REF=someone/else Q_BODY="$edited"
+  expect "nor for a PR that isn't the foreman's"  "1 no"  "$( (cmd_shots 10) >/dev/null 2>&1; echo "$? $(called 'workflow run')")"
+  echo "$pass $fail" > "$tmp/counts"
+)
+read -r pass fail < "$tmp/counts"
+
+# ---- the workflow's side: .github/scripts/fix-shots.sh ----
+
+echo "fix-shots.yml"
+
+mk ios-change 'mkdir -p src/ios && echo x > src/ios/App.swift'
+
 # feedback-assets: an orphan branch that's only ever added to.
 g checkout -q --orphan assets && g rm -rqf . >/dev/null
 mkdir -p "$tmp/seed/screenshots/2026/11" "$tmp/seed/fixes/9/aaaaaaaaaaaa"
 echo report > "$tmp/seed/screenshots/2026/11/r.png"; echo old > "$tmp/seed/fixes/9/aaaaaaaaaaaa/old.png"
 g add -A && g commit -qm assets && g push -q origin HEAD:refs/heads/feedback-assets
 ASSETS=$(g rev-parse HEAD)
-mkdir -p "$tmp/shots"; echo after > "$tmp/shots/today-after.png"; echo before > "$tmp/shots/today-before.png"
-push_shots "$tmp/shots" "fixes/9/bbbbbbbbbbbb" "Before/after for #10 (#9)" >/dev/null
-tip=$(git -C "$tmp/origin.git" rev-parse feedback-assets)
-expect "the shots land on feedback-assets"      "after before"  "$(git -C "$tmp/origin.git" show "$tip:fixes/9/bbbbbbbbbbbb/today-after.png") $(git -C "$tmp/origin.git" show "$tip:fixes/9/bbbbbbbbbbbb/today-before.png")"
-expect "on top of what was there"               "$ASSETS"       "$(git -C "$tmp/origin.git" rev-parse "$tip^")"
-expect "which is all still there"               "report old"    "$(git -C "$tmp/origin.git" show "$tip:screenshots/2026/11/r.png") $(git -C "$tmp/origin.git" show "$tip:fixes/9/aaaaaaaaaaaa/old.png")"
-# Someone else (the API, filing a report) pushed in between: go on top of theirs.
-g fetch -q origin feedback-assets && g checkout -q -B assets "$tip" && echo new > "$tmp/seed/screenshots/2026/11/s.png" && g add -A && g commit -qm report && g push -q origin HEAD:refs/heads/feedback-assets
-theirs=$(g rev-parse HEAD)
-push_shots "$tmp/shots" "fixes/11/cccccccccccc" "Before/after for #12 (#11)" >/dev/null
-tip=$(git -C "$tmp/origin.git" rev-parse feedback-assets)
-expect "a branch that moved is built on, not forced" "$theirs new"  "$(git -C "$tmp/origin.git" rev-parse "$tip^") $(git -C "$tmp/origin.git" show "$tip:screenshots/2026/11/s.png")"
 
-# fix_shots end to end, with tsx faked: FAKE_SHOTS=ok takes every shot,
-# anything else is a simulator that never comes up. A video's GIF holds the
-# app and the UI tests its side ran, and FAKE_GIF=none loses it on both sides.
+# main's app and capture script, and a branch that changes the app, the UI
+# tests, the web and the capture script.
 g checkout -q main && g pull -q origin main 2>/dev/null
-mkdir -p "$tmp/seed/$UI_TESTS" "$tmp/seed/src/marketing/node_modules/.bin"
-echo before > "$tmp/seed/src/ios/app.swift"
-echo main-tests > "$tmp/seed/$UI_TESTS/T.swift"
-cat > "$tmp/seed/src/marketing/node_modules/.bin/tsx" <<'TSX'
-#!/bin/sh
-cmd=$2 out="" as="" plan=""
-while [ $# -gt 0 ]; do case "$1" in --out) out=$2; shift ;; --as) as=$2; shift ;; --plan) plan=$2; shift ;; esac; shift; done
-tests="../ios/Nylon Impossible/Nylon ImpossibleUITests/T.swift"
-case "$cmd" in
-  capture)
-    echo "$as $(cat "$tests")" >> "$FAKE_TESTS_LOG"
-    echo "$as ${NYLON_MAC_VM:-none}" >> "$FAKE_VM_LOG"
-    [ "$FAKE_SHOTS" = ok ] || exit 0
-    cat ../ios/app.swift > "$out/today-$as.png"
-    if grep -q videos "$plan" && [ "$FAKE_GIF" != none ]; then
-      echo "$(cat ../ios/app.swift) $(cat "$tests")" > "$out/video-$as.gif"
-    fi
-    exit 0 ;;
-  report) printf '### Before / after\n\nTABLE %s\n\n<!-- fix-shots:plan {} -->\n' "$(ls "$out" | grep -cE 'png|gif')" ;;
-esac
-TSX
-chmod +x "$tmp/seed/src/marketing/node_modules/.bin/tsx"
+UI_TESTS="src/ios/Nylon Impossible/Nylon ImpossibleUITests"
+mkdir -p "$tmp/seed/$UI_TESTS" "$tmp/seed/src/marketing"
+echo before > "$tmp/seed/src/ios/app.swift"; echo main-tests > "$tmp/seed/$UI_TESTS/T.swift"
+echo main-script > "$tmp/seed/src/marketing/fix-shots.ts"
 g add -A && g commit -qm "app" && g push -q origin HEAD:main
+MAIN_SHA=$(g rev-parse HEAD)
 g checkout -q -B foreman/9-x && echo after > "$tmp/seed/src/ios/app.swift" && echo branch-tests > "$tmp/seed/$UI_TESTS/T.swift" \
-  && g commit -qam fix && g push -q origin HEAD:refs/heads/foreman/9-x
+  && echo branch-script > "$tmp/seed/src/marketing/fix-shots.ts" && echo branch-web >> "$tmp/seed/src/web/app.ts" \
+  && echo new > "$tmp/seed/src/ios/added.swift" && g add -A && g commit -qm fix && g push -q origin HEAD:refs/heads/foreman/9-x
 FIX_SHA=$(g rev-parse HEAD)
-mkdir -p "$LOGS" "$WORKTREES" "$SHOTS"
-echo '{"shots":[{"device":"iphone","screen":"today"}]}' > "$SHOTS/9.json"
-bun() { :; }
-gh() {
-  case "$1 $2" in
-    "pr view") echo "$PR_BODY" ;;
-    "pr edit") eval "printf '%s' \"\${$#}\"" > "$tmp/edited" ;;
-    *) return 0 ;;
-  esac
-}
-export FAKE_TESTS_LOG="$tmp/fake-tests.log" FAKE_VM_LOG="$tmp/fake-vm.log"
-FAKE_SHOTS=fail fix_shots 10 9 foreman/9-x "$SHOTS/9.json" >/dev/null 2>&1
-expect "simulator down: the PR still gets the section"  "yes"  "$(grep -q 'TABLE 0' "$tmp/edited" && echo yes)"
-expect "inside Try it"                                   "yes"  "$(sed -n '/## Try it/,/## Notes/p' "$tmp/edited" | grep -q 'TABLE 0' && echo yes)"
-expect "saying what failed and where the log is"         "yes"  "$(grep -q "2 of 2 images weren't captured. Log on the Mac mini" "$tmp/edited" && echo yes)"
-expect "and nothing is pushed"                           "$tip" "$(git -C "$tmp/origin.git" rev-parse feedback-assets)"
-expect "the checkout is cleaned up"                      "no"   "$([ -d "$WORKTREES/shots-10" ] && echo yes || echo no)"
 
-FAKE_SHOTS=ok fix_shots 10 9 foreman/9-x "$SHOTS/9.json" >/dev/null 2>&1
-shots_tip=$(git -C "$tmp/origin.git" rev-parse feedback-assets)
-expect "shots: both sides captured and in the PR"        "yes"  "$(grep -q 'TABLE 2' "$tmp/edited" && ! grep -q "weren't captured" "$tmp/edited" && echo yes)"
-expect "before is main's app, after is the branch's"     "before after"  "$(git -C "$tmp/origin.git" show "$shots_tip:fixes/9/${FIX_SHA:0:12}/today-before.png") $(git -C "$tmp/origin.git" show "$shots_tip:fixes/9/${FIX_SHA:0:12}/today-after.png")"
-expect "with no video, each side keeps its own UI tests" "after branch-tests|before main-tests"  "$(tail -2 "$FAKE_TESTS_LOG" | paste -sd '|' -)"
+(
+  # shellcheck source=SCRIPTDIR/../../.github/scripts/fix-shots.sh
+  source "$here/../../.github/scripts/fix-shots.sh"
+  set +e
+  REPO=superhighfives/nylon-impossible
+  : > "$CALLS"
+  PLAN_MAC='{"shots":[{"device":"mac","screen":"settings"}],"videos":[]}'
+  pr_json() { # repo login [state] [body] -> the pulls API's PR
+    jq -cn --arg r "$1" --arg l "$2" --arg s "${3:-open}" --arg b "${4-Closes #9.
 
-echo '{"shots":[{"device":"iphone","screen":"today"}],"videos":[{"device":"iphone","test":"T/testPull"}]}' > "$SHOTS/9.json"
-FAKE_SHOTS=ok fix_shots 10 9 foreman/9-x "$SHOTS/9.json" >/dev/null 2>&1
-shots_tip=$(git -C "$tmp/origin.git" rev-parse feedback-assets)
-expect "video: the branch's UI tests run on both sides"  "after branch-tests|before branch-tests"  "$(tail -2 "$FAKE_TESTS_LOG" | paste -sd '|' -)"
-expect "the GIFs go to feedback-assets with the PNGs"    "before branch-tests|after branch-tests|before"  "$(git -C "$tmp/origin.git" show "$shots_tip:fixes/9/${FIX_SHA:0:12}/video-before.gif")|$(git -C "$tmp/origin.git" show "$shots_tip:fixes/9/${FIX_SHA:0:12}/video-after.gif")|$(git -C "$tmp/origin.git" show "$shots_tip:fixes/9/${FIX_SHA:0:12}/today-before.png")"
-expect "and the table counts them"                       "yes"  "$(grep -q 'TABLE 4' "$tmp/edited" && ! grep -q "weren't captured" "$tmp/edited" && echo yes)"
-FAKE_SHOTS=ok FAKE_GIF=none fix_shots 10 9 foreman/9-x "$SHOTS/9.json" >/dev/null 2>&1
-expect "a missing GIF counts as a missing image"         "yes"  "$(grep -q "2 of 4 images weren't captured" "$tmp/edited" && echo yes)"
-mv "$tmp/origin.git/hooks/pre-receive.sample" "$tmp/origin.git/hooks/pre-receive" 2>/dev/null
-printf '#!/bin/sh\nexit 1\n' > "$tmp/origin.git/hooks/pre-receive"; chmod +x "$tmp/origin.git/hooks/pre-receive"
-FAKE_SHOTS=ok fix_shots 10 9 foreman/9-x "$SHOTS/9.json" >/dev/null 2>&1
-expect "a failed push links no GIF either"               "yes 0"  "$(grep -q "couldn't be pushed" "$tmp/edited" && echo yes) $(find "$SHOTS/10" -name '*.gif' | wc -l | tr -d ' ')"
-rm -f "$tmp/origin.git/hooks/pre-receive"
+<!-- fix-shots:start -->
+### Before / after
 
-# The Mac VM: started only for a plan with Mac shots, at 220 ppi, and
-# stopped by ios_tidy after the job.
-tart_calls() { grep '^tart \(run\|stop\)' "$APPLE_CALLS" 2>/dev/null | paste -sd '|' -; }
-rm -f "$APPLE_CALLS" "$FAKE_VM_LOG"
-echo '{"shots":[{"device":"iphone","screen":"today"}]}' > "$SHOTS/9.json"
-FAKE_TART=stopped FAKE_SHOTS=ok fix_shots 10 9 foreman/9-x "$SHOTS/9.json" >/dev/null 2>&1
-expect "no Mac shots: no VM, though there's one"          "after none|before none|tart stop nylon-capture"  "$(paste -sd '|' - < "$FAKE_VM_LOG")|$(tart_calls)"
-rm -f "$APPLE_CALLS" "$FAKE_VM_LOG"
-echo '{"shots":[{"device":"mac","screen":"settings"}]}' > "$SHOTS/9.json"
-FAKE_TART=stopped FAKE_SHOTS=ok fix_shots 10 9 foreman/9-x "$SHOTS/9.json" >/dev/null 2>&1
-for _ in $(seq 20); do grep -q '^tart run' "$APPLE_CALLS" && break; sleep 0.1; done
-expect "Mac shots: both sides run in the VM, started at 220 ppi, then stopped" \
-  "after nylon-capture|before nylon-capture|tart run --no-graphics nylon-capture ppi=220|tart stop nylon-capture" \
-  "$(paste -sd '|' - < "$FAKE_VM_LOG")|$(tart_calls)"
-rm -f "$APPLE_CALLS" "$FAKE_VM_LOG"
-FAKE_SHOTS=ok fix_shots 10 9 foreman/9-x "$SHOTS/9.json" >/dev/null 2>&1
-expect "no VM here: Mac shots run on this Mac, as before" "after none|before none|"  "$(paste -sd '|' - < "$FAKE_VM_LOG")|$(tart_calls)"
-vm_err=$(FAKE_TART=dead MAC_VM_WAIT=0 mac_vm_start 2>&1 >/dev/null)
-expect "a VM that doesn't answer is still passed on, so each shot fails with why" "nylon-capture" "$(FAKE_TART=dead MAC_VM_WAIT=0 mac_vm_start 2>/dev/null)"
-expect_prefix "and the log says it didn't answer"         "$(date '+%F') "  "$vm_err"
-expect "status: no patched Tart says where it looked"    "Mac VM: none (no patched Tart at $tmp/nope), so Mac shots run on this Mac" "$(TART=$tmp/nope mac_vm_status)"
-expect "status: the VM and its Tart"                      "Mac VM: nylon-capture, Tart " "$(FAKE_TART=stopped mac_vm_status)"
-unset -f bun
+<!-- fix-shots:plan $PLAN_MAC -->
+<!-- fix-shots:end -->}" \
+      '{state:$s, user:{login:$l}, head:{ref:"foreman/9-x", repo:{full_name:$r}}, body:$b}'
+  }
+  PR_JSON="" PR_FAIL="" COMPARE_FAIL="" LAST_TITLES="" DISPATCH_FAIL=""
+  # shellcheck disable=SC2329 # fix-shots.sh's functions call it
+  gh() {
+    echo "$*" >> "$CALLS"
+    case "$1 $2" in
+      api\ repos/*/compare/*)
+        [ -z "$COMPARE_FAIL" ] || return 1
+        local r="${2##*/compare/}"; git -C "$CLONE" diff --name-only "${r%...*}" "${r#*...}" ;;
+      api\ repos/*/pulls/*)
+        [ -z "$PR_FAIL" ] || return 1
+        case "$*" in *"--jq"*) jq -r '.body // ""' <<<"$PR_JSON" ;; *) echo "$PR_JSON" ;; esac ;;
+      "api -X") cat > "$tmp/patched.json" ;;
+      "run list") [ -z "$LAST_TITLES" ] || printf '%s\n' "$LAST_TITLES" ;;
+      "workflow run") [ -z "$DISPATCH_FAIL" ] || return 1 ;;
+      *) return 1 ;;
+    esac
+  }
+
+  # The trust check of a dispatched run, whose event has no PR.
+  check() { : > "$tmp/out"; GITHUB_OUTPUT="$tmp/out" GITHUB_STEP_SUMMARY=/dev/null cmd_check "$@" >/dev/null; grep '^run=' "$tmp/out"; }
+  PR_JSON=$(pr_json superhighfives/nylon-impossible nylon-foreman)
+  expect "an agent PR with a plan runs on the Mac"   "run=true"   "$(check 10 "$FIX_SHA")"
+  expect "filed under its issue, with what it takes" "issue=9|videos=false|mac=true" "$(grep -E '^(issue|videos|mac)=' "$tmp/out" | paste -sd'|' -)"
+  expect "and the plan, compact"                     "plan=$PLAN_MAC" "$(grep '^plan=' "$tmp/out")"
+  PR_JSON=$(pr_json superhighfives/nylon-impossible superhighfives)
+  expect "so does the owner's"                       "run=true"   "$(check 10 "$FIX_SHA")"
+  PR_JSON=$(pr_json someone/nylon-impossible nylon-foreman)
+  expect "a fork's PR doesn't, whoever opened it"    "run=false"  "$(check 10 "$FIX_SHA")"
+  PR_JSON=$(pr_json superhighfives/nylon-impossible stranger)
+  expect "nor an author outside the list"            "run=false"  "$(check 10 "$FIX_SHA")"
+  PR_JSON=$(pr_json superhighfives/nylon-impossible 'dependabot[bot]')
+  expect "nor Dependabot, whose PRs have no plan"    "run=false"  "$(check 10 "$FIX_SHA")"
+  PR_JSON=$(pr_json superhighfives/nylon-impossible nylon-foreman closed)
+  expect "nor a closed PR"                           "run=false"  "$(check 10 "$FIX_SHA")"
+  PR_JSON=$(pr_json superhighfives/nylon-impossible nylon-foreman open "No plan.")
+  expect "nor one with no saved plan"                "run=false"  "$(check 10 "$FIX_SHA")"
+  PR_FAIL=1
+  expect "nor one GitHub can't show"                 "run=false"  "$(check 10 "$FIX_SHA")"
+  PR_FAIL=""; : > "$CALLS"
+  expect "nor inputs of the wrong shape, unread"     "run=false run=false no" "$(check '10; rm' "$FIX_SHA") $(check 10 "${FIX_SHA:0:7}") $(called 'api ')"
+
+  # The swap: in main's checkout, only src/ios (and the UI tests) change.
+  git clone -q "$tmp/origin.git" "$tmp/capture" && git -C "$tmp/capture" fetch -q origin "$FIX_SHA"
+  in_capture() { (cd "$tmp/capture" && "$@"); }
+  in_capture cmd_swap "$FIX_SHA"
+  expect "the after side is the branch's app" "after new" "$(cat "$tmp/capture/src/ios/app.swift" "$tmp/capture/src/ios/added.swift" | paste -sd' ' -)"
+  expect "and main's capture script, web and everything else" "main-script yes" \
+    "$(cat "$tmp/capture/src/marketing/fix-shots.ts") $(git -C "$tmp/capture" diff --quiet HEAD -- src/web && echo yes)"
+  changed() { git -C "$tmp/capture" status --porcelain -z | tr '\0' '\n' | grep -v '^.. src/ios/'; } # -z: no quotes round paths with spaces
+  expect "the swap touches only src/ios" "" "$(changed)"
+  in_capture cmd_swap "$MAIN_SHA" "$FIX_SHA"
+  expect "the before side is main's app, none of the branch's files" "before no" \
+    "$(cat "$tmp/capture/src/ios/app.swift") $([ -e "$tmp/capture/src/ios/added.swift" ] && echo yes || echo no)"
+  expect "with the branch's UI tests, for a video" "branch-tests" "$(cat "$tmp/capture/$UI_TESTS/T.swift")"
+  expect "and still nothing outside src/ios" "" "$(changed)"
+
+  # The retake after a push: once for a head that changed src/ios since the
+  # table's commit, never for one that didn't.
+  fetch_all
+  IOS_HEAD=$(case_sha ios-change) WEB_HEAD=$(case_sha plain)
+  TABLE_BODY=$'## Try it\n\n<!-- fix-shots:start -->\n### Before / after\n\n_From `main` at 1111111 and this branch at '"${BASE:0:7}"$'._\n\n<!-- fix-shots:plan {"shots":[{"device":"iphone","screen":"today"}]} -->\n<!-- fix-shots:end -->'
+  QUEUED_BODY=$'## Try it\n\n<!-- fix-shots:start -->\n### Before / after\n\nQueued.\n\n<!-- fix-shots:plan {"shots":[{"device":"iphone","screen":"today"}]} -->\n<!-- fix-shots:end -->'
+  decide() { retake_decision 90 "$1" <<<"$2"; }
+  expect "the table's commit is read from the PR body"           "${BASE:0:7}"  "$(shots_sha <<<"$TABLE_BODY")"
+  expect_prefix "src/ios changed since the table's commit: retake" "dispatch: src/ios changed since ${BASE:0:7}" "$(decide "$IOS_HEAD" "$TABLE_BODY")"
+  expect_prefix "no change there: no retake"                      "skip: no src/ios change"  "$(decide "$WEB_HEAD" "$TABLE_BODY")"
+  expect_prefix "the head the table shows: no retake"             "skip: the table already shows" "$(decide "$BASE" "$TABLE_BODY")"
+  expect "no saved plan: no retake"                               "skip: no saved plan"      "$(decide "$IOS_HEAD" "Closes #90.")"
+  SKIP_BODY=${TABLE_BODY/'{"shots":[{"device":"iphone","screen":"today"}]}'/'{"skip":"copy"}'}
+  expect "a plan with nothing to take: no retake"                 "skip: the plan takes no shots" "$(decide "$IOS_HEAD" "$SKIP_BODY")"
+  LAST_TITLES=""
+  expect "no table yet and no run: take them"                     "dispatch: no table yet, and no run for one" "$(decide "$WEB_HEAD" "$QUEUED_BODY")"
+  LAST_TITLES="Fix shots for #91 at $IOS_HEAD
+Fix shots for #90 at $BASE
+Fix shots for #90 at 2222222222222222222222222222222222222222"
+  expect_prefix "no table yet: the newest run's head stands in, and a change retakes" "dispatch: src/ios changed since ${BASE:0:7}, which the last run shows" "$(decide "$IOS_HEAD" "$QUEUED_BODY")"
+  expect_prefix "and no change doesn't"                           "skip: no src/ios change since ${BASE:0:7}, which the last run shows" "$(decide "$WEB_HEAD" "$QUEUED_BODY")"
+  LAST_TITLES=""; COMPARE_FAIL=1
+  expect_prefix "a compare GitHub can't make: take them, best-effort" "dispatch: couldn't compare" "$(decide "$IOS_HEAD" "$TABLE_BODY")"
+  COMPARE_FAIL=""
+
+  retake() { : > "$CALLS"; GITHUB_STEP_SUMMARY=/dev/null cmd_retake 90 "$1" >/dev/null 2>&1; echo "$? $(called "workflow run fix-shots.yml -R superhighfives/nylon-impossible --ref main -f pr=90 -f sha=$1")"; }
+  PR_JSON=$(jq -cn --arg b "$TABLE_BODY" '{body:$b}')
+  expect "retake dispatches the run for that head, and passes"   "0 yes"  "$(retake "$IOS_HEAD")"
+  expect "a push with no iOS change dispatches nothing"          "0 no"   "$(retake "$WEB_HEAD")"
+  DISPATCH_FAIL=1
+  expect "a dispatch that fails still passes"                    "0 yes"  "$(retake "$IOS_HEAD")"
+  DISPATCH_FAIL="" PR_FAIL=1
+  expect "so does a PR it can't read"                            "0 no"   "$(retake "$IOS_HEAD")"
+  PR_FAIL=""
+
+  # Publishing, from a checkout of main, as the publish job's.
+  git clone -q "$tmp/origin.git" "$tmp/publish"
+  git -C "$tmp/publish" config user.name t; git -C "$tmp/publish" config user.email t@t
+  in_publish() { (cd "$tmp/publish" && "$@"); }
+  shots="$tmp/fs-shots"; mkdir -p "$shots"
+  echo '{"shots":[{"device":"iphone","screen":"today"}]}' > "$tmp/fs-plan.json"
+  echo after > "$shots/today-after.png"; echo before > "$shots/today-before.png"
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf '### Before / after\n\n_From `main` at %s and this branch at %s._\n\nTABLE\n\n<!-- fix-shots:plan {} -->\n' "${MAIN_SHA:0:7}" "${FIX_SHA:0:7}" > "$shots/report.md"
+  LOG=https://github.com/superhighfives/nylon-impossible/actions/runs/1
+  section=$(in_publish shots_section "$shots" 10 9 "$FIX_SHA" "$tmp/fs-plan.json" "$LOG" 2>/dev/null)
+  tip=$(git -C "$tmp/origin.git" rev-parse feedback-assets)
+  expect "the shots land on feedback-assets, under the issue and the head" "after before" \
+    "$(git -C "$tmp/origin.git" show "$tip:fixes/9/${FIX_SHA:0:12}/today-after.png") $(git -C "$tmp/origin.git" show "$tip:fixes/9/${FIX_SHA:0:12}/today-before.png")"
+  expect "in one commit on top of what was there"   "$ASSETS"       "$(git -C "$tmp/origin.git" rev-parse "$tip^")"
+  expect "which is all still there"                 "report old"    "$(git -C "$tmp/origin.git" show "$tip:screenshots/2026/11/r.png") $(git -C "$tmp/origin.git" show "$tip:fixes/9/aaaaaaaaaaaa/old.png")"
+  expect "the table, then a note linking the run's log" "yes yes no" \
+    "$(grep -q TABLE <<<"$section" && echo yes) $(tail -n 1 <<<"$section" | grep -qxF "Log: [the Fix shots run]($LOG)." && echo yes) $(grep -q "weren't captured" <<<"$section" && echo yes || echo no)"
+  expect "and the table names the head it shows"    "${FIX_SHA:0:7}" "$(splice_shots "$section" <<<"Closes #9." | shots_sha)"
+  # Someone else (the API, filing a report) pushed in between: go on top of theirs.
+  g fetch -q origin feedback-assets && g checkout -q -B assets origin/feedback-assets \
+    && echo new > "$tmp/seed/screenshots/2026/11/s.png" && g add -A && g commit -qm report && g push -q origin HEAD:refs/heads/feedback-assets
+  theirs=$(g rev-parse HEAD)
+  rm "$shots/today-before.png"
+  section=$(in_publish shots_section "$shots" 12 11 "$FIX_SHA" "$tmp/fs-plan.json" "$LOG" 2>/dev/null)
+  tip=$(git -C "$tmp/origin.git" rev-parse feedback-assets)
+  expect "a branch that moved is built on, not forced" "$theirs new"  "$(git -C "$tmp/origin.git" rev-parse "$tip^") $(git -C "$tmp/origin.git" show "$tip:screenshots/2026/11/s.png")"
+  expect "a shot that failed is counted in the note" "1 of 2 images weren't captured. Log: [the Fix shots run]($LOG)." "$(tail -n 1 <<<"$section")"
+  rm -f "$shots/report.md"
+  section=$(in_publish shots_section "$shots" 12 11 "$FIX_SHA" "$tmp/fs-plan.json" "$LOG" 2>/dev/null)
+  expect "a capture job that made no table: the PR says so, and keeps the plan for a retake" "yes $(jq -c . "$tmp/fs-plan.json")" \
+    "$(grep -q 'Not taken: the capture job ended without a table.' <<<"$section" && echo yes) $(saved_plan <<<"$section")"
+  expect "and nothing is pushed"                    "$tip"  "$(git -C "$tmp/origin.git" rev-parse feedback-assets)"
+  echo t > "$shots/report.md"
+  printf '#!/bin/sh\nexit 1\n' > "$tmp/origin.git/hooks/pre-receive"; chmod +x "$tmp/origin.git/hooks/pre-receive"
+  section=$(in_publish shots_section "$shots" 12 11 "$FIX_SHA" "$tmp/fs-plan.json" "$LOG" 2>/dev/null)
+  expect "a push that fails links no image, and keeps the plan" "yes no yes" \
+    "$(grep -q "couldn't be pushed to feedback-assets" <<<"$section" && echo yes) $(grep -q '^t$' <<<"$section" && echo yes || echo no) $([ -n "$(saved_plan <<<"$section")" ] && echo yes)"
+  rm -f "$tmp/origin.git/hooks/pre-receive"
+
+  # The table goes into the PR's Try it.
+  PR_JSON=$(jq -cn --arg b "$PR_BODY" '{body:$b}')
+  printf '### Before / after\n\nTABLE\n' > "$shots/report.md"
+  in_publish cmd_publish "$shots" 10 9 "$FIX_SHA" "$tmp/fs-plan.json" "$LOG" >/dev/null 2>&1
+  expect "publish puts the table in the PR's Try it" "yes" \
+    "$(jq -r .body "$tmp/patched.json" | sed -n '/## Try it/,/## Notes/p' | grep -qx TABLE && echo yes)"
+  echo "$pass $fail" > "$tmp/counts"
+)
+read -r pass fail < "$tmp/counts"
 
 # ---- the machine account's token ---------------------------------------------
 
@@ -1879,31 +2037,6 @@ operator_job() { # pr working-dir [token-file] -> an operator plist for the PR, 
   : > "$CALLS"; AGENT_FAIL=1
   dispatch >/dev/null
   expect "when GitHub can't say what's open, no job is touched"  no  "$(called 'operator')"
-)
-
-echo "shots after any push"
-
-mk ios-change 'mkdir -p src/ios && echo x > src/ios/App.swift'
-g push -q -f origin "$(case_sha ios-change):refs/heads/foreman/90-ios" "$(case_sha plain):refs/heads/foreman/91-web"
-SHOTS_BODY=$'## Try it\n\n<!-- fix-shots:start -->\n### Before / after\n\n_From `main` at 1111111 and this branch at '"${BASE:0:7}"$'._\n\n<!-- fix-shots:plan {"shots":[]} -->\n<!-- fix-shots:end -->'
-(
-  gh() { # pr list: two agent PRs whose shots were taken at base
-    jq -cn --arg b "$SHOTS_BODY" --arg ios "$(case_sha ios-change)" --arg web "$(case_sha plain)" '[
-      {number:90, headRefName:"foreman/90-ios", headRefOid:$ios, author:{login:"nylon-foreman"}, body:$b},
-      {number:91, headRefName:"foreman/91-web", headRefOid:$web, author:{login:"nylon-foreman"}, body:$b},
-      {number:92, headRefName:"foreman/92-none", headRefOid:$ios, author:{login:"nylon-foreman"}, body:"No shots."}]'
-  }
-  retake_shots() { echo "retake $*" >> "$CALLS"; }
-  : > "$CALLS"; rm -rf "${SHOTS:?}"
-  expect "the shots' commit is read from the PR body"    "${BASE:0:7}"  "$(shots_sha <<<"$SHOTS_BODY")"
-  shots_pass >/dev/null
-  expect "a push that changed src/ios retakes the shots"  yes "$(called 'retake 90 90 foreman/90-ios')"
-  expect "one that didn't, doesn't"                       no  "$(called 'retake 91')"
-  expect "nor does a PR with no shots"                    no  "$(called 'retake 92')"
-  : > "$CALLS"
-  shots_pass >/dev/null
-  expect "once per head commit"                           no  "$(called 'retake 90')"
-  expect "a feedback branch's issue is its number"        568 "$(pr_issue feedback/568)"
 )
 
 echo "routine prompts"
@@ -2304,10 +2437,9 @@ expect "and the edit follows" "issue edit 70 --add-label waiting-on-owner" "$(ed
 waiting_pass "$W_BOARD" >/dev/null
 expect "only once" "no no" "$(called 'label create') $(called 'label list')"
 
-# ---- the iOS lane: fix-shots only (#611, #844) --------------------------------
+# ---- no Apple jobs here (#611, #844, #1010) -----------------------------------
 
-echo "the iOS lane"
-eval "real_$(declare -f lane_busy)"
+echo "no Apple jobs here"
 
 CALLS="$tmp/calls"; : > "$CALLS"
 alert() { echo "alert $*" >> "$CALLS"; }
@@ -2315,119 +2447,103 @@ event() { echo "event $*" >> "$CALLS"; }
 routine_event() { echo "routine_event $*" >> "$CALLS"; }
 log() { echo "log $*" >> "$CALLS"; }
 called() { grep -qF -- "$1" "$CALLS" && echo yes || echo no; }
-mkdir -p "$IOS" "$LOGS" "$WORKTREES"
+mkdir -p "$LOGS" "$WORKTREES"
 
 yn() { "$@" && echo yes || echo no; }
 
-# The UI tests and the captures moved to Neon (ios-ui-test.yml,
-# ios-captures.yml): nothing here runs them, posts foreman/ios-ui-test or
-# pushes marketing-ios any more.
-expect "the foreman has no UI test or capture job" "no no no no no" \
-  "$(for f in ios_pass ios_status_pass ui_test_job captures_job push_ios_shots; do type -t "$f" >/dev/null 2>&1 && echo yes || echo no; done | paste -sd' ' -)"
-expect "and nothing in it posts a status or pushes marketing-ios" "0 0" \
-  "$(grep -c 'context=\|/statuses/' "$here/foreman.sh") $(grep -c 'marketing-ios' "$here/foreman.sh")"
+# The UI tests and the captures moved to nylon-mac (#844), and the
+# before/after shots followed (#1010): nothing here runs or captures them,
+# posts foreman/ios-ui-test or pushes marketing-ios or feedback-assets.
+gone="ios_pass ios_status_pass ui_test_job captures_job push_ios_shots fix_shots fix_shots_run retake_shots shots_pass push_shots lane_take mac_vm_start ios_tidy derived_prune helper_build"
+expect "the foreman has no UI test, capture or shots job, lane, VM or capture helper" "$(for _ in $gone; do echo no; done | paste -sd' ' -)" \
+  "$(for f in $gone; do type -t "$f" >/dev/null 2>&1 && echo yes || echo no; done | paste -sd' ' -)"
+expect "and nothing in it posts a status, pushes marketing-ios or feedback-assets, or drives a simulator or Tart" "0 0 0 0" \
+  "$(grep -c 'context=\|/statuses/' "$here/foreman.sh") $(grep -c 'marketing-ios' "$here/foreman.sh") $(grep -c 'refs/heads/feedback-assets' "$here/foreman.sh") $(grep -cE 'simctl|tart (run|exec|stop)|fix-shots.ts capture' "$here/foreman.sh")"
 expect "no \`foreman ui-test\` or \`captures\` command" "no no" \
   "$(for c in ui-test captures; do (main "$c" >/dev/null 2>&1) && echo yes || echo no; done | paste -sd' ' -)"
 expect "nor routines of those names" "no no" \
   "$(for c in ui-test captures; do (cmd_routine "$c" off >/dev/null 2>&1) && echo yes || echo no; done | paste -sd' ' -)"
+expect "and a tick doesn't look for shots to retake" "no" "$(type -t shots_pass >/dev/null 2>&1 && echo yes || echo no)"
+expect "nor does a review round: retake sees its push" "0" "$(sed -n '/^review_round() {/,/^}/p' "$here/foreman.sh" | grep -cE 'retake_shots|fix_shots|dispatch_shots')"
 # The Mac mini's old lane worktree is cleaned up like any other.
 mkdir -p "$WORKTREES/ios-lane"
 expect "the old ios-lane worktree goes" "ios-lane" \
   "$( ( gh() { :; }; rm_worktree() { echo "$1"; }; log() { :; }; job_running() { return 1; }; cleanup_worktrees ) | grep -x ios-lane)"
 rm -rf "$WORKTREES/ios-lane"
 
+# ---- fix-shots.yml's jobs and their tokens ----
+
+wf="$here/../../.github/workflows/fix-shots.yml"
+job_perms() { # job -> its permissions, "key: value" joined by commas
+  awk -v j="  $1:" '
+    $0 == j { on = 1; next }
+    on && /^  [a-z-]+:$/ { on = 0 }
+    on && /^    permissions:/ { p = 1; next }
+    on && p && /^      [a-z-]+:/ { sub(/^ +/, ""); sub(/ *#.*/, ""); print; next }
+    p && !/^      / { p = 0 }' "$wf" | paste -sd, -
+}
+job_line() { awk -v j="  $1:" -v k="    $2:" '$0 == j {on = 1; next} on && /^  [a-z-]+:$/ {on = 0} on && index($0, k) == 1 {sub(/^ +[a-z-]+: */, ""); print}' "$wf"; }
+expect "the Mac job can only read"                       "contents: read"                                  "$(job_perms capture)"
+expect "and is the only one on the Mac"                  "nylon-mac|ubuntu-latest ubuntu-latest ubuntu-latest" "$(job_line capture runs-on)|$(for j in retake check publish; do job_line "$j" runs-on; done | paste -sd' ' -)"
+expect "only publish writes contents and the PR"         "contents: write,pull-requests: write"            "$(job_perms publish)"
+expect "only retake dispatches"                          "contents: read,pull-requests: read,actions: write" "$(job_perms retake)"
+expect "check only reads"                                "contents: read,pull-requests: read"              "$(job_perms check)"
+# ui-test's rule, so a fork's or a stranger's PR is skipped, never queued.
+expect "retake runs only for same-repo PRs by the owner or nylon-foreman, as ui-test does" "yes yes" \
+  "$(sed -n '/^  retake:/,/runs-on/p' "$wf" | grep -qF 'github.event.pull_request.head.repo.full_name == github.repository' && echo yes) $(sed -n '/^  retake:/,/runs-on/p' "$wf" | grep -qF "contains(fromJSON('[\"superhighfives\", \"nylon-foreman\"]'), github.event.pull_request.user.login)" && echo yes)"
+expect "the Mac job needs check's yes, and only runs when dispatched" "github.event_name == 'workflow_dispatch' && needs.check.outputs.run == 'true'" "$(job_line capture if)"
+# shellcheck disable=SC2016 # foreman.sh's text, unexpanded
+expect "the gate's run name is the workflow's" "yes" "$(grep -qF "format('Fix shots for #{0} at {1}', inputs.pr, inputs.sha)" "$wf" && grep -qF '"Fix shots for #$1 at $2"' "$here/foreman.sh" && echo yes)"
+
 # ---- disk ----
 
-DU_KB="ui-test=$((9 * 1048576)) marketing=$((5 * 1048576)) fix-shots-ios=$((4 * 1048576)) fix-shots-mac=$((1 * 1048576))"
+FREE_KB=$((25 * 1048576))
 # shellcheck disable=SC2329 # du and df here are fakes that foreman.sh's functions call
-du() { local p="${*: -1}" kv; for kv in $DU_KB; do [ "${p##*/}" != "${kv%%=*}" ] || printf '%s\t%s\n' "${kv#*=}" "$p"; done; }
-rm -rf "$DERIVED"; mkdir -p "$DERIVED"/{ui-test,marketing,fix-shots-ios,fix-shots-mac}
-touch -t 202611010100 "$DERIVED/fix-shots-mac"; touch -t 202611010200 "$DERIVED/fix-shots-ios"
-touch -t 202611010300 "$DERIVED/marketing";     touch -t 202611010400 "$DERIVED/ui-test"
-derived_now() { (cd "$DERIVED" && printf '%s\n' *) | sort | paste -sd' ' -; }
-derived_prune
-expect "over 15GB (19): the least recently used go first, until it's under" "marketing ui-test" "$(derived_now)"
-derived_prune
-expect "under the cap, nothing more goes" "marketing ui-test" "$(derived_now)"
-# shellcheck disable=SC2012 # the folder names are fixed
-expect "a job's folder is marked used when it starts" "$DERIVED/fix-shots-ios yes" \
-  "$(derived_for fix-shots-ios) $([ "$(ls -1t "$DERIVED" | head -1)" = fix-shots-ios ] && echo yes)"
-# An agent's worktree DerivedData (#960) isn't the cap's: it may be mid-build.
-mkdir -p "$DERIVED/wt-7"; touch -t 202610010100 "$DERIVED/wt-7"
-DU_KB="$DU_KB wt-7=$((30 * 1048576))"
-derived_prune
-expect "an agent's wt- folder is neither counted nor pruned" "fix-shots-ios ui-test wt-7" "$(derived_now)"
-rm -rf "$DERIVED/wt-7"
-unset -f du
-
-FREE_KB=$((8 * 1048576))
-# shellcheck disable=SC2329
 df() { printf 'Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/disk3s5 1 1 %s 96%% /\n' "$FREE_KB"; }
-rm -rf "$ONCE"; : > "$CALLS"
-expect "under 10GB free, fix-shots can't start" no "$(yn disk_ok)"
-expect "the owner hears once, with an ios_skipped event" "yes yes" "$(called "alert the iOS lane is stopped: the Mac mini has 8GB free, under the 10GB an iOS job needs. No before/after shots until there's room.") $(called 'event ios_skipped')"
-expect "and fix-shots' note can say why" "8GB free, under the 10GB an iOS job needs" "$(cat "$IOS/low-disk")"
-: > "$CALLS"; disk_ok
-expect "once a day" "no no" "$(called alert) $(called 'event ')"
-FREE_KB=$((20 * 1048576)); : > "$CALLS"
-expect "with room, it can" yes "$(yn disk_ok)"
-disk_ok
-expect "and the note goes" no "$([ -e "$IOS/low-disk" ] && echo yes || echo no)"
-
-# #960: a warning before the lane stops, not after.
 XCODE_DERIVED="$tmp/xcode-derived"; mkdir -p "$XCODE_DERIVED"
 # shellcheck disable=SC2329
 du() { printf '%s\t%s\n' "$((40 * 1048576))" "${*: -1}"; }
-FREE_KB=$((25 * 1048576)); rm -rf "$ONCE"; : > "$CALLS"
+rm -rf "$ONCE"; : > "$CALLS"
 disk_watch
 expect "with 25GB free, no warning" "no no" "$(called alert) $(called 'event ')"
 FREE_KB=$((15 * 1048576)); : > "$CALLS"
 disk_watch
 expect "under 20GB, the owner hears, with a disk_low event" "yes yes" \
-  "$(called "alert the Mac mini is low on disk: 15GB free; the iOS lane stops under 10GB. Xcode's default DerivedData holds 40GB") $(called 'event disk_low')"
+  "$(called "alert the foreman's Mac is low on disk: 15GB free. Xcode's default DerivedData holds 40GB") $(called 'event disk_low')"
 : > "$CALLS"; disk_watch
 expect "once a day" "no no" "$(called alert) $(called 'event ')"
 FREE_KB=$((8 * 1048576)); rm -rf "$ONCE"; : > "$CALLS"
 disk_watch
-expect "under 10GB it's the lane's own alert, not this one" "no" "$(called alert)"
+expect "however low it gets" "yes" "$(called "alert the foreman's Mac is low on disk: 8GB free")"
 unset -f du
 expect "the digest lists the warning" "- The Mac mini is low on disk: 15GB free" \
   "$(printf '%s\n' '{"ts":"2026-11-01T07:00:00Z","event":"disk_low","issue":null,"pr":null,"note":"15GB free"}' > "$tmp/disk-events"
      ( stalled_prs() { :; }; EVENTS="$tmp/disk-events"; digest_problems 0 ) | grep 'low on disk')"
 unset -f df
 
-# ---- the tidy ----
+# ---- Claude's login (#1010) ----
 
-: > "$APPLE_CALLS"
-FAKE_SIMS='{"devices":{"r":[{"name":"Nylon Fix iPhone","udid":"U1"},{"name":"Someone Else","udid":"U2"}]}}' ios_tidy
-expect "the tests' xcrun is the fake on PATH" "$tmp/bin/xcrun" "$(command -v xcrun)"
-expect "the tidy shuts down our booted simulators, through the fake" \
-  "xcrun simctl shutdown U1|xcrun simctl delete unavailable" \
-  "$(grep -E 'shutdown|delete' "$APPLE_CALLS" | paste -sd '|' -)"
+echo "Claude's login"
+CLAUDE_BIN="$FOREMAN_CLAUDE" # the fake that prints $FAKE_LOGIN, not the headless runs'
+# Now is 2026-11-01 08:00, so the 4th is 2 days away.
+FAKE_LOGIN="Login method: Claude account
+Sign-in ends: between 2026-11-04 and 2026-11-07 (2026-11-07T11:01:19.386Z)"
+expect "the sign-in's earliest end is read" "2026-11-04" "$(printf '%s\n' "$FAKE_LOGIN" | login_ends)"
+rm -rf "$ONCE"; : > "$CALLS"
+login_check
+expect "2 days left: one alert, with the sign-in command" "yes yes" \
+  "$(called "alert Claude's sign-in here ends 2026-11-04") $(called "then \`claude auth login\`")"
+: > "$CALLS"; login_check
+expect "and a second tick doesn't send another" "no" "$(called alert)"
+FAKE_LOGIN="Sign-in ends: between 2026-11-08 and 2026-11-11 (2026-11-11T11:01:19.386Z)"
+: > "$CALLS"; login_check
+expect "a week away: nothing yet" "no" "$(called alert)"
+FAKE_LOGIN="Login method: Claude API key"
+: > "$CALLS"; login_check
+expect "no sign-in end (a token or a key): nothing" "no" "$(called alert)"
+FAKE_LOGIN=""
+expect "a tick checks it" "yes" "$(sed -n '/^cmd_tick() {/,/^}/p' "$here/foreman.sh" | grep -qx '  login_check' && echo yes)"
 
-# ---- the lock ----
-
-eval "$(declare -f real_lane_busy | sed '1s/^real_//')"
-sleep 30 & other=$!
-rm -rf "$LANE"; mkdir -p "$LANE"; echo "$other" > "$LANE/pid"
-expect "a live process holds the lane" yes "$(yn lane_busy)"
-expect "and it isn't a build: it doesn't count toward the job limit" "" "$(running_jobs)"
-LANE_WAIT=0 LANE_POLL=0
-expect "a wait for it gives up" no "$(yn lane_wait shots 0)"
-gh() { echo "gh $*" >> "$CALLS"; case "$1 $2" in "pr view") echo "## Try it" ;; *) return 0 ;; esac; }
-echo '{"shots":[{"device":"iphone","screen":"today"}]}' > "$tmp/plan.json"
-: > "$CALLS"; FREE_KB=""; fix_shots 31 30 foreman/30-x "$tmp/plan.json"
-expect "fix-shots gives up best-effort, and says so in Try it" yes "$(called "Not taken: the Mac mini's iOS lane was busy")"
-kill "$other" 2>/dev/null; wait "$other" 2>/dev/null
-expect "a lock whose process has gone is cleared" "no gone" "$(yn lane_busy) $([ -d "$LANE" ] && echo there || echo gone)"
-expect "and the lane can be taken, and let go" "yes $$ gone" "$(yn lane_take x) $(cat "$LANE/pid") $(lane_release; [ -d "$LANE" ] && echo there || echo gone)"
-
-# fix-shots keeps its DerivedData in ~/.foreman/derived, never /tmp.
-# shellcheck disable=SC2016 # the source text, unexpanded
-expect "fix-shots' DerivedData is under ~/.foreman/derived" "yes yes" \
-  "$(grep -q 'FIX_SHOTS_DERIVED_DATA_IOS="$(derived_for fix-shots-ios)"' "$here/foreman.sh" && echo yes) $(grep -q 'FIX_SHOTS_DERIVED_DATA_MAC="$(derived_for fix-shots-mac)"' "$here/foreman.sh" && echo yes)"
-# Xcode and the capture scripts are the branch's code: they never see the token.
-expect "fix-shots runs without the token" 1 "$(grep -c 'env -u GH_TOKEN -u GITHUB_TOKEN' "$here/foreman.sh")"
 
 echo "the heartbeat"
 
@@ -2437,7 +2553,7 @@ tick_beats() { # paused-variable lock-held -> the gh calls that set the heartbea
     use_token() { :; }; ensure_clone() { :; }; self_update() { :; }; board_json() { echo '{}'; }
     merge_pass() { :; }; cleanup_worktrees() { :; }; disk_watch() { :; }; spec_pass() { :; }; agent_pr_count() { echo 3; }
     spec_column() { :; }; convert_drafts() { :; }; label_unspecced() { :; }; routines_pass() { :; }
-    settle_pass() { :; }; shots_pass() { :; }; waiting_pass() { :; }
+    settle_pass() { :; }; waiting_pass() { :; }
     start_pass() { :; }; routines_off_var() { :; }
     gh() { echo "$*" >> "$tmp/beat-calls"; case "$*" in "variable get FOREMAN_PAUSED"*) echo "$PAUSEDV" ;; esac; }
     [ "$2" = held ] && take_lock() { return 1; }
@@ -2516,8 +2632,9 @@ FAKE
 }
 status_power() { # -> the power lines of `foreman status`
   (
+    # shellcheck disable=SC2032 # status calls it directly; only install and uninstall use sudo
     launchctl() { return 0; }; check_token() { TOKEN_STATE=ok; return 0; }; paused() { return 1; }
-    agent_pr_count() { echo 0; }; stalled_prs() { :; }; lane_busy() { return 1; }; routines_status() { :; }
+    agent_pr_count() { echo 0; }; stalled_prs() { :; }; routines_status() { :; }
     cmd_status | grep '^power:'
   )
 }
@@ -2533,42 +2650,50 @@ pmset_says 1 0
 expect "both: two lines"  2  "$(status_power | grep -c .)"
 rm -f "$tmp/bin/pmset"
 
-echo "capture helper (#875)"
-status_helper() { # -> the capture helper's line of `foreman status`
+echo "status (#1010)"
+CLAUDE_BIN="$FOREMAN_CLAUDE"
+status_of() { # -> `foreman status`, with launchd, the token and GitHub faked
   (
     launchctl() { return 0; }; check_token() { TOKEN_STATE=ok; return 0; }; paused() { return 1; }
-    agent_pr_count() { echo 0; }; stalled_prs() { :; }; lane_busy() { return 1; }; routines_status() { :; }; power_check() { :; }
-    cmd_status | grep '^capture helper:'
+    agent_pr_count() { echo 0; }; stalled_prs() { :; }; routines_status() { :; }; power_check() { :; }
+    cmd_status
   )
 }
-# The helper, as `open` would start it: --check writes its answer to the report file.
-cat > "$tmp/bin/open" <<'FAKE'
-#!/bin/sh
-echo "open $*" >> "$OPEN_CALLS"
-eval "report=\${$#}"
-[ -z "$FAKE_CHECK" ] || echo "$FAKE_CHECK" > "$report"
-FAKE
-chmod +x "$tmp/bin/open"
-export OPEN_CALLS="$tmp/open-calls" FAKE_CHECK=""
-HELPER="$tmp/NylonCapture.app"
-expect "no helper: a warning with the fix" \
-  "capture helper: ⚠️  not installed at $HELPER, so Mac shots fail. Fix: foreman.sh install" "$(status_helper)"
-mkdir -p "$HELPER/Contents/MacOS" && printf '#!/bin/sh\n' > "$HELPER/Contents/MacOS/NylonCapture" && chmod +x "$HELPER/Contents/MacOS/NylonCapture"
-expect "not allowed: the one line, and which app to allow" \
-  "capture helper: ⚠️  the capture helper has no Screen Recording permission: System Settings → Privacy & Security → Screen & System Audio Recording, allow $HELPER" \
-  "$(FAKE_CHECK=no-permission status_helper)"
-expect "allowed: no warning" "capture helper: allowed ($HELPER)" "$(FAKE_CHECK=ok status_helper)"
-expect "no answer: a warning" "capture helper: ⚠️  couldn't ask $HELPER about its permission" "$(FAKE_CHECK="" status_helper)"
-expect_prefix "it asks through open, as its own process" "open -W -n -g $HELPER --args --check " "$(head -n 1 "$OPEN_CALLS")"
+: > "$APPLE_CALLS"; FAKE_LOGIN=""
+expect "no capture helper, Mac VM, iOS lane or DerivedData line, with no Tart here" "" \
+  "$(status_of | grep -E '^(capture helper|Mac VM|iOS lane|DerivedData):')"
+expect "and it runs nothing of Apple's but claude's status" "claude auth status --text" "$(paste -sd'|' - < "$APPLE_CALLS")"
+FAKE_LOGIN="Sign-in ends: between 2026-11-20 and 2026-11-23 (2026-11-23T11:01:19.386Z)"
+expect "it says when Claude's sign-in ends"       "claude login: ends 2026-11-20 (18 days)"  "$(status_of | grep '^claude login:')"
+FAKE_LOGIN="Sign-in ends: between 2026-11-03 and 2026-11-06 (2026-11-06T11:01:19.386Z)"
+expect "with the fix, once it's close"            "claude login: ⚠️  ends 2026-11-03 (1 days). Fix: claude auth login"  "$(status_of | grep '^claude login:')"
+FAKE_LOGIN=""
 
-src="$tmp/helper-src"; mkdir -p "$src"; echo 'print(1)' > "$src/main.swift"; echo '<plist/>' > "$src/Info.plist"
-helper_hash "$src" > "$HELPER_STAMP"
-expect "the same source: no rebuild" "" "$(helper_identity() { echo "built"; }; helper_build "$src")"
-echo 'print(2)' > "$src/main.swift"
-expect "changed source and no identity: it says how to get one" \
-  "capture helper: no code-signing identity. Sign in to Xcode for an Apple Development certificate, or make a self-signed" \
-  "$(helper_identity() { return 1; }; helper_build "$src" | head -n 1)"
-rm -rf "$HELPER" "$src" "$OPEN_CALLS" "$tmp/bin/open"
+echo "install (#1010)"
+expect "a LaunchDaemon runs as this user, with HOME, and nothing wraps the tick" "yes yes yes" \
+  "$(p=$(job_plist 600 /usr/bin:/bin daemon)
+     { grep -qF "<key>UserName</key><string>$(id -un)</string>" <<<"$p" && echo yes
+       grep -qF "<key>HOME</key><string>$HOME</string>" <<<"$p" && echo yes
+       grep -qF "<array><string>/bin/bash</string><string>$HOME_DIR/bin/foreman.sh</string><string>tick</string></array>" <<<"$p" && echo yes; } | paste -sd' ' -)"
+expect "the login session's agent names no user"  "0"  "$(job_plist 600 /usr/bin:/bin | grep -c UserName)"
+if command -v plutil >/dev/null; then
+  expect "both are valid plists"  "ok ok"  "$(for k in agent daemon; do job_plist 600 /bin "$k" > "$tmp/job.plist"; plutil -lint -s "$tmp/job.plist" >/dev/null && echo ok; done | paste -sd" " -)"
+fi
+daemon_install() { # -> what install_daemon prints for a user who can't sudo, and whether it wrote the plist where launchd reads it
+  (
+    sudo() { return 1; }; launchctl() { return 1; }
+    DAEMON_PLIST="$tmp/LaunchDaemons/$LABEL.plist"
+    install_daemon 600 /usr/bin:/bin
+    [ -e "$DAEMON_PLIST" ] && echo "written" || echo "not written"
+  )
+}
+mkdir -p "$HOME_DIR"
+out=$(daemon_install)
+expect "without sudo, install prints the commands to run as an admin" "yes yes not written" \
+  "$(grep -qF "sudo install -m 644 -o root -g wheel $HOME_DIR/$LABEL.plist $tmp/LaunchDaemons/$LABEL.plist" <<<"$out" && echo yes) $(grep -qF "sudo launchctl bootstrap system $tmp/LaunchDaemons/$LABEL.plist" <<<"$out" && echo yes) $(tail -n 1 <<<"$out")"
+expect "and stages the plist they install"  "yes"  "$(grep -qF '<key>UserName</key>' "$HOME_DIR/$LABEL.plist" && echo yes)"
+out=$( ( sudo() { return 1; }; launchctl() { return 0; }; DAEMON_PLIST="$HOME_DIR/$LABEL.plist"; install_daemon 600 /usr/bin:/bin ) )
+expect "once it's loaded and unchanged, it asks for nothing"  "no"  "$(grep -q sudo <<<"$out" && echo yes || echo no)"
 
 # ---- the tick lock (#899) ----
 echo "the tick lock"
@@ -2621,22 +2746,17 @@ expect "an exit leaves a lock another process holds"            "$LIVE"      "$(
 rm -rf "$LOCK"; ln -s $$ "$LOCK"; release_lock
 expect "and removes its own"                                    "no"         "$([ -L "$LOCK" ] && echo yes || echo no)"
 
-# ---- the shots worktree and killed jobs (#899) ----
-echo "shots and killed jobs"
+# ---- what the shots left here before #1010, and killed jobs (#899) ----
+echo "shots leftovers and killed jobs"
 
-rm -rf "$JOBS" "$WORKTREES"; mkdir -p "$JOBS/shots-60" "$WORKTREES/shots-60"
-echo "$LIVE" > "$JOBS/shots-60/pid"
+# The shots and the iOS lane ran here until #1010. Their folders are no
+# job's, even with a live pid in them, and go at the next tick.
+rm -rf "$JOBS" "$WORKTREES"; mkdir -p "$JOBS/shots-60" "$JOBS/ios-lane" "$WORKTREES/shots-60"
+echo "$LIVE" > "$JOBS/shots-60/pid"; echo "$LIVE" > "$JOBS/ios-lane/pid"
 sweep() { ( gh() { :; }; rm_worktree() { echo "$1"; }; log() { :; }; cleanup_worktrees ) | paste -sd' ' -; }
-expect "cleanup leaves a running shots worktree alone"          ""         "$(sweep)"
-expect "and a shots run isn't a job"                            ""         "$(running_jobs "$FB_BOARD")"
-echo "$DEAD" > "$JOBS/shots-60/pid"
-expect "once its process has gone, cleanup removes it"          "shots-60" "$(sweep)"
-expect "a dead shots run isn't a killed job, and is cleared"    "gone"     "$( (job_died() { echo died; }; running_jobs "$FB_BOARD"); [ -d "$JOBS/shots-60" ] && echo kept || echo gone)"
-# fix_shots holds shots-<pr> around fix_shots_run, whose early returns can't leave it behind.
-held=$( ( disk_ok() { :; }; lane_wait() { :; }; ios_tidy() { :; }; lane_release() { :; }
-  fix_shots_run() { cat "$JOBS/shots-$1/pid"; return 0; }
-  fix_shots 61 9 foreman/9-x "$tmp/none.json" ) )
-expect "fix_shots holds shots-<pr> with its pid while it runs"  "$$ no"    "$held $([ -d "$JOBS/shots-61" ] && echo yes || echo no)"
+expect "an old shots or lane folder isn't a job, and is cleared" "gone gone" \
+  "$( (job_died() { echo died; }; running_jobs "$FB_BOARD"); for d in shots-60 ios-lane; do [ -d "$JOBS/$d" ] && echo kept || echo gone; done | paste -sd' ' -)"
+expect "then cleanup removes the old shots worktree"            "shots-60" "$(sweep)"
 
 KILL_BOARD=$(jq -c '.items.nodes += [
   {id:"I50", status:{name:"In progress"}, content:{__typename:"Issue", number:50, state:"OPEN"}},

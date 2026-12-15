@@ -56,7 +56,7 @@ GitHub any more: `feedback.yml` and the `feedback/*` branches are retired.
   it's live, from the PR's **Try it** section. The operator leaves
   `control-room-review` findings on these PRs to the foreman.
 
-When the Mac mini is off, reports wait. There's no hosted fallback.
+When the foreman's Mac is off, reports wait. There's no hosted fallback.
 
 ## Fix shots
 
@@ -110,19 +110,31 @@ route reaches, data that isn't in the sample), write
 
 ### How it's captured
 
-After the run, the foreman runs `src/marketing/fix-shots.ts` on the Mac
-mini: `capture --as after` with the branch's `src/ios`, `--as before` with
-main's (the scripts stay main's), then `report`. The PNGs and GIFs go to
-`feedback-assets` under `fixes/<issue>/<sha>/`, in a commit added on top
-(never forced). The table sits between `<!-- fix-shots:start/end -->`
-markers inside **Try it**, with the plan saved in a hidden comment.
+After the run, the foreman saves the plan in the PR's **Try it**, in a
+hidden comment between `<!-- fix-shots:start/end -->` markers, under
+"Queued: **Actions → Fix shots** takes them on `nylon-mac`." It then
+dispatches `.github/workflows/fix-shots.yml` for the PR's head (#1010). The
+foreman's own Mac takes no shots.
+
+The workflow runs `src/marketing/fix-shots.ts` on `nylon-mac`, in a checkout
+of `main`: `capture --as after` with the branch's `src/ios`, `--as before`
+with main's (the scripts stay main's), then `report`. Mac shots run in the
+runner's VM. The PNGs and GIFs go to `feedback-assets` under
+`fixes/<issue>/<sha>/`, in a commit added on top (never forced). The table
+replaces the queued section, with the plan still in its hidden comment and
+a link to the run's log under it. Its shell is `.github/scripts/fix-shots.sh`
+(README, "Neon").
 
 - **It's best-effort,** like the marketing captures (see the
   `marketing-screenshots` skill): a shot or video that fails reads "not
-  captured", and the PR says how many and where the log is. Never make it
-  fail the run. A video also needs `ffmpeg` on the PATH; the raw
+  captured", and the note says how many. Never make it fail the run or a
+  PR's checks. A video also needs `ffmpeg` on the runner's PATH; the raw
   recordings are deleted once the GIF is made.
-- **Retakes:** a review round that changes `src/ios` retakes the shots and
-  video from the saved plan, and so does `foreman.sh shots <pr>`.
+- **The merge waits for it:** while a `Fix shots` run for the PR's head is
+  queued or running, up to 90 minutes. How it ended doesn't matter.
+- **Retakes:** any push that changes `src/ios` on a PR with a saved plan
+  (a review round's, the operator's, the owner's) reaches the workflow's
+  `retake` job. It dispatches a new run when `src/ios` changed since the
+  commit the table shows. `foreman.sh shots <pr>` dispatches one by hand.
 - The simulator helpers it shares with `generate.ts` live in
   `src/marketing/simulator.ts`.
