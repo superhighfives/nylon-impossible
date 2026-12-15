@@ -2,8 +2,11 @@
 
 The foreman turns the **Nylon** project board, and the owner's feedback
 reports, into pull requests without a local session, and runs the routines
-(below). It runs on the owner's always-on Mac mini (later a MacStadium
-Mac) as a launchd job, every 10 minutes.
+(below). It runs as a launchd job every 10 minutes: on the owner's
+always-on Mac mini, and next on `n1`, the MacStadium Mac, as its own
+`foreman` user with nobody logged in ("Running it"). It takes no
+screenshots and runs no simulator: the Apple jobs run in Actions on
+`nylon-mac` ("Neon").
 
 It acts on GitHub as its own machine account, `nylon-foreman` (below), so
 the PR history shows who did what.
@@ -74,11 +77,8 @@ background and returns.
   gets the same and goes to Ideas, and its marker is cleared. An item In
   progress with no job folder is left alone: the owner's own sessions put
   items there too.
-- **Shots.** Before/after shots hold `~/.foreman/jobs/shots-<pr>/` while
-  they run, so a tick's tidy leaves their worktree alone. They run inside a
-  build, a triage or a tick, so they don't count as a job.
 - **The tick lock.** `~/.foreman/lock` is a symlink to the pid of the tick,
-  or of the manual build, triage, shots or routine, that's running. It's made
+  or of the manual build, triage or routine, that's running. It's made
   with its pid in one step, so it's never there without one, and it's busy
   while that pid is alive. A stale one is broken under `~/.foreman/lock.break`
   (a link to the breaker's pid), so two takers can't both break it, and an
@@ -242,139 +242,88 @@ Feedback PRs are ordinary `foreman/*` PRs: the same rounds and gate.
 
 A build or triage that changes the Apple app leaves `.fix-shots/plan.json`
 (the `feedback-flow` skill): the `-NylonScreen` routes that show the change.
-After the run, the foreman captures them here with
-`src/marketing/fix-shots.ts`, warm simulators and all:
+The foreman takes no shots itself (#1010). After the run it:
 
-- in a detached checkout of `main`: `capture --as after` with the branch's
-  `src/ios`, then `--as before` with main's, each side at most 45 minutes,
-  in the iOS lane (below), with DerivedData in `~/.foreman/derived`;
-- the images go to `feedback-assets` under `fixes/<issue>/<sha>/`, in one
-  commit built from tree objects (the clone never downloads the branch) and
-  pushed on top, never forced;
-- `report`'s table goes into the PR's **Try it** section between
-  `<!-- fix-shots:start/end -->` markers, replacing any earlier one.
+- saves the plan in the PR's **Try it**, between
+  `<!-- fix-shots:start/end -->` markers, in a section that reads "Queued:
+  **Actions → Fix shots** takes them on `nylon-mac`." The plan is in a
+  hidden comment there;
+- dispatches `.github/workflows/fix-shots.yml` with the PR's number and head
+  commit.
 
-It's best-effort. A shot that fails reads "not captured", and the PR says how
-many failed and where the log is (`~/.foreman/logs/shots-<pr>-*.log`). Nothing
-here can fail the build. Any push that changes `src/ios` retakes them from
-the plan saved in the PR body, whoever made it: a review round retakes them
-straight after its push, and for other pushes (the operator's, the owner's)
-the tick compares the head with the commit the shots show. That's once per
-head commit and one PR a tick, and `~/.foreman/shots/<pr>.checked` holds the
-head it last looked at. `foreman shots <pr>` retakes them by hand.
+The workflow ("Neon", below) takes the shots with
+`src/marketing/fix-shots.ts`, in a checkout of `main` with only the PR's
+`src/ios` swapped in, and puts the Before | After table in place of the
+queued section. A note under the table links the run's log. The images go to
+`feedback-assets` under `fixes/<issue>/<sha>/`, in one commit on top, never
+forced.
 
-## The iOS lane
+It's best-effort. A shot that fails reads "not captured", and the note says
+how many failed. A run that fails never fails a PR's checks or stops a merge.
+The merge gate waits while a run for the PR's head is queued or running, up
+to 90 minutes, so the merge alert's **Try it** has the table ("The merge
+gate").
 
-Only the before/after shots run here now, on the Mac mini, whose simulators
-and DerivedData stay warm. The UI tests and the marketing captures moved to
-the self-hosted Neon in December 2026 (#844, "Neon" below). The
-mini still isn't a GitHub Actions runner: the repo is public, and a runner
-here would run strangers' PRs on the machine that holds the token.
+**Retakes.** Any push that changes `src/ios` on a PR with a saved plan
+retakes them, whoever made it (a review round, the operator, the owner). The
+workflow's `retake` job runs on the push, compares the head with the commit
+the table shows, and dispatches a run for the head if `src/ios` changed. It
+always passes in seconds. `foreman shots <pr>` dispatches a run for the PR's
+head by hand.
 
-**One at a time.** Fix-shots runs hold one lock, `~/.foreman/jobs/ios-lane/`
-(a pid, like the build jobs'), as a review round's retake and the tick's can
-overlap. It doesn't count toward `FOREMAN_MAX_JOBS` or the PR limit.
-Fix-shots waits up to 30 minutes for the lane (`FOREMAN_LANE_WAIT`), then
-gives up best-effort, saying so in the PR's **Try it**.
+## Apple jobs
 
-**Disk.** Each kind keeps its own DerivedData in `~/.foreman/derived/`
-(`fix-shots-ios`, `fix-shots-mac`), so the second build is incremental.
-Nothing goes to `/tmp`.
-- After every fix-shots run, while `~/.foreman/derived` is over 15GB
-  (`FOREMAN_DERIVED_CAP_GB`), the least recently used folder goes. The
-  `ui-test` and `marketing` folders from before #844 go first, as nothing
-  uses them.
-- With under 10GB free (`FOREMAN_MIN_FREE_GB`), no fix-shots run starts: an
-  alert and an `ios_skipped` event, once a day, and the PR's **Try it** says
-  why.
+None run here any more. The UI tests and the marketing captures moved to
+`nylon-mac` in December 2026 (#844), and the before/after shots followed
+(#1010; "Neon" below). So the foreman's Mac needs no simulator, Tart, VM,
+Screen Recording grant or login session. It still isn't a GitHub Actions
+runner: the repo is public, and a runner there would run strangers' PRs on
+the machine that holds the token.
+
+**Disk.** Agents still build the apps.
 - Agents' xcodebuild runs (builds, triage, rounds, specs, routines) go in
   `~/.foreman/derived/wt-<worktree>`: `headless` sets
   `FOREMAN_DERIVED_DATA` to it, and the shared prompt rules say to pass it as
   `-derivedDataPath`. Without one, Xcode makes a ~4GB folder in its default
   DerivedData for each worktree path, which nothing deletes (#960). The
   folder goes with its worktree (`rm_worktree`, and each tick's cleanup
-  catches any whose worktree has gone). The 15GB cap doesn't count or prune
-  these, since an agent may be building in one.
-- With under 20GB free (`FOREMAN_WARN_FREE_GB`), each tick warns before the
-  lane stops: an alert and a `disk_low` event, once a day, naming the free
-  space and the size of Xcode's default DerivedData. The digest lists it.
-- The simulators stay created and are shut down after each run, and
-  `xcrun simctl delete unavailable` runs. `.xcresult` bundles go after 7 days.
-- The old `~/.foreman/worktrees/ios-lane` checkout goes in the first tick's
-  cleanup after #844, like any worktree with no open PR.
+  catches any whose worktree has gone). The same cleanup removes anything
+  else in `~/.foreman/derived`, such as the `fix-shots-ios` and
+  `fix-shots-mac` folders from before #1010.
+- With under 20GB free (`FOREMAN_WARN_FREE_GB`), each tick warns: an alert
+  and a `disk_low` event, once a day, naming the free space and the size of
+  Xcode's default DerivedData. The digest lists it.
+- What the shots left here before #1010 goes in the first tick after it:
+  `~/.foreman/jobs/ios-lane` and `shots-<pr>`, and the `shots-<pr>`
+  worktrees. `~/.foreman/bin/NylonCapture.app` (the capture helper) and the
+  Mac mini's `nylon-capture` VM stay until someone deletes them.
 
-### The capture helper: Screen Recording for the Mac shots
+### The Mac VM: Mac shots on `nylon-mac`
 
-Taking the Mac app's window (the Mac App Store set, and the Mac side of the
-before/after shots) needs the Screen Recording permission, and nothing in
-the launchd job's chain (the shim, `/bin/bash`, `bun`, `node`) has it, or
-should: a grant to `/bin/bash` would cover every bash script in the
-session. So one small app holds it alone (#875).
+The Mac shots need a logged-in session at 2×, and a headless Mac has
+neither. Its only screen is 1×, and ScreenCaptureKit fails while the session
+is locked (-3811). So they run in a macOS VM, whose own session is logged in
+at 2×. On `nylon-mac` it's the runner user's `nylon-capture` VM.
 
-- **What it is.** `capture-helper/` here: `main.swift` and an `Info.plist`,
-  built into `~/.foreman/bin/NylonCapture.app` (`FOREMAN_CAPTURE_HELPER`).
-  It takes a window number and a path, writes that window as a PNG with
-  ScreenCaptureKit (no shadow, like `screencapture -o`), and exits. No
-  network, no other windows, no UI (`LSBackgroundOnly`).
-- **How it runs.** `captureMacWindow` (`src/marketing/mac.ts`) starts it with
-  `open -W -n -g`, so LaunchServices makes it its own "responsible" process
-  and macOS checks the grant against the helper, not against the job that
-  started it. `-g` keeps it from taking focus, which would close the menu
-  bar panel. `open` passes back neither output nor exit status, so a failure
-  is one line in `<png>.error`. Without the helper (a local run on the
-  owner's Mac), it falls back to `screencapture`.
-- **Built and signed.** `foreman install` builds it with `swiftc` and signs
-  it with the Apple Development certificate in the login keychain (or one
-  named "Nylon Capture", or `FOREMAN_CAPTURE_IDENTITY`). macOS ties the grant
-  to the signature's designated requirement, which names the certificate,
-  not the binary, so a rebuild keeps the grant; an ad-hoc signature wouldn't.
-  An Apple Development certificate expires after about a year, and its
-  replacement is a new certificate, so the grant has to be given again then
-  (`foreman status` shows the ⚠️ line until it is). A capture that hangs
-  gives up after 45s, writing "timed out", before `open`'s 60s does.
-  It's rebuilt only when its source changes: `~/.foreman/capture-helper.sha`
-  holds the hash it was built from, and a tick after a merge that changed
-  it rebuilds it (only once `install` has put one there).
-- **Granting it, once.** At the mini or over Screen Sharing (not SSH): System
-  Settings → Privacy & Security → Screen & System Audio Recording, **+**,
-  then `~/.foreman/bin/NylonCapture.app` (⇧⌘G in the file dialog), and turn
-  it on.
-- **Checking it.** `foreman status` asks the helper itself (`--check`,
-  through `open`, so it answers for the helper even over SSH):
-  `capture helper: allowed`, or a ⚠️ line saying it's missing or not
-  allowed. Without the grant, every Mac capture fails with "the capture
-  helper has no Screen Recording permission: System Settings → Privacy &
-  Security → Screen & System Audio Recording". As before, a failed Mac
-  capture never holds the iPhone set back.
-
-### The Mac VM: Mac shots on a locked, headless mini
-
-The helper needs an unlocked session and a 2× screen, and the mini has
-neither: it stays locked (no auto-login, no passwordless account), and
-with no monitor its only screen is 1×. ScreenCaptureKit fails while the
-session is locked (-3811). So when there's a VM here, the Mac shots run in
-it. The VM's own session is logged in, and the host's lock doesn't reach it.
-
-- **How it runs.** Here, only for fix-shots when the plan has a Mac shot.
-  Neon starts its own VM the same way for `generate.ts --capture-mac`
-  ("Neon", below). `mac_vm_start` starts the VM with
-  `tart run --no-graphics` and waits up to 90s (`FOREMAN_MAC_VM_WAIT`) for
-  its guest agent. It then passes `NYLON_MAC_VM` and `NYLON_TART` to the
-  script. `src/marketing/mac.ts` then runs every step through
-  `tart exec`. It copies in the app and the window finder (compiled here,
-  as the guest has no Xcode), and the guest's own `screencapture` takes the
-  window. `ios_tidy` stops the VM after every iOS job, so it uses its 8GB of
-  memory only during a capture. With no patched Tart or no VM, the shots
-  run on this Mac, as before.
+- **How it runs.** `ios-captures.yml` (`generate.ts --capture-mac`) and
+  `fix-shots.yml` start the VM with `tart run --no-graphics` and wait up to
+  90s for its guest agent. They then pass `NYLON_MAC_VM` and `NYLON_TART` to
+  the script. `src/marketing/mac.ts` then runs every step through
+  `tart exec`. It copies in the app and the window finder (compiled on the
+  host, as the guest has no Xcode), and the guest's own `screencapture`
+  takes the window. Each job stops the VM at its end, so it uses its 8GB of
+  memory only during a capture. Without a patched Tart or a VM,
+  `fix-shots.yml` still passes the VM's name, so each Mac shot fails with
+  the reason; `ios-captures.yml` falls back to the host's screen.
 - **The 2× check.** Before the app is built or copied, `mac.ts` reads the
   guest's scale. At anything but 2×, each Mac shot fails with "the Mac VM …
   is at 1×, not 2×", and the run goes on (shots are best-effort). If the VM
   doesn't answer, each shot fails with "didn't answer"; the shots never fall
-  back to this Mac's locked screen. `foreman status` shows a `Mac VM:` line.
+  back to the host's locked screen.
 - **Why a patched Tart.** Tart's points mode copies the density of the
   host's main screen, which is 1× when it's headless. Its pixels mode is
   fixed at 72 ppi, which is also 1×. The patch makes pixels mode read
-  `TART_DISPLAY_PPI`, and the foreman starts the VM at 220, a Retina
+  `TART_DISPLAY_PPI`, and the workflows start the VM at 220, a Retina
   density. The guest then runs at 2× on a 2880×1800 display, whatever is
   plugged in. The VM has no internet. Only the host reaches it, and its
   login is the base image's `admin`/`admin`.
@@ -390,7 +339,7 @@ it. The VM's own session is logged in, and the host's lock doesn't reach it.
      `"2.42.0"`. A build from source otherwise calls itself `SNAPSHOT`, and
      the guest agent then never answers: every `tart exec` hangs.
   5. `swift build -c release --product tart`, then put the binary in
-     `~/.local/tart/tart.app/Contents/MacOS/` (`FOREMAN_TART`), with
+     `~/.local/tart/tart.app/Contents/MacOS/` (the workflows' `TART_PATH`), with
      `Resources/Info.plist` as `Contents/Info.plist`.
   6. Sign it:
      `codesign --sign - --entitlements Resources/tart-dev.entitlements --force ~/.local/tart/tart.app`.
@@ -398,18 +347,20 @@ it. The VM's own session is logged in, and the host's lock doesn't reach it.
   After a Tart update, rebuild it the same way. A VM started by any other
   Tart is 1×, and the 2× check says so.
 
-### Neon: UI tests and marketing captures (#844)
+### Neon: UI tests, marketing captures and before/after shots (#844, #1010)
 
-The UI tests and the marketing captures run in GitHub Actions on `nylon-mac`,
-a self-hosted runner on a MacStadium Mac mini (M1, 16GB, 1TB). It isn't the
-owner's machine and holds no foreman token. The foreman doesn't run them any
-more, posts no `foreman/ios-ui-test` status, and doesn't push
+The UI tests, the marketing captures and the before/after shots run in
+GitHub Actions on `nylon-mac`, a self-hosted runner on a MacStadium Mac mini
+(M1, 16GB, 1TB). The runner holds no foreman token. The foreman doesn't run
+them any more, posts no `foreman/ios-ui-test` status, and doesn't push
 `marketing-ios`.
 
 - **Who runs there.** The runner's only custom label is `nylon-mac`, never
   bare `self-hosted` (#541). Every job on it has an `if:` that allows only
   `main`'s pushes, hand runs, `ios-release.yml`'s call, and same-repo PRs by
-  the owner or `nylon-foreman`, as the foreman's lane did. A fork's PR can
+  the owner or `nylon-foreman`, as the foreman's lane did. A dispatched
+  `fix-shots.yml` run has no PR in its event, so its `check` job reads the
+  PR from the API and applies the same rule first. A fork's PR can
   change the workflow file itself, so the repo also requires approval for
   fork PR workflows from all outside contributors.
 - **One job at a time.** London (`superhighfives/london`) shares the Mac
@@ -423,7 +374,8 @@ more, posts no `foreman/ios-ui-test` status, and doesn't push
   as the same user, since `/Users/Shared` won't let one user remove
   another's lock.
 - **Warm, not dirty.** Every job starts from a clean checkout. DerivedData
-  is in `~/nylon-derived/<job>` (`ui-test`, `captures-ios`, `captures-mac`),
+  is in `~/nylon-derived/<job>` (`ui-test`, `captures-ios`, `captures-mac`,
+  `fix-shots-ios`, `fix-shots-mac`),
   and after each job the least recently used folder goes while the total is
   over 30GB (`neon-derived`, also installed by superhighfives/neon), with the size in the log.
   The UI tests' simulator, `Nylon CI iPhone`, stays booted between jobs.
@@ -457,8 +409,30 @@ more, posts no `foreman/ios-ui-test` status, and doesn't push
   fresh isn't pushed, and the run fails with each stale shot named;
   `marketing.yml` is still dispatched, to publish the web shots with the
   last good iOS set.
-- **By hand.** Actions → Test iOS UI, or Capture iOS marketing shots → Run
-  workflow.
+- **Before/after shots** (`fix-shots.yml`, #1010; "Before/after shots",
+  above). Dispatched with a PR number and its head commit, by the foreman
+  after a build, by `foreman shots <pr>`, and by the workflow's own
+  `retake` job.
+  - `check`, on `ubuntu-latest`, reads the PR and its saved plan.
+  - `capture` takes the lock. It checks out `main`, swaps in only the PR's
+    `src/ios` (and, for a video, the branch's `Nylon ImpossibleUITests` on
+    both sides), and takes the after side first. Mac shots run only in the
+    VM, and DerivedData comes from `neon-derived use fix-shots-ios` and
+    `fix-shots-mac`. It holds no write token: it uploads the images and
+    `report`'s table as an artifact.
+  - `publish`, on `ubuntu-latest`, pushes the images to `feedback-assets`
+    from a blobless checkout, so none of that branch's images are
+    downloaded. It then splices the table into the PR.
+  - Runs are grouped per PR, and a newer head cancels an older run. Each
+    run is named "Fix shots for #<pr> at <sha>", which is how the merge
+    gate finds it.
+  - `retake` runs on a PR push that touches `src/ios`, for the same PRs as
+    `ui-test`. It's the only job in a PR's checks, so a PR's copy of the
+    workflow never runs on the Mac. The shell for all four jobs is
+    `.github/scripts/fix-shots.sh`, and `test.sh` tests it. A video needs
+    `ffmpeg` on the runner user's PATH, or it reads "not captured".
+- **By hand.** Actions → Test iOS UI, Capture iOS marketing shots, or Fix
+  shots → Run workflow.
 
 **Setting it up, once** (the owner):
 
@@ -466,8 +440,8 @@ more, posts no `foreman/ios-ui-test` status, and doesn't push
    for local sessions.
 2. Check the macOS version. Install Xcode 27
    (`.github/scripts/require-xcode-27.sh` checks it), the iOS 27 simulator
-   runtime, Bun, Node, and the patched Tart with its `nylon-capture` VM
-   ("The Mac VM", above).
+   runtime, Bun, Node, `ffmpeg` (for the before/after videos), and the
+   patched Tart with its `nylon-capture` VM ("The Mac VM", above).
 3. Turn on automatic login for the runner's account, so its session and the
    runner come back after a reboot.
 4. Settings → Actions → General: require approval for fork PR workflows from
@@ -575,7 +549,8 @@ is 🟡 or 🔴 on the head commit:
   unresolved threads as the prompt.
 - It fixes what's right and replies where it disagrees, then pushes. The
   push brings a fresh review, and the next round starts from that. If the
-  push changed `src/ios`, the before/after shots are retaken.
+  push changed `src/ios`, `fix-shots.yml`'s `retake` takes the before/after
+  shots again, as for anyone's push.
 - The PR gets a `fix-round:N` label for each round.
 - Each review gets one round at most. The last answered id is kept in
   `~/.foreman/rounds/<pr>`, as `handed:<id>` once it's waiting on you.
@@ -745,6 +720,11 @@ hold:
 - the latest `control-room-review` review is for the head commit and is 🟢.
   🟡 "approved with comments" doesn't count;
 - there are no unresolved review threads started by the owner;
+- no `Fix shots` run for the head commit is queued or running, unless it was
+  created over 90 minutes ago. How it ended doesn't matter: a run that
+  failed doesn't stop the merge, and after 90 minutes the PR merges without
+  its table. The run's name ("Fix shots for #<pr> at <sha>") says which PR
+  and head it's for;
 - it touches no **guarded area**. The check diffs with `--no-renames`, so
   moving a file out of a guarded path counts as touching it. The areas:
   - anything under `.github/` (workflows, including the ones that review and
@@ -769,15 +749,17 @@ comment and an alert, and waits for you. The comment points to CLAUDE.md's
 `scripts/foreman/test.sh` (`bun run foreman:test`) runs the gate against a
 throwaway repo with `gh` stubbed: renames, deletes, every guarded path, each
 way the gate has to wait, stalls, the spec check, a settled spec's move to Ready,
-feedback intake (whose `auto-fix` counts) and triage's outcomes, the shots'
-place in the PR body and their push to `feedback-assets`, the token's
-expiry, and the routines: schedules either side of each time, the off
-switches and pause, the PR limit, the Sentry and scout filing rules, the
-dispatch, retaking shots after a push, closing superseded dependabot PRs, the
+feedback intake (whose `auto-fix` counts) and triage's outcomes, the token's
+expiry and Claude's sign-in, and the routines: schedules either side of
+each time, the off switches and pause, the PR limit, the Sentry and scout
+filing rules, the dispatch, closing superseded dependabot PRs, the
 `waiting-on-owner` label, the digest's sections from a fixture
-`events.jsonl`, the wait for `ui-test-ok`, and the iOS lane: that it no
-longer runs UI tests or captures, the DerivedData cap and the free-space
-refusal. CI runs it whenever `scripts/foreman/` changes.
+`events.jsonl`, the wait for `ui-test-ok`, and that no Apple job runs here.
+For the shots it covers both sides: the foreman's queued section and
+dispatch, the gate's wait, and `fix-shots.sh`'s trust check, swap, retake
+decision and push to `feedback-assets`, and each job's token in
+`fix-shots.yml`. CI runs it whenever `scripts/foreman/`,
+`.github/scripts/fix-shots.sh` or `fix-shots.yml` changes.
 The tests for Neon's lock and DerivedData scripts are in superhighfives/neon.
 
 ## What it trusts
@@ -786,10 +768,10 @@ The repo is public, so:
 
 - The foreman **polls**. It isn't a self-hosted runner, so nothing on GitHub
   can push work to the machine.
-- The iOS lane builds only the before/after shots of the foreman's own PRs,
-  with only their `src/ios`, inside `main`'s scripts. The UI tests and the
-  captures run on Neon, which isn't this machine and has no token
-  ("Neon").
+- It runs no app code of a PR's: the UI tests, the captures and the
+  before/after shots run on Neon, which isn't this machine and has no
+  foreman token ("Neon"). The shots there build only the PR's `src/ios`,
+  inside `main`'s scripts.
 - It only builds issues **opened by the owner or `nylon-foreman`** that are
   in Ready. `foreman build <n>` applies the same rule, and the spec check.
   `nylon-foreman`'s issues are the Sentry sweep's, which can carry
@@ -847,11 +829,34 @@ scripts/foreman/foreman.sh install           # copies itself to ~/.foreman/bin, 
 ~/.foreman/bin/foreman.sh tick --dry-run     # what the next tick would do
 ~/.foreman/bin/foreman.sh build 548          # build one issue now
 ~/.foreman/bin/foreman.sh triage 568         # triage one feedback report now
-~/.foreman/bin/foreman.sh shots 572          # retake a PR's before/after shots
+~/.foreman/bin/foreman.sh shots 572          # dispatch fix-shots.yml for a PR's head
 ~/.foreman/bin/foreman.sh routine digest --dry-run  # what a routine would do (below)
 ~/.foreman/bin/foreman.sh logs -f
 ```
 
+**Where it runs.** `install` loads one of two launchd jobs, labelled
+`com.foreman.nylon-impossible`:
+
+- **With a login session** for this user (the Mac mini): a LaunchAgent in
+  `gui/<uid>`, as before #1010.
+- **With nobody logged in** (`n1`, as the `foreman` user): a LaunchDaemon,
+  `/Library/LaunchDaemons/com.foreman.nylon-impossible.plist`, with
+  `UserName` set to this user. It starts at boot, so a reboot after a macOS
+  update doesn't stop it. Writing it needs root once. `foreman` isn't an
+  admin, so `install` writes the plist to `~/.foreman/` and prints the two
+  `sudo` commands for an admin to run. `launchctl print
+  system/com.foreman.nylon-impossible` shows it, and `status` says which
+  job is loaded. Run `install` again after changing `--interval` or the
+  tools' PATH, and run the commands it prints.
+
+`foreman` runs on `n1` as its own macOS user, not as the runners' user, so
+the runners' jobs can't read its tokens. It has no keychain and no GUI login,
+and must not get either: Claude moves its login into a writable keychain,
+and that keychain locks at every reboot.
+
+The job runs `/bin/bash ~/.foreman/bin/foreman.sh tick`, with `PATH` (`gh`,
+`bun`, `claude`, and `node` when it's there, for the agents' tools) and
+`HOME` set.
 To stop it:
 
 - From the Mac: `foreman.sh pause` and `foreman.sh resume`.
@@ -894,18 +899,30 @@ digest fails and alerts.
 - Sending to `hi@charliegleason.com` without Workers Paid needs it verified
   under Email Routing → Destination addresses.
 
+**Claude's login.** Claude runs with the owner's own claude.ai login, so it
+has the claude.ai connectors and Remote Control. It isn't a
+`CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token` (#1010). On `n1`, sign
+in over SSH as `foreman` with `claude auth login`. With no keychain, Claude
+saves the login to `~/.claude/.credentials.json`. `install` refuses to run
+until `claude auth status` says it's signed in.
+- The login ends about four weeks after sign-in. Every tick reads
+  `claude auth status --text`. When the earliest day its "Sign-in ends" line
+  names is 3 days away or less, you get one Discord alert per sign-in, with
+  the command. `status` shows a `claude login:` line, with a ⚠️ by then.
+- **To renew it:** SSH in as the foreman's user and run `claude auth login`.
+
 **Setup and state:**
-- Claude's credentials come from the operator's shim
-  (`~/.config/operator/exec.sh`), so run `operator setup` and
-  `operator token` first, and put the machine account's token in place
-  (above).
-- Alerts use the operator's Discord webhook, if one is set. The watcher's
-  alerts use the same webhook, as a repo secret ("The watcher").
+- Put the machine account's token in place (above), and sign Claude in.
+  `operator` must be on PATH for dispatch; its jobs keep their own
+  credentials (`operator setup`).
+- Alerts use the operator's Discord webhook (`~/.config/operator/webhook`),
+  if one is set. The watcher's alerts use the same webhook, as a repo secret
+  ("The watcher").
 - Everything else lives in `~/.foreman`: a clone tracking `main`, the
-  worktrees, logs, `rounds/`, `specs/`, `verify/`, `waits/`, `feedback/`, `shots/`,
+  worktrees, logs, `rounds/`, `specs/`, `verify/`, `waits/`, `feedback/`,
   `routines/`, `dispatch/`, and `events.jsonl`, one line per merge, PR,
-  question, spec run, triage, set of shots, routine run or failure. The
-  daily digest reads `events.jsonl`.
+  question, spec run, triage, set of shots queued, routine run or failure.
+  The daily digest reads `events.jsonl`.
 - **It runs under macOS's `/bin/bash` 3.2**, so no associative arrays or
   other bash 4 features.
 
@@ -914,5 +931,9 @@ from `origin/main` to `~/.foreman/bin`, so a merged change takes effect on the
 next tick. The foreman can't merge changes to itself, because that's a
 guarded area.
 
-**Moving to MacStadium:** install on the new machine, then `uninstall` on the
-Mini. Nothing in the script is specific to the Mini.
+**Moving to MacStadium:** on `n1`, make the `foreman` user (no admin, no
+GUI login), put its GitHub token in place, sign Claude in, and run
+`install`. Have an admin run the `sudo` commands it prints. Then
+`uninstall` on the Mini. Nothing in the script is specific to the Mini.
+The operator CLI (superhighfives/dotfiles) needs the same LaunchDaemon
+change, in its own PR.

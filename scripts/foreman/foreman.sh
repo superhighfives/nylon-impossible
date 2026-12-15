@@ -6,13 +6,13 @@
 # landing images).
 # See scripts/foreman/README.md.
 #
-#   foreman install [--interval sec]   launchd job, every 10 minutes by default, and the capture helper
+#   foreman install [--interval sec]   launchd job, every 10 minutes by default; a LaunchDaemon with nobody logged in
 #   foreman uninstall
 #   foreman tick [--dry-run]           what the job runs
 #   foreman build <issue> [--dry-run]  build one issue now, ignoring the board
 #   foreman triage <issue> [--dry-run] triage one feedback report (or an issue the owner cleared) now
 #   foreman job build|triage <issue>   what a tick starts in the background
-#   foreman shots <pr>                 retake a PR's before/after shots from its saved plan
+#   foreman shots <pr>                 dispatch fix-shots.yml for a PR's head, from its saved plan
 #   foreman gate <pr>                  print the merge gate's verdict for a PR
 #   foreman routine <name> [--dry-run] run one routine now, ignoring its schedule
 #   foreman routine <name> off|on      turn one off or on, on this Mac
@@ -20,8 +20,8 @@
 #
 # It polls GitHub; GitHub never pushes work to this machine. The repo is
 # public, so that's what keeps fork PRs and strangers' issues away from a
-# logged-in Mac running Claude with bypassed permissions. It acts on GitHub as
-# its own machine account, never as the owner.
+# Mac running Claude with bypassed permissions. It acts on GitHub as its own
+# machine account, never as the owner.
 
 set -euo pipefail
 
@@ -41,7 +41,6 @@ WAIT_ALERT_SECONDS=7200 # how long a PR waits for the same reason before an aler
 PENDING_ALERT_SECONDS=43200 # the same, for `checks pending`
 RED_FLAG_SECONDS=3600 # how long a head commit's checks stay red before needs-decision
 IOS_TEST_WORKFLOW="Test iOS" # ios-test.yml: its failed jobs are re-run once per head commit
-SHOTS_TIMEOUT="${FOREMAN_SHOTS_TIMEOUT:-2700}" # seconds per side of the before/after shots
 ROUTINE_TIMEOUT="${FOREMAN_ROUTINE_TIMEOUT:-3600}" # seconds per model-driven routine run
 ROUTINES_ALL="dispatch sentry deps scout digest landing" # the order a tick considers them in
 MAX_SENTRY_ISSUES=5 # per night
@@ -49,18 +48,16 @@ MAX_SCOUT_ITEMS=5   # per week
 RECENTLY_CLOSED_DAYS=30 # a Sentry short ID in an issue closed this recently isn't filed again
 DIGEST_FROM="${FOREMAN_DIGEST_FROM:-foreman@superhighfives.com}" # the digest email's sender, as "Nylon foreman"
 DIGEST_TO="${FOREMAN_DIGEST_TO:-hi@charliegleason.com}"
-LANE_WAIT="${FOREMAN_LANE_WAIT:-1800}" # how long fix-shots waits for the iOS lane before giving up
-LANE_POLL="${FOREMAN_LANE_POLL:-15}"
-DERIVED_CAP_KB=$(( ${FOREMAN_DERIVED_CAP_GB:-15} * 1048576 )) # ~/.foreman/derived is pruned to this after each fix-shots run
-MIN_FREE_KB=$(( ${FOREMAN_MIN_FREE_GB:-10} * 1048576 ))       # no iOS job starts with less free than this
-WARN_FREE_KB=$(( ${FOREMAN_WARN_FREE_GB:-20} * 1048576 ))     # under this, each tick warns (once a day) before the lane stops
+WARN_FREE_KB=$(( ${FOREMAN_WARN_FREE_GB:-20} * 1048576 )) # under this, each tick warns (once a day)
+SHOTS_WORKFLOW=fix-shots.yml # takes the before/after shots on nylon-mac (#1010)
+SHOTS_WAIT=5400 # how long the gate waits for a queued or running shots run, in seconds
+LOGIN_WARN_DAYS=3 # an alert this many days before Claude's sign-in ends
 CF_ACCOUNT_ID="${FOREMAN_CF_ACCOUNT_ID:-1f12960834ae2c36ac08812df07167c2}" # Cloudflare Email Sending sends it
 # The column specs are argued in. The owner may rename it "Define" on the
 # board at any time, so each run reads which one it has (spec_column).
 SPEC_COL="Specced" SPEC_OLD="Specced"
 KINDS="feature fix refactor a11y test chore" # the kind:* labels
 WAITING_LABEL="waiting-on-owner" # derived each tick by waiting_pass; the owner never sets it
-HELPER_NO_PERMISSION="the capture helper has no Screen Recording permission: System Settings → Privacy & Security → Screen & System Audio Recording"
 HEARTBEAT_VAR=FOREMAN_HEARTBEAT # repo variable: when the last tick ran, as epoch seconds; watch.sh reads it
 
 HOME_DIR="${FOREMAN_HOME:-$HOME/.foreman}"
@@ -75,28 +72,22 @@ SPECS="$HOME_DIR/specs"   # per issue: the id of the owner's last comment a spec
 WAITS="$HOME_DIR/waits"   # per PR: when its current wait started, the head commit and the reason
 REDS="$HOME_DIR/reds"     # per PR: the head commit, then "retried" or "flagged" (red_checks)
 FEEDBACK="$HOME_DIR/feedback" # per issue: when the foreman triaged that report
-SHOTS="$HOME_DIR/shots"   # per PR: its shot plan and the images being captured
 ONCE="$HOME_DIR/once"     # markers for alerts that go out once
 ROUTINES="$HOME_DIR/routines" # per routine: when it last ran, and <name>.off to turn it off here
 DISPATCH="$HOME_DIR/dispatch" # per PR: an operator job dispatch started (was shepherd/)
 JOBS="$HOME_DIR/jobs"     # per issue: the pid of its build or triage, while one runs
-HELPER="${FOREMAN_CAPTURE_HELPER:-$HOME_DIR/bin/NylonCapture.app}" # the one program here with Screen Recording (#875)
-HELPER_STAMP="$HOME_DIR/capture-helper.sha" # the source the installed helper was built from
-TART="${FOREMAN_TART:-$HOME/.local/tart/tart.app/Contents/MacOS/tart}" # the patched Tart the Mac VM needs (README, "The Mac VM")
-MAC_VM="${FOREMAN_MAC_VM:-nylon-capture}" # the VM the Mac shots run in
-MAC_VM_WAIT="${FOREMAN_MAC_VM_WAIT:-90}"  # seconds for its guest agent to answer after it starts
-LANE="$JOBS/ios-lane"     # the pid holding the iOS lane: one fix-shots run at a time
-IOS="$HOME_DIR/ios"       # the lane's state: low-disk, while there's no room for fix-shots
-DERIVED="$HOME_DIR/derived" # DerivedData per kind of iOS job, kept warm under $DERIVED_CAP_KB; and wt-<worktree> per agent worktree, gone with it
+DERIVED="$HOME_DIR/derived" # wt-<worktree>: each agent worktree's DerivedData, gone with it (#960)
 XCODE_DERIVED="${FOREMAN_XCODE_DERIVED:-$HOME/Library/Developer/Xcode/DerivedData}" # Xcode's default, which nothing here should fill (#960)
 OPERATOR_PLISTS="${FOREMAN_OPERATOR_PLISTS:-$HOME/Library/LaunchAgents}" # where the operator's jobs live
 TOKEN_FILE="${FOREMAN_TOKEN_FILE:-$HOME_DIR/github-token}" # $AGENT's token, chmod 600
 CF_TOKEN_FILE="${FOREMAN_CF_TOKEN_FILE:-$HOME_DIR/cloudflare-email-token}" # Email Sending, for the digest; chmod 600
 LABEL=com.foreman.nylon-impossible
-PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
-SHIM="${FOREMAN_SHIM:-$HOME/.config/operator/exec.sh}" # resolves the Claude token; see `operator help`
-# Until `operator migrate` has run on this Mac, only pastor's shim exists.
-[ -x "$SHIM" ] || [ ! -x "$HOME/.config/pastor/exec.sh" ] || SHIM="$HOME/.config/pastor/exec.sh"
+PLIST="$HOME/Library/LaunchAgents/$LABEL.plist" # with a GUI session for this user (the Mac mini)
+DAEMON_PLIST="${FOREMAN_DAEMON_PLIST:-/Library/LaunchDaemons/$LABEL.plist}" # without one: it starts at boot, nobody logged in
+# Claude runs with the owner's own login, from ~/.claude/.credentials.json,
+# not a CLAUDE_CODE_OAUTH_TOKEN, so it keeps the claude.ai connectors and
+# Remote Control (#1010). `claude auth login` over SSH saves it there.
+CLAUDE_BIN="${FOREMAN_CLAUDE:-claude}"
 
 DRY=0
 
@@ -383,6 +374,12 @@ gate() { # pr -> "merge <head-sha>", "wait: <why>" or "guarded: <why>"
     --jq "[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not) | select(.comments.nodes[0].author.login == \"$OWNER\")] | length") \
     || { echo "wait: couldn't read review threads"; return; }
   [ "$open_threads" = 0 ] || { echo "wait: ${open_threads:-unknown} unresolved thread(s) from $OWNER"; return; }
+
+  # So the merge alert's "Try it" has the table. Its result doesn't count:
+  # the shots are best-effort.
+  local shots
+  shots=$(shots_wait "$pr" "$head") || { echo "wait: couldn't read the $SHOTS_WORKFLOW runs"; return; }
+  [ -z "$shots" ] || { echo "wait: $shots"; return; }
 
   git -C "$CLONE" fetch -q origin main "pull/$pr/head" || { echo "wait: fetch failed"; return; }
   local why
@@ -715,11 +712,8 @@ review_round() { # pr branch issue
   after=$(git -C "$CLONE" rev-parse "origin/$branch" 2>/dev/null || echo "$before")
   rm_worktree "round-$pr"
   if [ "$after" != "$before" ]; then
+    # fix-shots.yml's `retake` sees the push, as it sees anyone's.
     log "round $round on #$pr pushed ${after:0:7}"
-    # The shots in the PR show the app as it was; retake them if it changed.
-    if git -C "$CLONE" diff --name-only "$before" "$after" -- src/ios | grep -q .; then
-      retake_shots "$pr" "$issue" "$branch"
-    fi
   elif has_label "$pr" needs-decision; then
     log "round $round on #$pr asked for a decision"
     hand_over "$pr" "$issue" "$id" needs_decision "" "#$pr needs your decision: https://github.com/$OWNER/$REPO/pull/$pr"
@@ -1237,8 +1231,8 @@ build_rules() { # issue [tracked-issue] -> how a build checks, opens its PR and 
     printing \`FIX-SHOTS-GESTURE\` just before the gesture, and name it in
     the plan's \`videos\` (feedback-flow skill, "Videos"). Don't commit the
     plan, and don't capture anything: when you've finished, the foreman
-    takes before and after shots on this Mac and adds the table to the
-    **Try it** section.
+    saves the plan in the PR, and Actions (\`fix-shots.yml\`) takes before
+    and after shots and adds the table to the **Try it** section.
   - **Acceptance criteria:** each one from the issue, with the test or shot
     that shows it.
 - **Don't merge.** The foreman merges when the checks and the review allow
@@ -1282,7 +1276,7 @@ headless() { # timeout prompt [claude flag...] -> headless claude in the current
     return 2
   fi
   env "${HEADLESS_ENV[@]}" FOREMAN_DERIVED_DATA="$(worktree_derived "$(basename "$PWD")")" \
-    perl -e 'alarm shift; exec @ARGV' "$t" "$SHIM" claude -p "$@"
+    perl -e 'alarm shift; exec @ARGV' "$t" "$CLAUDE_BIN" -p "$@"
 }
 
 run_claude() { # dir log prompt [claude flag...] -> headless claude in dir, within the build timeout; its exit status
@@ -1408,10 +1402,7 @@ opened_pr() { # board_json issue branch dir -> 0 if the run opened a PR: it goes
   log "#$2 -> PR #$pr"; event pr_opened "$2" "$pr"
   set_status "$1" "$2" "In review" || true
   install_operator "$pr" "$4" || log "operator install failed for #$pr"
-  if [ -s "$4/.fix-shots/plan.json" ]; then
-    mkdir -p "$SHOTS"; cp "$4/.fix-shots/plan.json" "$SHOTS/$pr.json"
-    fix_shots "$pr" "$2" "$3" "$SHOTS/$pr.json"
-  fi
+  [ ! -s "$4/.fix-shots/plan.json" ] || queue_shots "$pr" "$2" "$4/.fix-shots/plan.json"
   return 0
 }
 
@@ -1835,13 +1826,14 @@ tracking_issue() { # board_json issue outside-report spec-dir -> a new issue of 
 
 # ---- before/after shots ------------------------------------------------------
 # For Apple changes: the build leaves .fix-shots/plan.json (the -NylonScreen
-# routes that show it, and a UI test to record for an interaction), and
-# src/marketing/fix-shots.ts captures them here, with main's src/ios and then
-# the branch's. The images go on the orphan feedback-assets branch, which is
-# only ever added to: never rebased, forced or merged. Best-effort throughout: a failed capture is reported in the PR,
-# never fatal.
+# routes that show it, and a UI test to record for an interaction). The
+# foreman saves it in the PR body and dispatches $SHOTS_WORKFLOW, which takes
+# the shots on nylon-mac and puts the table in "Try it" (#1010); its `retake`
+# job takes them again after a push that changes src/ios. Nothing here
+# captures anything. Best-effort throughout: a run that fails never stops a
+# merge.
 
-saved_plan() { # PR body (stdin) -> the shot plan fix-shots' report saved in it, or nothing
+saved_plan() { # PR body (stdin) -> the shot plan saved in it, or nothing
   perl -0777 -ne 'print $1 if /<!-- fix-shots:plan (.*?) -->/s'
 }
 
@@ -1853,331 +1845,74 @@ splice_shots() { # section, then a PR body (stdin) -> the body with the section 
     else { s/\s*\z/\n\n## Try it\n\n$block\n/ }'
 }
 
-put_tree() { # commit path tree -> the commit's root tree with <path> set to <tree>
-  # Built from tree objects alone, so nothing on feedback-assets is
-  # downloaded or checked out.
-  local base="$1" path="$2" tree="$3" dir name at
-  while :; do
-    case "$path" in */*) dir="${path%/*}" name="${path##*/}" ;; *) dir="" name="$path" ;; esac
-    at="$base:$dir"
-    tree=$({ if [ "$(git -C "$CLONE" cat-file -t "$at" 2>/dev/null)" = tree ]; then
-               git -C "$CLONE" ls-tree "$at" | awk -F'\t' -v n="$name" '$2 != n'
-             fi
-             printf '040000 tree %s\t%s\n' "$tree" "$name"; } | git -C "$CLONE" mktree --missing) || return 1
-    [ -n "$dir" ] || break
-    path="$dir"
-  done
-  echo "$tree"
+dispatch_shots() { # pr -> $SHOTS_WORKFLOW dispatched for the PR's head; non-zero if it couldn't be
+  local head
+  head=$(gh pr view "$1" -R "$OWNER/$REPO" --json headRefOid --jq .headRefOid) || return 1
+  [[ "$head" =~ ^[0-9a-f]{40}$ ]] || return 1
+  gh workflow run "$SHOTS_WORKFLOW" -R "$OWNER/$REPO" --ref main -f pr="$1" -f sha="$head" >/dev/null || return 1
+  log "#$1: $SHOTS_WORKFLOW dispatched for ${head:0:7}"
 }
 
-push_shots() { # dir-of-images path-on-branch message -> one commit adding its PNGs and GIFs to feedback-assets; non-zero if it couldn't
-  local src f leaf tree parent commit try
-  src=$(cd "$1" && pwd) || return 1
-  leaf=$(for f in "$src"/*.png "$src"/*.gif; do
-           [ -e "$f" ] || continue
-           printf '100644 blob %s\t%s\n' "$(git -C "$CLONE" hash-object -w "$f")" "$(basename "$f")"
-         done | git -C "$CLONE" mktree) || return 1
-  # The API commits reports here too, so a rejected push means fetch and try
-  # again on top. Never forced.
-  for try in 1 2 3; do
-    git -C "$CLONE" fetch -q origin "+refs/heads/feedback-assets:refs/remotes/origin/feedback-assets" || return 1
-    parent=$(git -C "$CLONE" rev-parse -q --verify "refs/remotes/origin/feedback-assets^{commit}") || return 1
-    tree=$(put_tree "$parent" "$2" "$leaf") || return 1
-    commit=$(git -C "$CLONE" commit-tree "$tree" -p "$parent" -m "$3") || return 1
-    git -C "$CLONE" push -q origin "$commit:refs/heads/feedback-assets" 2>/dev/null && return 0
-    log "push to feedback-assets rejected (try $try)"
-  done
-  return 1
-}
-
-UI_TESTS="src/ios/Nylon Impossible/Nylon ImpossibleUITests"
-
-fix_shots() { # pr issue branch plan-file -> a Before | After table in the PR's "Try it"; never fails the caller
-  local body why=""
-  dry && { log "would take before/after shots for #$1"; return 0; }
-  # One at a time, in the iOS lane: a review round's retake and the tick's can overlap.
-  if ! disk_ok; then why="the Mac mini is low on disk ($(cat "$IOS/low-disk" 2>/dev/null))"
-  elif ! lane_wait "shots $1" "$LANE_WAIT"; then why="the Mac mini's iOS lane was busy for $(( LANE_WAIT / 60 )) minutes"
-  fi
-  if [ -n "$why" ]; then
-    log "no before/after shots for #$1: $why"
-    body=$(gh pr view "$1" -R "$OWNER/$REPO" --json body --jq .body) || return 0
-    gh pr edit "$1" -R "$OWNER/$REPO" --body "$(splice_shots "### Before / after
-
-Not taken: $why. \`foreman shots $1\` on the Mac mini takes them.
-
-<!-- fix-shots:plan $(jq -c . "$4" 2>/dev/null | sed 's/</\\u003c/g; s/>/\\u003e/g') -->" <<<"$body")" >/dev/null || true
-    return 0
-  fi
-  # So a tick's cleanup_worktrees leaves shots-<pr> alone while it's in use.
-  # Here rather than inside fix_shots_run, whose early returns would leave it.
-  mkdir -p "$JOBS/shots-$1"; echo $$ > "$JOBS/shots-$1/pid"
-  fix_shots_run "$@" || true
-  rm -rf "${JOBS:?}/shots-$1"
-  ios_tidy
-  lane_release
-}
-
-fix_shots_run() { # pr issue branch plan-file -> fix_shots' work, inside the lane
-  local pr="$1" issue="$2" branch="$3" plan="$4" dir imgs out before after side sha path want got section body note="" vm=""
-  dir="$WORKTREES/shots-$pr"; imgs="$SHOTS/$pr"; out="$LOGS/shots-$pr-$(date +%Y%m%d-%H%M%S).log"
-  rm_worktree "shots-$pr"; rm -rf "${imgs:?}"; mkdir -p "$imgs"
-  git -C "$CLONE" fetch -q origin main "+refs/heads/$branch:refs/remotes/origin/$branch" \
-    || { log "couldn't fetch $branch for #$pr's shots"; return 0; }
-  if ! before=$(git -C "$CLONE" rev-parse origin/main) || ! after=$(git -C "$CLONE" rev-parse "origin/$branch"); then
-    log "couldn't find $branch for #$pr's shots"; return 0
-  fi
-  git -C "$CLONE" worktree add -q --detach "$dir" origin/main || { log "couldn't check out main for #$pr's shots"; return 0; }
-  (cd "$dir" && bun install --frozen-lockfile) >>"$out" 2>&1 || true
-  log "before/after shots for #$pr"; event shots "$issue" "$pr"
-  ! jq -e '.shots // [] | any(.device == "mac")' "$plan" >/dev/null 2>&1 || vm=$(mac_vm_start 2>>"$out")
-
-  # The capture scripts stay main's; each side swaps in only the app. The
-  # branch goes first: if time runs out, "after" is the side worth having.
-  # A video's UI test is usually new on the branch, so main's side runs the
-  # branch's UI tests against main's app.
-  tests=""; [ "$(jq '.videos // [] | length' "$plan" 2>/dev/null || echo 0)" -gt 0 ] && tests=$after
-  for side in after before; do
-    sha=$before; [ "$side" = after ] && sha=$after
-    (cd "$dir" && rm -rf src/ios && git checkout -q "$sha" -- src/ios \
-      && { [ -z "$tests" ] || { rm -rf "$UI_TESTS" && git checkout -q "$tests" -- "$UI_TESTS"; }; } && cd src/marketing \
-      && FIX_SHOTS_DERIVED_DATA_IOS="$(derived_for fix-shots-ios)" FIX_SHOTS_DERIVED_DATA_MAC="$(derived_for fix-shots-mac)" NYLON_CAPTURE_HELPER="$HELPER" \
-         NYLON_MAC_VM="$vm" NYLON_TART="$TART" \
-         env -u GH_TOKEN -u GITHUB_TOKEN perl -e 'alarm shift; exec @ARGV' "$SHOTS_TIMEOUT" \
-           ./node_modules/.bin/tsx fix-shots.ts capture --plan "$plan" --as "$side" --out "$imgs") >>"$out" 2>&1 \
-      || echo "capture --as $side failed" >>"$out"
-  done
-  want=$(( $(jq '(.shots // [] | length) + (.videos // [] | length)' "$plan" 2>/dev/null || echo 0) * 2 ))
-  got=$(find "$imgs" \( -name '*.png' -o -name '*.gif' \) | wc -l | tr -d ' ')
-  [ "$got" -ge "$want" ] || note="$((want - got)) of $want images weren't captured. Log on the Mac mini: \`$out\`."
-
-  path="fixes/$issue/${after:0:12}"
-  if [ "$got" -gt 0 ] && ! push_shots "$imgs" "$path" "Before/after for #$pr (#$issue)" >>"$out" 2>&1; then
-    # Don't link images that never reached the branch.
-    find "$imgs" \( -name '*.png' -o -name '*.gif' -o -name 'status-*.json' \) -delete
-    note="The shots were taken but couldn't be pushed to feedback-assets. Log on the Mac mini: \`$out\`."
-  fi
-  section=$(cd "$dir/src/marketing" && ./node_modules/.bin/tsx fix-shots.ts report --plan "$plan" --out "$imgs" \
-      --base "https://github.com/$OWNER/$REPO/blob/feedback-assets/$path" --before-sha "$before" --after-sha "$after" 2>>"$out") \
-    || section="### Before / after
-
-The table couldn't be made. Log on the Mac mini: \`$out\`.
-
-<!-- fix-shots:plan $(jq -c . "$plan" 2>/dev/null | sed 's/</\\u003c/g; s/>/\\u003e/g') -->"
-  [ -z "$note" ] || section="$section
-
-$note"
-  rm_worktree "shots-$pr"
-  body=$(gh pr view "$pr" -R "$OWNER/$REPO" --json body --jq .body) || { log "couldn't read #$pr to add its shots"; return 0; }
-  gh pr edit "$pr" -R "$OWNER/$REPO" --body "$(splice_shots "$section" <<<"$body")" >/dev/null \
-    || log "couldn't add the shots to #$pr"
-}
-
-retake_shots() { # pr issue branch -> fix_shots again, from the plan saved in the PR body
+queue_shots() { # pr issue plan-file -> the plan saved in the PR's "Try it", and the shots dispatched; never fails the caller
   local body plan
-  body=$(gh pr view "$1" -R "$OWNER/$REPO" --json body --jq .body) || return 0
-  plan=$(saved_plan <<<"$body")
-  [ -n "$plan" ] || return 0
-  mkdir -p "$SHOTS"; printf '%s\n' "$plan" > "$SHOTS/$1.json"
-  fix_shots "$1" "$2" "$3" "$SHOTS/$1.json"
+  dry && { log "would queue before/after shots for #$1"; return 0; }
+  plan=$(jq -c . "$3" 2>/dev/null) || { log "#$1's shot plan isn't JSON; no shots"; return 0; }
+  body=$(gh pr view "$1" -R "$OWNER/$REPO" --json body --jq .body) || { log "couldn't read #$1 to queue its shots"; return 0; }
+  # The plan goes in a hidden comment: the workflow reads it from there, and
+  # so does every retake. It's escaped, so nothing in it can end the comment.
+  gh pr edit "$1" -R "$OWNER/$REPO" --body "$(splice_shots "### Before / after
+
+Queued: [**Actions → Fix shots**](https://github.com/$OWNER/$REPO/actions/workflows/$SHOTS_WORKFLOW) takes them on \`nylon-mac\`.
+
+<!-- fix-shots:plan $(sed 's/</\\u003c/g; s/>/\\u003e/g' <<<"$plan") -->" <<<"$body")" >/dev/null \
+    || { log "couldn't save #$1's shot plan"; return 0; }
+  dispatch_shots "$1" || log "couldn't dispatch $SHOTS_WORKFLOW for #$1"
+  event shots "$2" "$1"
 }
 
-shots_sha() { # PR body (stdin) -> the branch commit its current shots show, or nothing
-  perl -0777 -ne 'if (/<!-- fix-shots:start -->(.*?)<!-- fix-shots:end -->/s) { my $b = $1;
-    print $1 if $b =~ /this branch at `?([0-9a-f]{7,40})/ }'
+pick_shots_wait() { # pr head, then `gh run list` JSON (stdin) -> "fix shots queued" or "running" for a run of that head under $SHOTS_WAIT old; nothing otherwise
+  # The run's name says which PR and head it's for (fix-shots.yml's
+  # run-name): a dispatched run's own head is main's.
+  jq -r --arg t "Fix shots for #$1 at $2" --argjson now "$(now)" --argjson max "$SHOTS_WAIT" '
+    [.[] | select(.displayTitle == $t and .status != "completed")
+         | select($now - (.createdAt | fromdateiso8601) < $max)]
+    | if length == 0 then empty
+      elif any(.[]; .status == "in_progress") then "fix shots running"
+      else "fix shots queued" end'
 }
 
-pr_issue() { sed -nE 's#^(foreman|feedback)/([0-9]+).*#\2#p' <<<"$1"; } # branch -> its issue number
-
-shots_pass() { # retakes one PR's shots if its app changed since they were taken, whoever pushed
-  local prs pr branch head body shot
-  # Review rounds retake after their own pushes; this catches the operator's
-  # and the owner's. Best-effort: nothing here fails the tick.
-  prs=$(gh pr list -R "$OWNER/$REPO" --state open --limit 100 --json number,headRefName,headRefOid,author,body 2>/dev/null) || return 0
-  while IFS=$'\t' read -r pr branch; do
-    [ -n "$pr" ] || continue
-    head=$(jq -r --argjson n "$pr" '.[] | select(.number == $n) | .headRefOid' <<<"$prs")
-    body=$(jq -r --argjson n "$pr" '.[] | select(.number == $n) | .body' <<<"$prs")
-    [ -n "$(saved_plan <<<"$body")" ] || continue
-    shot=$(shots_sha <<<"$body")
-    [ -n "$shot" ] || continue
-    case "$head" in "$shot"*) continue ;; esac
-    # Once per head commit, even if the retake fails.
-    [ "$(cat "$SHOTS/$pr.checked" 2>/dev/null)" = "$head" ] && continue
-    git -C "$CLONE" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null || continue
-    if dry; then
-      git -C "$CLONE" diff --name-only "$shot" "$head" -- src/ios 2>/dev/null | grep -q . \
-        && log "would retake #$pr's shots: src/ios changed since ${shot:0:7}"
-      continue
-    fi
-    mkdir -p "$SHOTS"; echo "$head" > "$SHOTS/$pr.checked"
-    git -C "$CLONE" diff --name-only "$shot" "$head" -- src/ios 2>/dev/null | grep -q . || continue
-    log "#$pr: src/ios changed since its shots (${shot:0:7}); retaking them"
-    retake_shots "$pr" "$(pr_issue "$branch")" "$branch"
-    return 0 # one a tick: each side can take $SHOTS_TIMEOUT
-  done < <(pick_agent_prs <<<"$prs")
-  return 0
+shots_wait() { # pr head -> pick_shots_wait's answer; non-zero if GitHub can't be read
+  local runs
+  runs=$(gh run list -R "$OWNER/$REPO" --workflow "$SHOTS_WORKFLOW" --event workflow_dispatch --limit 100 \
+           --json displayTitle,status,createdAt) || return 1
+  pick_shots_wait "$1" "$2" <<<"$runs"
 }
 
-# ---- the iOS lane ------------------------------------------------------------
-# The before/after shots run here on the Mac mini, whose simulators and
-# DerivedData stay warm. The UI tests and the marketing captures moved to the
-# self-hosted Neon (#844): ios-ui-test.yml and ios-captures.yml. The gate
-# waits for ios-ui-test.yml's last job, $UI_TEST_CHECK.
-#
-# One fix-shots run at a time. The lane is $LANE, a pid lock like the build
-# jobs'.
+# ---- the Apple jobs --------------------------------------------------------------
+# None run here any more. The UI tests and the marketing captures run on
+# nylon-mac (#844: ios-ui-test.yml, ios-captures.yml), and so do the
+# before/after shots (#1010: fix-shots.yml). The gate waits for
+# ios-ui-test.yml's last job, $UI_TEST_CHECK.
 
 UI_TEST_CHECK="ui-test-ok" # the check run ios-ui-test.yml reports on every PR
-IOS_SIMS=("Nylon Fix iPhone") # fix-shots.ts's, shut down after each run
-
-lane_busy() { # -> 0 while a live process holds the lane; clears a lock whose process has gone
-  [ -d "$LANE" ] || return 1
-  local pid; pid=$(cat "$LANE/pid" 2>/dev/null || true)
-  if [ -z "$pid" ]; then
-    # Taken a moment ago and its pid not written yet, or left by a crash.
-    [ -z "$(find "$LANE" -maxdepth 0 -mmin -1 2>/dev/null)" ] || return 0
-  elif kill -0 "$pid" 2>/dev/null; then
-    return 0
-  fi
-  rm -rf "$LANE"; return 1
-}
-
-lane_take() { # what -> 0 if this process now holds the lane
-  mkdir -p "$JOBS"
-  lane_busy && return 1
-  mkdir "$LANE" 2>/dev/null || return 1
-  echo "$$" > "$LANE/pid"; echo "$1" > "$LANE/what"
-}
-
-lane_wait() { # what seconds -> 0 once this process holds the lane; 1 if it's still busy after that long
-  local waited=0
-  until lane_take "$1"; do
-    [ "$waited" -lt "$2" ] || return 1
-    sleep "$LANE_POLL"; waited=$((waited + LANE_POLL))
-  done
-}
-
-lane_release() { # -> frees the lane if this process holds it
-  [ "$(cat "$LANE/pid" 2>/dev/null)" != "$$" ] || rm -rf "$LANE"
-  return 0
-}
 
 # ---- disk ----
 
 free_kb() { df -Pk "$HOME_DIR" | awk 'NR == 2 {print $4}'; }
 
-disk_ok() { # -> 0 if there's room for an iOS job; otherwise says so once a day, and leaves $IOS/low-disk for fix-shots' note
-  local free; free=$(free_kb) || free=""
-  case "$free" in ''|*[!0-9]*) return 0 ;; esac # can't tell: don't hold everything up
-  if [ "$free" -ge "$MIN_FREE_KB" ]; then rm -f "$IOS/low-disk"; return 0; fi
-  local note="$(( free / 1048576 ))GB free, under the $(( MIN_FREE_KB / 1048576 ))GB an iOS job needs"
-  log "not starting an iOS job: $note"
-  dry && return 1
-  mkdir -p "$IOS"; echo "$note" > "$IOS/low-disk"
-  if [ ! -e "$ONCE/ios-disk-$(ymd)" ]; then
-    event ios_skipped "" "" "$note"
-    once "ios-disk-$(ymd)" alert "the iOS lane is stopped: the Mac mini has $note. No before/after shots until there's room."
-  fi
-  return 1
-}
-
-disk_watch() { # each tick -> under $WARN_FREE_KB but not yet under $MIN_FREE_KB, says so once a day, before the iOS lane stops
+disk_watch() { # each tick -> under $WARN_FREE_KB, says so once a day
   local free; free=$(free_kb) || free=""
   case "$free" in ''|*[!0-9]*) return 0 ;; esac
   [ "$free" -lt "$WARN_FREE_KB" ] || return 0
-  [ "$free" -ge "$MIN_FREE_KB" ] || return 0 # disk_ok's alert says the lane has stopped
   [ ! -e "$ONCE/disk-low-$(ymd)" ] || return 0
-  local note="$(( free / 1048576 ))GB free; the iOS lane stops under $(( MIN_FREE_KB / 1048576 ))GB" xcode
+  local note="$(( free / 1048576 ))GB free" xcode
   # The usual culprit: Xcode's default DerivedData, which nothing here cleans.
   xcode=$(du -sk "$XCODE_DERIVED" 2>/dev/null | awk '{print $1}') || xcode=""
   case "$xcode" in ''|*[!0-9]*) ;; *) note="$note. Xcode's default DerivedData holds $(( xcode / 1048576 ))GB" ;; esac
   log "low on disk: $note"
   dry && return 0
   event disk_low "" "" "$note"
-  once "disk-low-$(ymd)" alert "the Mac mini is low on disk: $note ($XCODE_DERIVED)."
-}
-
-derived_prune() { # -> deletes the least recently used folders in $DERIVED until it's under $DERIVED_CAP_KB
-  [ -d "$DERIVED" ] || return 0
-  local d kb total=0 sizes=""
-  # Oldest first: each job touches its own folder when it starts. The names
-  # are the foreman's own (fix-shots-*, and ui-test and marketing from
-  # before #844), so ls is safe.
-  # An agent's wt-<worktree> isn't counted or pruned: it may be mid-build,
-  # and it goes with its worktree (rm_worktree, cleanup_worktrees).
-  # shellcheck disable=SC2045
-  for d in $(ls -1tr "$DERIVED"); do
-    [ -d "$DERIVED/$d" ] || continue
-    case "$d" in wt-*) continue ;; esac
-    kb=$(du -sk "$DERIVED/$d" | awk '{print $1}')
-    total=$((total + kb)); sizes="$sizes$d $kb"$'\n'
-  done
-  while read -r d kb; do
-    [ -n "$d" ] || continue
-    [ "$total" -gt "$DERIVED_CAP_KB" ] || break
-    rm -rf "${DERIVED:?}/$d"; total=$((total - kb))
-    log "removed DerivedData $d ($(( kb / 1024 ))MB): $DERIVED was over $(( DERIVED_CAP_KB / 1048576 ))GB"
-  done <<<"$sizes"
-}
-
-derived_for() { # kind -> its DerivedData folder, marked as just used
-  mkdir -p "$DERIVED/$1"; touch "$DERIVED/$1"; echo "$DERIVED/$1"
-}
-
-# ---- the Mac VM ----
-# The Mac shots run in a macOS VM when there's one here (README, "The Mac
-# VM"): the mini is locked and headless, and the VM's session is neither.
-# It runs only for a fix-shots plan with a Mac shot, and ios_tidy stops it
-# after every run. Neon's captures start their own (ios-captures.yml).
-
-mac_vm() { # -> 0 if the patched Tart and the VM are set up here
-  [ -x "$TART" ] && "$TART" get "$MAC_VM" >/dev/null 2>&1
-}
-
-mac_vm_start() { # -> the VM's name, for NYLON_MAC_VM; nothing without a VM here, and the shots run on this Mac, as before
-  mac_vm || return 0
-  # Passed on even if it doesn't start: each Mac shot then fails with the
-  # reason, rather than falling back to this Mac's locked 1× screen.
-  echo "$MAC_VM"
-  if [ "$("$TART" get "$MAC_VM" --format json 2>/dev/null | jq -r .State)" != running ]; then
-    # The density makes the guest 2× (README, "The Mac VM").
-    TART_DISPLAY_PPI=220 nohup "$TART" run --no-graphics "$MAC_VM" >>"$LOGS/mac-vm.log" 2>&1 &
-  fi
-  local waited=0
-  # exec fails at once while the VM boots, and hangs while its agent starts.
-  until perl -e 'alarm shift; exec @ARGV' 10 "$TART" exec "$MAC_VM" true >/dev/null 2>&1; do
-    if [ "$waited" -ge "$MAC_VM_WAIT" ]; then
-      log "the Mac VM $MAC_VM didn't answer in ${MAC_VM_WAIT}s; log: $LOGS/mac-vm.log" >&2; return 0
-    fi
-    sleep 5; waited=$((waited + 5))
-  done
-}
-
-mac_vm_stop() { # -> the VM stopped, if there's one here
-  mac_vm || return 0
-  "$TART" stop "$MAC_VM" >/dev/null 2>&1 || true
-}
-
-mac_vm_status() { # -> the VM's line for `status`
-  if [ ! -x "$TART" ]; then echo "Mac VM: none (no patched Tart at $TART), so Mac shots run on this Mac"
-  elif ! "$TART" get "$MAC_VM" >/dev/null 2>&1; then echo "Mac VM: ⚠️  no VM $MAC_VM, so Mac shots run on this Mac"
-  else echo "Mac VM: $MAC_VM, Tart $("$TART" --version 2>/dev/null)"
-  fi
-}
-
-ios_tidy() { # after every iOS job: our simulators shut down, the Mac VM stopped, unavailable ones deleted, DerivedData capped, old results gone
-  mac_vm_stop
-  if command -v xcrun >/dev/null; then
-    local udid
-    for udid in $(xcrun simctl list devices booted -j 2>/dev/null \
-                  | jq -r '.devices[][] | select(.name as $n | $ARGS.positional | index($n)) | .udid' --args "${IOS_SIMS[@]}"); do
-      xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true
-    done
-    xcrun simctl delete unavailable >/dev/null 2>&1 || true
-  fi
-  derived_prune
-  find "$LOGS" -maxdepth 1 \( -name 'ui-test-*.xcresult' -o -name 'ui-test-*.json' \) -mtime +7 -exec rm -rf {} + 2>/dev/null || true
+  once "disk-low-$(ymd)" alert "the foreman's Mac is low on disk: $note ($XCODE_DERIVED)."
 }
 
 # ---- routines ----------------------------------------------------------------
@@ -3236,9 +2971,8 @@ running_jobs() { # board_json -> the issues with a live job, one a line; handles
   for d in "$JOBS"/*; do
     [ -d "$d" ] || continue
     n=$(basename "$d")
-    [ "$d" != "$LANE" ] || continue # the iOS lane isn't a build, and doesn't count toward $MAX_JOBS
-    # Nor are a PR's before/after shots: they run inside its build or triage, or a tick.
-    case "$n" in shots-*) job_running "$n" || rm -rf "$d"; continue ;; esac
+    # Left by the iOS lane and the shots, which ran here until #1010.
+    case "$n" in ios-lane|shots-*) rm -rf "$d"; continue ;; esac
     if job_running "$n"; then echo "$n"; continue; fi
     # Its log lines go to the log, not into this list. Kept for the next tick
     # if GitHub can't be asked (or on a dry run), so it's handled once.
@@ -3347,9 +3081,15 @@ cleanup_worktrees() { # remove worktrees whose issue no longer has an open PR or
   done
   # A worktree that went some other way (by hand, or a crash) leaves its
   # agents' DerivedData behind: about 4GB each (#960).
-  for d in "$DERIVED"/wt-*; do
+  for d in "$DERIVED"/*; do
     [ -d "$d" ] || continue
-    n=$(basename "$d"); n=${n#wt-}
+    n=$(basename "$d")
+    case "$n" in
+      wt-*) n=${n#wt-} ;;
+      *) # fix-shots-ios and -mac, which ran here until #1010
+        dry && { log "would remove DerivedData $n"; continue; }
+        rm -rf "$d"; log "removed DerivedData $n: nothing here uses it"; continue ;;
+    esac
     [ ! -d "$WORKTREES/$n" ] || continue
     dry && { log "would remove DerivedData wt-$n (no worktree)"; continue; }
     rm -rf "$d"; log "removed DerivedData wt-$n: its worktree has gone"
@@ -3383,77 +3123,28 @@ power_check() { # -> power_warnings for this Mac; nothing without pmset
   pmset -g 2>/dev/null | power_warnings
 }
 
-# ---- the capture helper --------------------------------------------------------
-# Taking another app's window needs Screen Recording, and nothing in the
-# launchd job's chain (the shim, /bin/bash) has it. Rather than grant it to a
-# shell, a small app built from capture-helper/ holds it alone (#875). macOS
-# ties the grant to the app's signature, so it's signed with the same
-# identity on every build, and rebuilt only when its source changes.
+# ---- Claude's login ------------------------------------------------------------
+# The owner's own claude.ai login (#1010) ends about four weeks after they
+# sign in, and nothing renews it here: someone has to SSH in and sign in
+# again. So the foreman says so before it ends.
 
-helper_hash() { # source-dir -> the hash of what the helper is built from
-  cat "$1/main.swift" "$1/Info.plist" | shasum -a 256 | cut -d' ' -f1
+login_ends() { # `claude auth status --text` (stdin) -> the earliest day its sign-in can end, as YYYY-MM-DD; nothing without one
+  # "Sign-in ends: between 2027-01-06 and 2027-01-09 (2027-01-09T11:01:19Z)"
+  awk '/^Sign-in ends:/' | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' | sort | head -n 1
 }
 
-helper_identity() { # -> the identity to sign with: $FOREMAN_CAPTURE_IDENTITY, else Apple Development, else "Nylon Capture"
-  [ -z "${FOREMAN_CAPTURE_IDENTITY:-}" ] || { echo "$FOREMAN_CAPTURE_IDENTITY"; return 0; }
-  # By its SHA-1, which stays put while the certificate does.
-  local found; found=$(security find-identity -v -p codesigning 2>/dev/null) || return 1
-  awk '/"Apple Development: / {print $2; exit}' <<<"$found" | grep . \
-    || awk '/"Nylon Capture"/ {print $2; exit}' <<<"$found" | grep .
+login_status() { # -> sets LOGIN_ENDS and LOGIN_LEFT (whole days) from Claude's own status; both empty if it doesn't say
+  LOGIN_ENDS="" LOGIN_LEFT=""
+  LOGIN_ENDS=$(perl -e 'alarm shift; exec @ARGV' 60 "$CLAUDE_BIN" auth status --text 2>/dev/null | login_ends) || true
+  [ -z "$LOGIN_ENDS" ] || LOGIN_LEFT=$(days_left "${LOGIN_ENDS}T00:00:00Z") || LOGIN_ENDS=""
 }
 
-helper_build() { # source-dir -> builds, signs and installs the helper at $HELPER if its source changed; non-zero, saying why, if it couldn't
-  local src="$1" want id work app
-  want=$(helper_hash "$src") || { echo "capture helper: no source in $src"; return 1; }
-  [ -x "$HELPER/Contents/MacOS/NylonCapture" ] && [ "$(cat "$HELPER_STAMP" 2>/dev/null)" = "$want" ] && return 0
-  id=$(helper_identity) || {
-    echo "capture helper: no code-signing identity. Sign in to Xcode for an Apple Development certificate, or make a self-signed"
-    echo "  \"Nylon Capture\" one (Keychain Access → Certificate Assistant → Create a Certificate, type Code Signing)"
-    return 1
-  }
-  mkdir -p "$HOME_DIR" "$(dirname "$HELPER")"
-  work=$(mktemp -d "$HOME_DIR/capture-helper.XXXXXX") || return 1
-  app="$work/NylonCapture.app"
-  mkdir -p "$app/Contents/MacOS"
-  cp "$src/Info.plist" "$app/Contents/Info.plist"
-  # A timeout on codesign: a keychain prompt in an unattended tick would wait forever.
-  if xcrun swiftc -O -o "$app/Contents/MacOS/NylonCapture" "$src/main.swift" \
-     && perl -e 'alarm shift; exec @ARGV' 120 codesign --force --timestamp=none --sign "$id" "$app" \
-     && codesign --verify --strict "$app"; then
-    # Moved aside, not deleted first: a capture starting mid-swap finds no
-    # helper only between two renames, not for a whole `rm -rf`.
-    { [ ! -e "$HELPER" ] || mv "$HELPER" "$work/old.app"; } && mv "$app" "$HELPER" && echo "$want" > "$HELPER_STAMP"
-    rm -rf "$work"
-    echo "capture helper: built $HELPER"
-  else
-    rm -rf "$work"; echo "capture helper: couldn't build or sign it"; return 1
-  fi
-}
-
-helper_update() { # -> rebuilds the helper from the clone after a merge changed its source; a failure only logs
-  [ -x "$HELPER/Contents/MacOS/NylonCapture" ] || return 0 # `foreman install` puts it there first
-  [ -f "$CLONE/scripts/foreman/capture-helper/main.swift" ] || return 0
-  [ "$(helper_hash "$CLONE/scripts/foreman/capture-helper")" = "$(cat "$HELPER_STAMP" 2>/dev/null)" ] && return 0
-  local out; out=$(helper_build "$CLONE/scripts/foreman/capture-helper" 2>&1) || true
-  log "$(tail -n 1 <<<"$out")"
-}
-
-helper_check() { # -> what the helper says of its permission: "ok" or "no-permission"; nothing if it couldn't say
-  local report; report=$(mktemp "$HOME_DIR/helper-check.XXXXXX") || return 0
-  # Through `open`, like a capture: started from a shell, macOS would check the shell.
-  perl -e 'alarm shift; exec @ARGV' 60 open -W -n -g "$HELPER" --args --check "$report" >/dev/null 2>&1 || true
-  head -n 1 "$report"; rm -f "$report"
-}
-
-helper_status() { # -> the helper's line for `status`: a ⚠️ with the fix unless it's installed and allowed
-  if [ ! -x "$HELPER/Contents/MacOS/NylonCapture" ]; then
-    echo "capture helper: ⚠️  not installed at $HELPER, so Mac shots fail. Fix: foreman.sh install"; return 0
-  fi
-  case "$(helper_check)" in
-    ok)            echo "capture helper: allowed ($HELPER)" ;;
-    no-permission) echo "capture helper: ⚠️  $HELPER_NO_PERMISSION, allow $HELPER" ;;
-    *)             echo "capture helper: ⚠️  couldn't ask $HELPER about its permission" ;;
-  esac
+login_check() { # each tick -> one alert per sign-in once it ends within $LOGIN_WARN_DAYS days
+  login_status
+  [ -n "$LOGIN_ENDS" ] && [ "$LOGIN_LEFT" -le "$LOGIN_WARN_DAYS" ] || return 0
+  log "Claude's sign-in ends $LOGIN_ENDS"
+  dry && return 0
+  once "login-ends-$LOGIN_ENDS" alert "Claude's sign-in here ends $LOGIN_ENDS, and every build stops with it. Sign in again: SSH in as $(id -un), then \`claude auth login\`."
 }
 
 # ---- commands ----------------------------------------------------------------
@@ -3471,7 +3162,7 @@ cmd_tick() {
   if paused; then log "paused"; return 0; fi
   ensure_clone
   dry || self_update
-  dry || helper_update
+  login_check
 
   local board off; board=$(board_json)
   spec_column "$board"
@@ -3486,7 +3177,6 @@ cmd_tick() {
   settle_pass "$board"
   spec_pass "$board"
   routines_pass "$board"
-  shots_pass
   # Before the PR limit: the tick returns early once it builds or triages.
   # On a fresh board, so a spec settle_pass moved to Ready this tick isn't
   # still read as in $SPEC_COL. If the board can't be read, the labels wait.
@@ -3572,16 +3262,14 @@ cmd_triage() {
   triage "$board" "$n"
 }
 
-cmd_shots() {
-  local pr="${1:?pr number}" branch
+cmd_shots() { # pr -> $SHOTS_WORKFLOW dispatched for its head; the run reads the plan from the PR body
+  local pr="${1:?pr number}" view
   use_token
-  branch=$(gh pr view "$pr" -R "$OWNER/$REPO" --json headRefName --jq .headRefName)
-  case "$branch" in foreman/*) ;; *) die "#$pr isn't a foreman/* PR" ;; esac
-  mkdir -p "$HOME_DIR"
-  take_lock || die "a tick is running; try again when it's done"
-  trap release_lock EXIT
-  ensure_clone
-  retake_shots "$pr" "$(sed -E 's#^foreman/([0-9]+).*#\1#' <<<"$branch")" "$branch"
+  view=$(gh pr view "$pr" -R "$OWNER/$REPO" --json headRefName,body) || die "couldn't read #$pr"
+  case "$(jq -r .headRefName <<<"$view")" in foreman/*) ;; *) die "#$pr isn't a foreman/* PR" ;; esac
+  [ -n "$(jq -r '.body // ""' <<<"$view" | saved_plan)" ] || die "#$pr has no saved shot plan"
+  dispatch_shots "$pr" || die "couldn't dispatch $SHOTS_WORKFLOW for #$pr"
+  echo "Watch it: https://github.com/$OWNER/$REPO/actions/workflows/$SHOTS_WORKFLOW"
 }
 
 cmd_gate() { use_token; ensure_clone; gate "${1:?pr number}"; }
@@ -3621,8 +3309,8 @@ job_path() {
     found="$(type -P "$tool")"
     case "$found" in
       /*) path="${found%/*}:$path" ;;
-      # The before/after shots run tsx, which runs under node; without it,
-      # only they fail.
+      # Node runs the agents' tools (vitest, vite, cf; CLAUDE.md, "Bun"), so
+      # it goes on the PATH when it's here. Nothing the foreman runs needs it.
       "") [ "$tool" = node ] || { echo "foreman: $tool isn't on PATH" >&2; return 1; } ;;
       *) echo "foreman: $tool is at $found, not an absolute path; fix PATH and install again" >&2; return 1 ;;
     esac
@@ -3630,47 +3318,100 @@ job_path() {
   echo "$path"
 }
 
-cmd_install() {
-  local interval=600
-  [ "${1:-}" = --interval ] && interval="${2:?seconds}"
-  [ -x "$SHIM" ] || die "missing $SHIM; run \`operator setup\` and \`operator token\` first"
-  command -v claude gh jq bun operator >/dev/null || die "needs claude, gh, jq, bun and operator on PATH"
-  use_token
-  ensure_clone
-  cp "${BASH_SOURCE[0]}" "$BIN"; chmod +x "$BIN"
-  local path; path="$(job_path)" || exit 1
-  cat > "$PLIST" <<PLIST
+gui_session() { launchctl print "gui/$(id -u)" >/dev/null 2>&1; } # -> 0 if this user is logged in at the screen
+
+job_plist() { # interval path [daemon] -> the job's plist; a LaunchDaemon's runs as this user
+  local user=""
+  [ "${3:-}" != daemon ] || user="<key>UserName</key><string>$(id -un)</string>"
+  # HOME too: a LaunchDaemon gets no login environment.
+  cat <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>Label</key><string>$LABEL</string>
+  <key>Label</key><string>$LABEL</string>${user:+
+  $user}
   <key>ProgramArguments</key>
-  <array><string>$SHIM</string><string>/bin/bash</string><string>$BIN</string><string>tick</string></array>
-  <key>EnvironmentVariables</key><dict><key>PATH</key><string>$path</string></dict>
+  <array><string>/bin/bash</string><string>$BIN</string><string>tick</string></array>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>$2</string><key>HOME</key><string>$HOME</string></dict>
   <key>WorkingDirectory</key><string>$HOME_DIR</string>
-  <key>StartInterval</key><integer>$interval</integer>
+  <key>StartInterval</key><integer>$1</integer>
   <key>StandardOutPath</key><string>$LOGS/foreman.log</string>
   <key>StandardErrorPath</key><string>$LOGS/foreman.log</string>
 </dict>
 </plist>
 PLIST
-  launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
-  launchctl bootstrap "gui/$(id -u)" "$PLIST"
-  echo "installed $LABEL (every ${interval}s); logs: $LOGS/foreman.log"
+}
+
+install_daemon() { # interval path -> the LaunchDaemon, so it starts at boot with nobody logged in; without sudo, the commands to run
+  local staged="$HOME_DIR/$LABEL.plist"
+  job_plist "$1" "$2" daemon > "$staged"
+  if cmp -s "$staged" "$DAEMON_PLIST" && launchctl print "system/$LABEL" >/dev/null 2>&1; then
+    echo "$LABEL is loaded as a LaunchDaemon, running as $(id -un) every ${1}s; logs: $LOGS/foreman.log"; return 0
+  fi
+  # -n: never a password prompt. The foreman's user isn't an admin, so this
+  # prints the commands for the owner.
+  if sudo -n true 2>/dev/null; then
+    sudo -n install -m 644 -o root -g wheel "$staged" "$DAEMON_PLIST"
+    sudo -n launchctl bootout "system/$LABEL" 2>/dev/null || true
+    sudo -n launchctl bootstrap system "$DAEMON_PLIST"
+    echo "installed $LABEL as a LaunchDaemon, running as $(id -un) every ${1}s; logs: $LOGS/foreman.log"
+    return 0
+  fi
+  cat <<EOF
+$LABEL starts at boot from a LaunchDaemon, running as $(id -un) every ${1}s.
+Writing it needs root, once. As an admin, run:
+
+  sudo install -m 644 -o root -g wheel $staged $DAEMON_PLIST
+  sudo launchctl bootout system/$LABEL 2>/dev/null; sudo launchctl bootstrap system $DAEMON_PLIST
+
+Then \`foreman.sh status\` shows it. Run install again after changing --interval or the tools' PATH.
+EOF
+}
+
+cmd_install() {
+  local interval=600
+  [ "${1:-}" = --interval ] && interval="${2:?seconds}"
+  [ "$(id -u)" != 0 ] || die "run install as the user the foreman runs as, not root; it asks for sudo itself"
+  command -v claude gh jq bun operator >/dev/null || die "needs claude, gh, jq, bun and operator on PATH"
+  "$CLAUDE_BIN" auth status --json 2>/dev/null | jq -e .loggedIn >/dev/null \
+    || die "Claude isn't signed in for $(id -un): run \`claude auth login\` first"
+  use_token
+  ensure_clone
+  cp "${BASH_SOURCE[0]}" "$BIN"; chmod +x "$BIN"
+  local path; path="$(job_path)" || exit 1
+  if gui_session; then
+    # A Mac with this user logged in at the screen (the Mac mini).
+    job_plist "$interval" "$path" > "$PLIST"
+    launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
+    launchctl bootstrap "gui/$(id -u)" "$PLIST"
+    echo "installed $LABEL in your login session (every ${interval}s); logs: $LOGS/foreman.log"
+  else
+    install_daemon "$interval" "$path"
+  fi
   power_check
-  # Not fatal: without it, only the Mac shots fail, and `status` says so.
-  helper_build "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/capture-helper" || true
-  helper_status
 }
 
 cmd_uninstall() {
   launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
-  rm -f "$PLIST"; echo "uninstalled $LABEL ($HOME_DIR left in place)"
+  rm -f "$PLIST"
+  if [ -e "$DAEMON_PLIST" ]; then
+    if sudo -n true 2>/dev/null; then
+      sudo -n launchctl bootout "system/$LABEL" 2>/dev/null || true
+      sudo -n rm -f "$DAEMON_PLIST"
+    else
+      echo "The LaunchDaemon needs root to remove. As an admin, run:"
+      echo "  sudo launchctl bootout system/$LABEL; sudo rm $DAEMON_PLIST"
+      return 0
+    fi
+  fi
+  echo "uninstalled $LABEL ($HOME_DIR left in place)"
 }
 
 cmd_status() {
-  launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1 && echo "job: loaded" || echo "job: not installed"
+  if launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then echo "job: loaded, in your login session"
+  elif launchctl print "system/$LABEL" >/dev/null 2>&1; then echo "job: loaded, as a LaunchDaemon (starts at boot)"
+  else echo "job: not installed"; fi
   local token=0
   check_token || token=$?
   case "$token" in
@@ -3678,17 +3419,16 @@ cmd_status() {
     1) echo "token: ⚠️  $TOKEN_STATE" ;;
     *) echo "token: ⛔ $TOKEN_STATE"; return 0 ;;
   esac
+  login_status
+  if [ -z "$LOGIN_ENDS" ]; then echo "claude login: no sign-in end in \`claude auth status\`"
+  elif [ "$LOGIN_LEFT" -le "$LOGIN_WARN_DAYS" ]; then echo "claude login: ⚠️  ends $LOGIN_ENDS ($LOGIN_LEFT days). Fix: claude auth login"
+  else echo "claude login: ends $LOGIN_ENDS ($LOGIN_LEFT days)"; fi
   paused && echo "paused: yes" || echo "paused: no"
   power_check
-  helper_status
-  mac_vm_status
   local holder; holder=$(lock_pid "$LOCK")
   [ -z "$holder" ] || echo "tick running: pid $holder"
   echo "agent PRs open: $(agent_pr_count)/$MAX_AGENT_PRS"
   stalled_prs
-  if lane_busy; then echo "iOS lane: $(cat "$LANE/what" 2>/dev/null) (pid $(cat "$LANE/pid" 2>/dev/null))"; else echo "iOS lane: idle"; fi
-  [ ! -s "$IOS/low-disk" ] || echo "iOS lane: ⛔ $(cat "$IOS/low-disk")"
-  echo "DerivedData: $(du -sh "$DERIVED" 2>/dev/null | awk '{print $1}' || echo none) in $DERIVED (cap $(( DERIVED_CAP_KB / 1048576 ))GB)"
   routines_status
   echo "recent events:"
   if [ -s "$EVENTS" ]; then tail -n 10 "$EVENTS" | sed 's/^/  /'; else echo "  none"; fi

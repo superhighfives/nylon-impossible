@@ -5,11 +5,16 @@ description: The foreman's scheduled routines for nylon-impossible (nightly Sent
 
 # Routines
 
-The foreman (`scripts/foreman/foreman.sh`, on the owner's Mac mini) runs
-six routines as well as building from the board. They act as
-`nylon-foreman`, like everything else the foreman does. Its README's
-**Routines** section has the mechanics. This is what each one does and how to
-stop it.
+The foreman (`scripts/foreman/foreman.sh`, on the owner's Mac mini, and next
+on `n1` as its own `foreman` user) runs six routines as well as building
+from the board. They act as `nylon-foreman`, like everything else the
+foreman does. Its README's **Routines** section has the mechanics. This is
+what each one does and how to stop it.
+
+Nothing else runs on the foreman's Mac besides builds: no UI tests,
+captures or before/after shots. Those run in Actions on `nylon-mac`
+(`ios-ui-test.yml`, `ios-captures.yml`, `fix-shots.yml`; #844, #1010), and
+the foreman only dispatches `fix-shots.yml` after a build.
 
 | Routine | When (the Mini's local time) | Runs | Output |
 | --- | --- | --- | --- |

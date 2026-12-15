@@ -1,0 +1,306 @@
+name: Fix shots
+
+# The before/after shots of an agent PR that changes the Apple app (#1010),
+# on `nylon-mac`, the self-hosted MacStadium Mac, as ios-captures.yml takes
+# the marketing shots. The foreman took them on its own machine until #1010.
+# Now it saves the plan in the PR body and dispatches this workflow, and the
+# table lands in the PR's "Try it". The shell is .github/scripts/fix-shots.sh.
+#
+# - `retake` runs on a PR push. It dispatches a run for the new head when
+#   src/ios changed since the commit the table shows, and always passes. So
+#   the Mac work always runs from main's copy of this file, and a PR's checks
+#   get only a check that finishes in seconds: the foreman's gate waits on
+#   every pending check and stops on every red one.
+# - A dispatched run has no PR in its event, so `check` reads it from the API
+#   and applies ui-test's trust rule before the Mac job can start.
+# - `capture` holds no write token: it uploads the images and the table as
+#   an artifact. `publish`, on a hosted runner, pushes them.
+# - Best-effort throughout: a shot that fails reads "not captured".
+
+run-name: >-
+  ${{ github.event_name == 'workflow_dispatch'
+    && format('Fix shots for #{0} at {1}', inputs.pr, inputs.sha)
+    || format('Retake check for #{0}', github.event.pull_request.number) }}
+
+on:
+  # The foreman after a build (`foreman shots <pr>` too), and `retake`. The
+  # gate finds a PR's run by its name: "Fix shots for #<pr> at <sha>".
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The PR's number
+        required: true
+      sha:
+        description: The PR's head commit to take, in full
+        required: true
+  pull_request:
+    types: [synchronize]
+    paths:
+      - "src/ios/**"
+
+permissions:
+  contents: read
+
+# Per PR, and a newer head cancels an older run. Retake checks have their own
+# group, so one that dispatches nothing never cancels a capture.
+concurrency:
+  group: >-
+    ${{ github.event_name == 'workflow_dispatch'
+      && format('fix-shots-{0}', inputs.pr)
+      || format('fix-shots-retake-{0}', github.event.pull_request.number) }}
+  cancel-in-progress: true
+
+jobs:
+  retake:
+    # ui-test's rule (ios-ui-test.yml), without Dependabot, whose PRs have no
+    # plan: a fork's job is skipped here, and a skipped check is green.
+    if: >-
+      github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && contains(fromJSON('["superhighfives", "nylon-foreman"]'), github.event.pull_request.user.login)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write # the dispatch
+    steps:
+      - name: Checkout the script
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      # Always passes: a retake that can't be decided or dispatched only
+      # warns, and the shots are best-effort.
+      - name: Dispatch a retake if src/ios changed
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: .github/scripts/fix-shots.sh retake "$PR" "$HEAD_SHA"
+
+  check:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      run: ${{ steps.pr.outputs.run }}
+      issue: ${{ steps.pr.outputs.issue }}
+      plan: ${{ steps.pr.outputs.plan }}
+      videos: ${{ steps.pr.outputs.videos }}
+      mac: ${{ steps.pr.outputs.mac }}
+    steps:
+      - name: Checkout the script
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Read the PR and its plan
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          SHA: ${{ inputs.sha }}
+        run: .github/scripts/fix-shots.sh check "$PR" "$SHA"
+
+  capture:
+    needs: check
+    if: github.event_name == 'workflow_dispatch' && needs.check.outputs.run == 'true'
+    runs-on: nylon-mac
+    # Up to 300 minutes for the lock (a London build takes up to 240), then
+    # 45 for each side, and a little for the rest.
+    timeout-minutes: 420
+    permissions:
+      contents: read
+    env:
+      PR: ${{ inputs.pr }}
+      SHA: ${{ inputs.sha }}
+      PLAN: ${{ needs.check.outputs.plan }}
+      VIDEOS: ${{ needs.check.outputs.videos }}
+      # The VM, and the patched Tart at the path ios-captures.yml uses
+      # (scripts/foreman/README.md, "The Mac VM").
+      MAC_VM: nylon-capture
+      TART_PATH: .local/tart/tart.app/Contents/MacOS/tart
+
+    steps:
+      # main's checkout: the capture scripts are always main's, and only the
+      # PR's src/ios is swapped in. No token is left in it, as the PR's code
+      # builds in it. A clean checkout every job.
+      - name: Checkout main
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Fetch the PR's commit
+        run: git fetch -q --no-tags --depth 1 origin "$SHA"
+
+      - name: Take the Mac's lock
+        timeout-minutes: 300
+        run: |
+          echo "Runner: $RUNNER_NAME"
+          # Installed by superhighfives/neon, not this repo: say so, rather
+          # than "command not found".
+          for cmd in neon-lock neon-derived; do
+            command -v "$cmd" >/dev/null || {
+              echo "::error title=$cmd missing::$cmd isn't on $RUNNER_NAME's PATH. Run ./provision.sh in superhighfives/neon."
+              exit 1
+            }
+          done
+          neon-lock take
+
+      - name: Select Xcode
+        run: .github/scripts/require-xcode-27.sh
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.21.0
+
+      - name: Install workspace dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Write the plan
+        run: |
+          # The images, their status files and the table: the artifact.
+          echo "SHOTS=$RUNNER_TEMP/shots" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/shots"
+          printf '%s\n' "$PLAN" > "$RUNNER_TEMP/plan.json"
+          jq . "$RUNNER_TEMP/plan.json"
+          echo "FIX_SHOTS_DERIVED_DATA_IOS=$(neon-derived use fix-shots-ios)" >> "$GITHUB_ENV"
+          echo "FIX_SHOTS_DERIVED_DATA_MAC=$(neon-derived use fix-shots-mac)" >> "$GITHUB_ENV"
+          # A video's UI test is usually new on the branch, so both sides run
+          # the branch's UI tests.
+          [ "$VIDEOS" != true ] || echo "TESTS_SHA=$SHA" >> "$GITHUB_ENV"
+
+      # Mac shots run only in the VM, whose session is logged in and at 2×.
+      # Passed on even if it isn't there: each Mac shot then fails with why.
+      - name: Start the Mac VM
+        if: needs.check.outputs.mac == 'true'
+        run: |
+          tart="$HOME/$TART_PATH"
+          if [ -x "$tart" ] && "$tart" get "$MAC_VM" >/dev/null 2>&1; then
+            if [ "$("$tart" get "$MAC_VM" --format json | jq -r .State)" != running ]; then
+              # The density makes the guest 2× (README, "The Mac VM").
+              TART_DISPLAY_PPI=220 nohup "$tart" run --no-graphics "$MAC_VM" >> "$RUNNER_TEMP/mac-vm.log" 2>&1 &
+            fi
+            # exec fails at once while the VM boots, and hangs while its agent starts.
+            waited=0
+            until perl -e 'alarm shift; exec @ARGV' 10 "$tart" exec "$MAC_VM" true >/dev/null 2>&1; do
+              if [ "$waited" -ge 90 ]; then echo "::warning::the Mac VM $MAC_VM didn't answer in 90s"; break; fi
+              sleep 5; waited=$((waited + 5))
+            done
+          else
+            echo "::warning title=No Mac VM::no patched Tart or no $MAC_VM VM, so the Mac shots fail"
+          fi
+          { echo "NYLON_MAC_VM=$MAC_VM"; echo "NYLON_TART=$tart"; } >> "$GITHUB_ENV"
+
+      # The branch first: if time runs out, "after" is the side worth having.
+      - name: Capture the branch (after)
+        continue-on-error: true
+        timeout-minutes: 45
+        run: |
+          .github/scripts/fix-shots.sh swap "$SHA" "${TESTS_SHA:-}"
+          cd src/marketing && npx tsx fix-shots.ts capture --plan "$RUNNER_TEMP/plan.json" --as after --out "$SHOTS"
+
+      - name: Capture main (before)
+        continue-on-error: true
+        timeout-minutes: 45
+        run: |
+          .github/scripts/fix-shots.sh swap "$GITHUB_SHA" "${TESTS_SHA:-}"
+          cd src/marketing && npx tsx fix-shots.ts capture --plan "$RUNNER_TEMP/plan.json" --as before --out "$SHOTS"
+
+      - name: Make the table
+        working-directory: src/marketing
+        env:
+          ISSUE: ${{ needs.check.outputs.issue }}
+        run: |
+          npx tsx fix-shots.ts report --plan "$RUNNER_TEMP/plan.json" --out "$SHOTS" \
+            --base "https://github.com/$GITHUB_REPOSITORY/blob/feedback-assets/fixes/$ISSUE/${SHA:0:12}" \
+            --before-sha "$GITHUB_SHA" --after-sha "$SHA" > "$SHOTS/report.md"
+          cat "$SHOTS/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the shots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fix-shots
+          path: |
+            ${{ runner.temp }}/shots/*.png
+            ${{ runner.temp }}/shots/*.gif
+            ${{ runner.temp }}/shots/status-*.json
+            ${{ runner.temp }}/shots/report.md
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Stop the Mac VM
+        if: always()
+        run: |
+          tart="$HOME/$TART_PATH"
+          [ ! -x "$tart" ] || "$tart" stop "$MAC_VM" >/dev/null 2>&1 || true
+          # A capture the timeout stopped can leave the app up.
+          pkill -f "$HOME/nylon-derived/fix-shots-mac/Build/Products/" || true
+
+      - name: Prune DerivedData
+        if: always()
+        run: neon-derived prune
+
+      # Pass, fail or cancel. It frees the lock only if this job holds it.
+      - name: Release the Mac's lock
+        if: always()
+        run: neon-lock release
+
+  # On a hosted runner, with the write token the Mac never sees: the images
+  # go to feedback-assets, and the table to the PR. After a failed capture
+  # too, so the PR says so; not after a cancel, as a newer run replaces it.
+  publish:
+    needs: [check, capture]
+    if: >-
+      always() && needs.check.outputs.run == 'true'
+      && (needs.capture.result == 'success' || needs.capture.result == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # the push to feedback-assets
+      pull-requests: write # the table in the PR body
+    steps:
+      # Blobless and shallow: feedback-assets' images are never downloaded.
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          filter: blob:none
+
+      - name: Download the shots
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: fix-shots
+          path: ${{ runner.temp }}/shots
+
+      - name: Push the shots and put the table in the PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          SHA: ${{ inputs.sha }}
+          ISSUE: ${{ needs.check.outputs.issue }}
+          PLAN: ${{ needs.check.outputs.plan }}
+          LOG_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: github-actions[bot]@users.noreply.github.com
+        run: |
+          mkdir -p "$RUNNER_TEMP/shots"
+          printf '%s\n' "$PLAN" > "$RUNNER_TEMP/plan.json"
+          .github/scripts/fix-shots.sh publish "$RUNNER_TEMP/shots" "$PR" "$ISSUE" "$SHA" "$RUNNER_TEMP/plan.json" "$LOG_URL"
