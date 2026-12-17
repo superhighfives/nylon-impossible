@@ -28,6 +28,7 @@ import {
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { ICON_BUTTON, ROW_HOVER, SUBLINE } from "@/components/ui/styles";
 import { ViewBoundary } from "@/components/ViewBoundary";
+import { useNow } from "@/hooks/useNow";
 import {
   useAddTodoUrl,
   useCreateTodo,
@@ -304,7 +305,7 @@ function DetailBody({
   const columnVariant = variant === "column";
   const [panel, setPanel] = useState<Panel>(null);
   const [picking, setPicking] = useState(false);
-  const now = new Date();
+  const now = useNow();
   const save = (input: Parameters<TodoActions["save"]>[1]) =>
     actions.save(todo.id, input);
 

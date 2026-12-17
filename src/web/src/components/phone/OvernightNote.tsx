@@ -1,6 +1,7 @@
 import { Moon, X } from "lucide-react";
 import { useCallback, useState } from "react";
 import { useHints } from "@/hooks/useHints";
+import { useNow } from "@/hooks/useNow";
 import { useUser } from "@/hooks/useUser";
 import {
   overnightNote,
@@ -20,6 +21,7 @@ export function useOvernightNote(
 ) {
   const { data: user } = useUser();
   const hints = useHints();
+  const now = useNow();
   // Read once on mount; after that the state is the source of truth, so a
   // dismissal sticks even when storage is unavailable.
   const [dismissedAt, setDismissedAt] = useState<string | null>(() =>
@@ -29,7 +31,7 @@ export function useOvernightNote(
   const sweep = user?.lastSweep;
   const text = overnightNote({
     sweep,
-    now: new Date(),
+    now,
     timeZone: user?.timezone ?? hints.timeZone,
     dismissedAt,
     addedToTodaySince: (at) =>

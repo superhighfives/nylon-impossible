@@ -29,6 +29,7 @@ import {
 } from "@/components/wide/useListDrag";
 import { useHints } from "@/hooks/useHints";
 import { useCreateList, useReorderLists } from "@/hooks/useLists";
+import { useNow } from "@/hooks/useNow";
 import { savedTodoId } from "@/lib/pending-todos";
 import type { SerializedList, TodoWithUrls } from "@/types/database";
 import { FeedbackDialog, useCanSendFeedback } from "../FeedbackDialog";
@@ -228,7 +229,7 @@ export function PhoneApp({
     onLiftMove: () => setMenuId(null),
   });
 
-  const now = new Date();
+  const now = useNow();
   const overnight = useOvernightNote(todos, byKind.today?.id);
 
   const page = PAGES[pageIndex]?.key ?? "today";
