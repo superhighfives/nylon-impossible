@@ -1,0 +1,10 @@
+{
+  "sha": "fa8d7152985104bae0ce78bb787626bafa4418a0",
+  "trees": {
+    "src/ios": "0997e4e6d2563f870ed6ff580121c10a254a7c6d",
+    "src/marketing/manifest.json": "502d415aab8181c3c9c1ec8e624bb7f0ba6f6b9d",
+    "src/shared/design": "524577039d76a1df325225610d25329ce3654571",
+    "src/shared/src/todo-date-fixtures.json": "205081a9c228f23b455fa7d9f3c5b7441ea0ad91"
+  },
+  "captured_at": "2026-12-17T20:07:22Z"
+}
