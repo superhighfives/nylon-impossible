@@ -1,8 +1,10 @@
 import { sweepFade } from "@nylon-impossible/shared/sweep-fade";
+import type { SweepList } from "@nylon-impossible/shared/sweep-move";
 import {
   Calendar,
   Check,
   FileText,
+  Hourglass,
   Link2,
   ListTree,
   Loader2,
@@ -40,6 +42,7 @@ const META_ICONS = {
   subtasks: ListTree,
   notes: FileText,
   link: Link2,
+  moves: Hourglass,
 } as const;
 
 /**
@@ -266,10 +269,14 @@ export interface TodoRowProps {
   /** Filled and struck through: done, holding before it leaves. */
   checked: boolean;
   /**
-   * This week's rows: the title fades towards `inkMuted` as the sweep gets
-   * close (`fadedTitleColor`). Selection and hover keep it.
+   * The time list the row is in, for the sweep that moves it on. Its meta
+   * line ends with when ("Moves tonight"), and in This week the title fades
+   * towards `inkMuted` as the sweep gets close (`fadedTitleColor`).
+   * Selection and hover keep both.
    */
-  fades?: boolean;
+  sweepList?: SweepList;
+  /** The user's time zone setting, which the sweep uses. */
+  sweepTimeZone?: string;
   /** Collapsing out of the list. */
   collapsing: boolean;
   /** The context menu is open for this row. */
@@ -429,9 +436,17 @@ function WideTodoRow({
   rowRef,
   containerProps,
   tabStop = false,
-  fades = false,
+  sweepList,
+  sweepTimeZone = timeZone,
 }: TodoRowProps) {
-  const parts = rowMeta(todo, subtasks, now, timeZone);
+  const parts = rowMeta(
+    todo,
+    subtasks,
+    now,
+    timeZone,
+    sweepList && { list: sweepList, timeZone: sweepTimeZone },
+  );
+  const fades = sweepList === "thisWeek";
   const title = displayTitle(todo);
   const titleButton = useRef<HTMLButtonElement | null>(null);
   // Whether the row was already selected when the pointer went down.
@@ -558,9 +573,17 @@ function PhoneTodoRow({
   bodyProps,
   bodyRef,
   rowRef,
-  fades = false,
+  sweepList,
+  sweepTimeZone = timeZone,
 }: TodoRowProps) {
-  const parts = rowMeta(todo, subtasks, now, timeZone);
+  const parts = rowMeta(
+    todo,
+    subtasks,
+    now,
+    timeZone,
+    sweepList && { list: sweepList, timeZone: sweepTimeZone },
+  );
+  const fades = sweepList === "thisWeek";
   const title = displayTitle(todo);
   const longPress = useLongPress(() => onMenu(todo));
 

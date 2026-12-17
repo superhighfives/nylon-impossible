@@ -1,5 +1,6 @@
 import { Menu } from "@base-ui/react/menu";
 import { useDraggable, useDroppable } from "@dnd-kit/core";
+import type { SweepList } from "@nylon-impossible/shared/sweep-move";
 import { ArrowRight, Ellipsis } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { EmptyLine } from "@/components/phone/EmptyLine";
@@ -67,7 +68,13 @@ const PART_TRANSITION =
 
 type RowCallbacks = Pick<
   TodoRowProps,
-  "now" | "timeZone" | "onCheck" | "onOpen" | "onMenu" | "onSelect"
+  | "now"
+  | "timeZone"
+  | "sweepTimeZone"
+  | "onCheck"
+  | "onOpen"
+  | "onMenu"
+  | "onSelect"
 >;
 
 /** Done's tint: the only column with a style of its own. */
@@ -433,7 +440,7 @@ export function Column({
   resetKey,
   keySection,
   addSelected = false,
-  fades = false,
+  sweepList,
   ...rowCallbacks
 }: RowCallbacks & {
   listId: string;
@@ -489,8 +496,8 @@ export function Column({
   keySection?: "on" | "in";
   /** The keyboard is on Add, not typing: the row keyboard bar beside it. */
   addSelected?: boolean;
-  /** This week: titles fade as the sweep gets close (`TodoRow`'s `fades`). */
-  fades?: boolean;
+  /** Today or This week: when the sweep moves each row (`TodoRow`'s `sweepList`). */
+  sweepList?: SweepList;
 }) {
   const {
     setNodeRef,
@@ -642,7 +649,7 @@ export function Column({
                       lifting={!!lift}
                       offset={collapsing.has(todo.id) ? 0 : offset(todo.id)}
                       animate={animate}
-                      fades={fades}
+                      sweepList={sweepList}
                       {...rowCallbacks}
                     />
                   ))}

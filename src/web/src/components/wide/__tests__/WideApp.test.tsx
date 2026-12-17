@@ -4949,3 +4949,116 @@ describe("WideApp, This week's fade", () => {
     }
   });
 });
+
+describe("WideApp, when the sweep moves a todo", () => {
+  /** The row's meta summary, on its title's button. */
+  const description = (title: string) =>
+    screen.getByText(title).closest("button")?.getAttribute("aria-description");
+  /** The row's meta line. */
+  const metaLine = (title: string) =>
+    screen.getByText(title).closest("button")?.nextElementSibling?.textContent;
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    // The user's zone is UTC (the `useUser` mock), so the sweep's midnight
+    // is 00:00 UTC.
+    todos = [
+      // Moves at 00:00 on Jun 18.
+      makeTodo({
+        id: "t1",
+        title: "Added yesterday",
+        listId: "list-today",
+        position: "a0",
+        listEnteredAt: "2026-06-16T04:00:00.000Z",
+      }),
+      // Stays through tomorrow.
+      makeTodo({
+        id: "t2",
+        title: "Added today",
+        listId: "list-today",
+        position: "a1",
+        listEnteredAt: "2026-06-17T08:00:00.000Z",
+      }),
+      // Moves at 00:00 on Jun 18.
+      makeTodo({
+        id: "w7",
+        title: "A week in",
+        listId: "list-week",
+        position: "a0",
+        listEnteredAt: "2026-06-10T12:00:00.000Z",
+      }),
+      // Moves at 00:00 on Jun 19.
+      makeTodo({
+        id: "w6",
+        title: "Six days in",
+        listId: "list-week",
+        position: "a1",
+        listEnteredAt: "2026-06-11T12:00:00.000Z",
+      }),
+      makeTodo({
+        id: "w4",
+        title: "Four days in",
+        listId: "list-week",
+        position: "a2",
+        listEnteredAt: "2026-06-13T12:00:00.000Z",
+      }),
+      // Old enough to move, if they did.
+      makeTodo({
+        id: "s",
+        title: "Old someday",
+        listId: "list-someday",
+        listEnteredAt: "2026-06-01T00:00:00.000Z",
+      }),
+      makeTodo({
+        id: "g",
+        title: "Old groceries",
+        listId: "list-groceries",
+        listEnteredAt: "2026-06-01T00:00:00.000Z",
+      }),
+      makeTodo({
+        id: "d",
+        title: "Old done",
+        listId: "list-week",
+        listEnteredAt: "2026-06-01T00:00:00.000Z",
+        completed: true,
+        completedAt: "2026-06-17T09:00:00.000Z",
+      }),
+    ];
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("says when, on Today and This week rows inside the window only", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-06-17T20:30:00.000Z"));
+    render(<WideApp />);
+    expect(metaLine("Added yesterday")).toBe("Moves in under 6 hours");
+    expect(description("Added yesterday")).toBe("Moves in under 6 hours");
+    expect(metaLine("A week in")).toBe("Moves tonight");
+    expect(description("A week in")).toBe("Moves tonight");
+    expect(metaLine("Six days in")).toBe("Moves tomorrow");
+    for (const title of [
+      "Added today",
+      "Four days in",
+      "Old someday",
+      "Old groceries",
+    ]) {
+      expect(description(title), title).toBeNull();
+    }
+    expect(screen.queryAllByText(/^Moves /)).toHaveLength(3);
+  });
+
+  it("goes to the next step on its own", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-06-17T20:59:00.000Z"));
+    render(<WideApp />);
+    expect(metaLine("Added yesterday")).toBe("Moves in under 6 hours");
+    act(() => {
+      vi.advanceTimersByTime(2 * 60_000);
+    });
+    expect(metaLine("Added yesterday")).toBe("Moves in under 3 hours");
+    expect(description("Added yesterday")).toBe("Moves in under 3 hours");
+  });
+});

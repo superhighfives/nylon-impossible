@@ -18,6 +18,8 @@
     "./sweep-hour": "./src/sweep-hour.ts",
     "./sweep-fade": "./src/sweep-fade.ts",
     "./sweep-fade-fixtures.json": "./src/sweep-fade-fixtures.json",
+    "./sweep-move": "./src/sweep-move.ts",
+    "./sweep-move-fixtures.json": "./src/sweep-move-fixtures.json",
     "./todo-date": "./src/todo-date.ts",
     "./todo-date-fixtures.json": "./src/todo-date-fixtures.json",
     "./demo-seed": "./src/demo-seed.ts",

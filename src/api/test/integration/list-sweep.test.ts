@@ -1,4 +1,6 @@
 import { env } from "cloudflare:test";
+import { isSweepHour } from "@nylon-impossible/shared/sweep-hour";
+import fixtures from "@nylon-impossible/shared/sweep-move-fixtures.json";
 import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { getDb, lists, todos, users } from "../../src/lib/db";
@@ -332,6 +334,49 @@ describe("runListSweep", () => {
         .from(todos)
         .where(eq(todos.id, todoId));
       expect(stored.updatedAt).toEqual(sweptAt);
+    });
+  });
+
+  // The rows' "Moves tonight" and "Moves in under 1 hour" come from
+  // `sweepMoveAt` (src/shared/src/sweep-move.ts). The sweep itself must agree:
+  // it moves the todo on that tick, and not on the tick before.
+  describe("at sweepMoveAt", () => {
+    const HOUR_MS = 3_600_000;
+    const moving = fixtures.cases.filter(
+      (c): c is typeof c & { list: "today" | "thisWeek"; moveAt: string } =>
+        c.moveAt !== null,
+    );
+
+    it.each(moving)("$name", async (fixture) => {
+      await seedUser(USER, "test@example.com", { timezone: fixture.timeZone });
+      const fromListId = await getListId(USER, fixture.list);
+      const toListId = await getListId(
+        USER,
+        fixture.list === "today" ? "thisWeek" : "someday",
+      );
+      const todoId = "550e8400-e29b-41d4-a716-4466554400f0";
+      await seedTodo(todoId, USER, {
+        listId: fromListId,
+        completed: false,
+        listEnteredAt: new Date(fixture.enteredAt as string),
+      });
+      const db = getDb(env.DB);
+      const listOf = async () =>
+        (await db.select().from(todos).where(eq(todos.id, todoId)))[0].listId;
+
+      const moveAt = new Date(fixture.moveAt);
+      // The day's tick before, walking back through the hours.
+      let earlier = moveAt.getTime() - HOUR_MS;
+      while (!isSweepHour(fixture.timeZone, new Date(earlier))) {
+        earlier -= HOUR_MS;
+      }
+      await runListSweep(db, env, new Date(earlier));
+      expect(await listOf()).toBe(fromListId);
+      await runListSweep(db, env, new Date(moveAt.getTime() - HOUR_MS));
+      expect(await listOf()).toBe(fromListId);
+
+      await runListSweep(db, env, moveAt);
+      expect(await listOf()).toBe(toListId);
     });
   });
 });

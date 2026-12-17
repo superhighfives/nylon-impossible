@@ -3,7 +3,9 @@ import { useCallback, useMemo } from "react";
 import { useHints } from "@/hooks/useHints";
 import { useLists } from "@/hooks/useLists";
 import { useLocalMidnightTick } from "@/hooks/useLocalMidnightTick";
+import { useSweepMoveTick } from "@/hooks/useSweepMoveTick";
 import { useTodos } from "@/hooks/useTodos";
+import { useUser } from "@/hooks/useUser";
 import type { TodoWithUrls } from "@/types/database";
 import { openRows, splitLists } from "./model";
 import { recordRecentMove } from "./moveMenu";
@@ -19,6 +21,10 @@ const EMPTY: TodoWithUrls[] = [];
  */
 export function useBoardData() {
   const { timeZone } = useHints();
+  // The sweep moves todos by the user's time zone setting, which may not be
+  // this device's: the rows' "Moves tonight" goes by it too.
+  const { data: user } = useUser();
+  const sweepTimeZone = user?.timezone ?? timeZone;
   useLocalMidnightTick();
   const {
     data: lists,
@@ -123,10 +129,17 @@ export function useBoardData() {
     [byKind, collections],
   );
 
+  useSweepMoveTick(
+    todos,
+    { today: byKind.today?.id, thisWeek: byKind.thisWeek?.id },
+    sweepTimeZone,
+  );
+
   const doneCount = doneTodos.length;
 
   return {
     timeZone,
+    sweepTimeZone,
     lists,
     todos,
     byKind,

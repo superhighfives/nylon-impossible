@@ -70,6 +70,8 @@ struct QuickAddView: View {
     static let width: CGFloat = 380
     /// The composer's chips, off for now: it only adds to Today, as typed.
     static let offersChips = false
+    /// The popover shows only Today: its rows say when Today's sweep moves them.
+    static let sweepList: SweepMove.List = .today
 
     private var userId: String? {
         screenRoute != nil ? "sample-user" : authService.userId
@@ -206,6 +208,7 @@ struct QuickAddView: View {
                             actions: actions,
                             isSelected: isEditing || (listFocused && cursor?.id == todo.id),
                             lists: orderedLists,
+                            sweepList: Self.sweepList,
                             onOpen: { beginEditing(todo, in: shown) },
                             titleField: isEditing ? AnyView(titleField(todo)) : nil
                         )

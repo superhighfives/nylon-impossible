@@ -49,6 +49,8 @@ struct MacMenuBarRoot: View {
     var body: some View {
         // Send feedback… is an admin's only.
         QuickAddView(onDismiss: onDismiss, onFeedback: services.preferencesService.isAdmin ? onFeedback : nil)
+            // The rows' "Moves in under 3 hours" goes by the sweep's zone.
+            .environment(services.preferencesService)
             .environment(services.feedbackService)
             .environment(services.authService)
             .environment(services.syncService)

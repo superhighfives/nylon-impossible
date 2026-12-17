@@ -174,6 +174,7 @@ export function WideApp({
   const { reducedMotion } = useHints();
   const {
     timeZone,
+    sweepTimeZone,
     lists,
     todos,
     byKind,
@@ -1135,7 +1136,7 @@ export function WideApp({
         error={errorView}
         empty={EMPTY_COPY[kind ?? "list"]}
         waiting={waitingFor(kind)}
-        fades={kind === "thisWeek"}
+        sweepList={kind === "today" || kind === "thisWeek" ? kind : undefined}
         onRename={
           kind
             ? undefined
@@ -1184,6 +1185,7 @@ export function WideApp({
         }
         now={now}
         timeZone={timeZone}
+        sweepTimeZone={sweepTimeZone}
         onSelect={select}
         onCheck={actions.complete}
         onOpen={onOpen}

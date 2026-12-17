@@ -45,7 +45,7 @@ struct ListPage<Header: View>: View {
             ForEach(rows) { todo in
                 TodoRow(
                     todo: todo, subtasks: subtasks[todo.id] ?? [], actions: actions, lists: lists,
-                    fades: list.systemKind == .thisWeek
+                    sweepList: list.systemKind.flatMap(SweepMove.List.init)
                 ) {
                     onOpen(todo)
                 }

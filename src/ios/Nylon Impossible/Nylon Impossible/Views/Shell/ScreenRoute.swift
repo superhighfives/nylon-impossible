@@ -204,6 +204,7 @@ struct ScreenRouteRoot: View {
         default:
             // As an admin on its own route, so the shot shows every footer item.
             let popover = QuickAddView(onFeedback: route == .menubar || route == .feedback ? {} : nil)
+                .environment(preferences)
                 .environment(authService)
                 .environment(syncService)
                 .environment(\.screenRoute, route)
@@ -378,13 +379,20 @@ enum SampleData {
             repeats: RecurrenceFrequency? = nil,
             doneDaysAgo: Int? = nil,
             enteredDaysAgo: Int = 0,
+            movesTonight: Bool = false,
             link: (String, String)? = nil
         ) -> TodoItem {
             index += 1
             let item = TodoItem(title: title, userId: user, position: String(format: "a%02d", index))
             item.listKey = list.id
-            // Days in its list, as in seed-account.ts, so This week shows its fade.
-            item.listEnteredAt = Calendar.current.date(byAdding: .day, value: -enteredDaysAgo, to: now) ?? now
+            // Days in its list, as in seed-account.ts, so This week shows its
+            // fade and "Moves tomorrow", and Today (from noon) "Moves in under
+            // 12 hours". `movesTonight`: an hour after midnight 7 days ago, so
+            // the sweep moves it tonight, at any time of day.
+            let calendar = Calendar.current
+            item.listEnteredAt = movesTonight
+                ? calendar.date(byAdding: .hour, value: 1 - 7 * 24, to: calendar.startOfDay(for: now)) ?? now
+                : calendar.date(byAdding: .day, value: -enteredDaysAgo, to: now) ?? now
             item.pinned = pinned
             item.itemNotes = notes
             item.dueDate = due.map { DueLabel.inDays($0, now: now) }
@@ -409,7 +417,7 @@ enum SampleData {
         }
 
         todo("Review PR for the sync engine", today, pinned: true)
-        todo("Call Mum about Sunday lunch", today, due: 0)
+        todo("Call Mum about Sunday lunch", today, due: 0, enteredDaysAgo: 1)
         todo("Finish quarterly report", today, due: 0, notes: "Q3 numbers are in the shared sheet. Draft before the 2pm call.")
         todo("Water the plants", today, due: 0, repeats: .weekly)
 
@@ -421,7 +429,7 @@ enum SampleData {
             enteredDaysAgo: 3,
             link: ("https://www.visitlisboa.com/tram-28", "Tram 28 — the complete guide")
         )
-        todo("Book dentist appointment", week, enteredDaysAgo: 5)
+        todo("Book dentist appointment", week, movesTonight: true)
 
         todo("Repaint the hallway", someday)
         todo("Learn to make sourdough", someday, link: ("https://www.theperfectloaf.com/beginners-sourdough-bread", "Beginner sourdough bread"))

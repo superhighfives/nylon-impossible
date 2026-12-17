@@ -206,6 +206,8 @@ struct WidgetMetaLine: View {
             glyphed(Theme.Icon.notes, NoteLength.label(words))
         case .link(let domain, let more):
             glyphed(Theme.Icon.link, more > 0 ? "\(domain) +\(more)" : domain)
+        case .moves(let text):
+            glyphed(Theme.Icon.moves, text)
         }
     }
 
