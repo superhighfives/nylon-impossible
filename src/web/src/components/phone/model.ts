@@ -18,6 +18,11 @@ import {
   parseTodoDate,
   repeatLabel,
 } from "@nylon-impossible/shared";
+import {
+  type SweepList,
+  sweepMoveAt,
+  sweepMoveText,
+} from "@nylon-impossible/shared/sweep-move";
 import { byPosition } from "@/lib/dragOrder";
 import {
   getFetchedPreviewTitle,
@@ -89,6 +94,8 @@ export type MetaPart =
   | { kind: "repeat"; text: string }
   | { kind: "subtasks"; text: string }
   | { kind: "notes"; text: string }
+  /** When the sweep moves it to the next list: "Moves tonight". */
+  | { kind: "moves"; text: string }
   | {
       kind: "link";
       /** The first link's domain. */
@@ -102,13 +109,16 @@ export type MetaPart =
 /**
  * The meta line under a row's title, in spec order, showing only what's set:
  * Pinned, due, repeat, subtasks n/m, the notes glyph and their length ("42
- * words"), the first link's domain (and how many more links there are).
+ * words"), the first link's domain (and how many more links there are),
+ * then, in Today and This week, when the sweep moves it on ("Moves
+ * tonight"). `sweep.timeZone` is the user's setting, which the sweep uses.
  */
 export function rowMeta(
   todo: TodoWithUrls,
   subtasks: TodoWithUrls[],
   now: Date,
   timeZone: string,
+  sweep?: { list: SweepList; timeZone: string },
 ): MetaPart[] {
   const parts: MetaPart[] = [];
   if (todo.pinned) parts.push({ kind: "pin", text: "Pinned" });
@@ -139,6 +149,12 @@ export function rowMeta(
       more: todo.urls.length - 1,
       fetching: firstLink.fetchStatus === "pending",
     });
+  }
+  // The sweep never moves a done todo.
+  if (sweep && !todo.completed) {
+    const moveAt = sweepMoveAt(sweep.list, todo.listEnteredAt, sweep.timeZone);
+    const text = sweepMoveText(sweep.list, moveAt, now, sweep.timeZone);
+    if (text) parts.push({ kind: "moves", text });
   }
   return parts;
 }

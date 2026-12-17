@@ -164,6 +164,7 @@ export function PhoneApp({
   const { reducedMotion } = useHints();
   const {
     timeZone,
+    sweepTimeZone,
     lists,
     todos,
     byKind,
@@ -508,9 +509,10 @@ export function PhoneApp({
           checked={actions.checked}
           collapsing={actions.collapsing}
           highlightedId={menuId}
-          fades={page === "thisWeek"}
+          sweepList={page === "today" || page === "thisWeek" ? page : undefined}
           now={now}
           timeZone={timeZone}
+          sweepTimeZone={sweepTimeZone}
           onCheck={actions.complete}
           onOpen={(t) => {
             if (!drag.justDragged.current) setDetailId(t.id);

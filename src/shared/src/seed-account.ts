@@ -34,8 +34,16 @@ interface SeedTodo {
   notes?: string;
   repeats?: "daily" | "weekly" | "monthly" | "yearly";
   doneDaysAgo?: number;
-  /** Days it has been in its list, so This week shows its fade. */
+  /**
+   * Days it has been in its list, so This week shows its fade and "Moves
+   * tomorrow", and Today (from noon) "Moves in under 12 hours".
+   */
   enteredDaysAgo?: number;
+  /**
+   * Entered This week an hour after midnight 7 days ago, so the sweep moves
+   * it tonight: "Moves tonight", at any time of day.
+   */
+  movesTonight?: boolean;
   link?: { url: string; title: string; siteName: string };
   subtasks?: { title: string; done: boolean }[];
 }
@@ -50,7 +58,12 @@ export const SEED_LISTS: SeedList[] = [
 
 export const SEED_TODOS: SeedTodo[] = [
   { title: "Review PR for the sync engine", list: "today", pinned: true },
-  { title: "Call Mum about Sunday lunch", list: "today", due: 0 },
+  {
+    title: "Call Mum about Sunday lunch",
+    list: "today",
+    due: 0,
+    enteredDaysAgo: 1,
+  },
   {
     title: "Finish quarterly report",
     list: "today",
@@ -80,7 +93,7 @@ export const SEED_TODOS: SeedTodo[] = [
       { title: "Buy a travel adapter", done: false },
     ],
   },
-  { title: "Book dentist appointment", list: "week", enteredDaysAgo: 5 },
+  { title: "Book dentist appointment", list: "week", movesTonight: true },
 
   { title: "Repaint the hallway", list: "someday" },
   {
@@ -158,6 +171,21 @@ export function buildSeedSql(opts: {
     day: "2-digit",
   });
   const todayMidnight = Math.floor(Date.parse(`${todayKey}T00:00:00Z`) / 1000);
+  // When today began in the run's zone, in seconds.
+  const clock = new Intl.DateTimeFormat("en-US", {
+    timeZone: opts.timeZone,
+    hour: "numeric",
+    minute: "numeric",
+    second: "numeric",
+    hourCycle: "h23",
+  }).formatToParts(now);
+  const clockPart = (type: string) =>
+    Number(clock.find((p) => p.type === type)?.value ?? 0);
+  const todayStartS =
+    nowS -
+    clockPart("hour") * 3600 -
+    clockPart("minute") * 60 -
+    clockPart("second");
   const createdS = nowS - 6 * DAY_S;
   const prefix = opts.idPrefix ?? "mktg_";
   const ids = new Set<string>();
@@ -207,7 +235,9 @@ export function buildSeedSql(opts: {
         user,
         "NULL",
         sql(id(`list_${todo.list}`)),
-        nowS - (todo.enteredDaysAgo ?? 0) * DAY_S,
+        todo.movesTonight
+          ? todayStartS + 3600 - 7 * DAY_S
+          : nowS - (todo.enteredDaysAgo ?? 0) * DAY_S,
         sql(todo.title),
         done ? 1 : 0,
         sql(doneAt),

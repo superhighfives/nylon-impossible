@@ -22,6 +22,9 @@ enum MetaPart: Hashable, Sendable {
     /// The first link's domain, and how many more links there are:
     /// "visitlisboa.com +2".
     case link(String, more: Int = 0)
+    /// When the sweep moves it to the next list: "Moves tonight"
+    /// (`SweepMove`). Last on the line.
+    case moves(String)
 
     /// How the row's meta line sets this part: due today on a brand chip
     /// (the only yellow on a row); everything else as plain text, overdue in
@@ -216,7 +219,8 @@ enum TodoMeta {
         subtasks: [TodoItem],
         now: Date = Date(),
         calendar: Calendar = .current,
-        locale: Locale = .current
+        locale: Locale = .current,
+        moves: String? = nil
     ) -> [MetaPart] {
         var parts: [MetaPart] = []
         if todo.pinned { parts.append(.pinned) }
@@ -239,6 +243,7 @@ enum TodoMeta {
             let total = max(todo.urls.count, todo.pendingUrls.count)
             parts.append(.link(domain, more: max(total - 1, 0)))
         }
+        if let moves { parts.append(.moves(moves)) }
         return parts
     }
 
@@ -253,6 +258,7 @@ enum TodoMeta {
             case .notes(let words): return "Notes, \(NoteLength.label(words, locale: locale))"
             case .link(let domain, let more):
                 return more > 0 ? "Link to \(domain) and \(more) more" : "Link to \(domain)"
+            case .moves(let text): return text
             }
         }
         .joined(separator: ", ")

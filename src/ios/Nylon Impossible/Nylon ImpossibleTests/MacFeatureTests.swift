@@ -414,6 +414,23 @@ struct QuickAddViewTests {
         #expect(Composer.showsChips(offersChips: true, menuBarKeys: false, isFocused: false, hasDraft: true))
     }
 
+    @Test("Today's rows end their meta line with when the sweep moves them, as on the iPhone")
+    func sweepItem() throws {
+        #expect(QuickAddView.sweepList == .today)
+        let utc = try #require(TimeZone(identifier: "UTC"))
+        let todo = TodoItem(title: "Call Mum", userId: Self.userId)
+        // In Today since Jun 16, 04:00: the sweep moves it at midnight on Jun 18.
+        todo.listEnteredAt = Date(timeIntervalSince1970: 1_781_582_400)
+        let at2030 = Date(timeIntervalSince1970: 1_781_728_200) // Jun 17, 20:30
+        #expect(TodoRow.metaParts(
+            for: todo, subtasks: [], sweepList: QuickAddView.sweepList, timeZone: utc, now: at2030
+        ) == [.moves("Moves in under 6 hours")])
+        let morning = Date(timeIntervalSince1970: 1_781_686_800) // Jun 17, 09:00
+        #expect(TodoRow.metaParts(
+            for: todo, subtasks: [], sweepList: QuickAddView.sweepList, timeZone: utc, now: morning
+        ).isEmpty)
+    }
+
     @Test("Return adds each line to Today, as typed, with no due date")
     func addsToTodayAsTyped() throws {
         let fixture = try popoverFixture()

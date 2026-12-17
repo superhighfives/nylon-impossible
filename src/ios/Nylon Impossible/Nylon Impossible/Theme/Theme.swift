@@ -259,6 +259,7 @@ enum Theme {
         static let link = "link" // lucide: Link2
         static let externalLink = "arrow.up.right" // lucide: ExternalLink
         static let subtasks = "list.bullet.indent" // lucide: ListTree
+        static let moves = "hourglass" // lucide: Hourglass
         static let edit = "pencil" // lucide: Pencil
         static let delete = "trash" // lucide: Trash2
         static let more = "ellipsis" // lucide: Ellipsis

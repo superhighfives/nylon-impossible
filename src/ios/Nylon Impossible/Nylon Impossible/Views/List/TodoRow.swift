@@ -22,15 +22,19 @@ struct TodoRow: View {
     var isSelected = false
     /// Every list in display order, for VoiceOver's Move actions.
     var lists: [TodoListModel] = []
-    /// This week: the title fades towards `inkMuted` as the sweep gets close
-    /// (`SweepFade`). Selection keeps it; the fill marks the selection.
-    var fades = false
+    /// Today or This week, for the sweep that moves the todo on: the meta line
+    /// ends with when ("Moves tonight", `SweepMove`), and in This week the
+    /// title fades towards `inkMuted` as it gets close (`SweepFade`).
+    /// Selection keeps both; the fill marks the selection.
+    var sweepList: SweepMove.List?
     let onOpen: () -> Void
     /// The Mac popover: a field in the title's place while it's edited.
     var titleField: AnyView?
 
     @Environment(\.isWideLayout) private var isWide
     @Environment(\.selectsByKeyboard) private var selectsByKeyboard
+    /// The user's time zone setting, which the sweep uses.
+    @Environment(UserPreferencesService.self) private var preferences: UserPreferencesService?
     @State private var isHovering = false
 
     private var gutter: CGFloat { isWide ? Theme.Wide.gutter : Theme.Phone.gutter }
@@ -38,13 +42,46 @@ struct TodoRow: View {
     var body: some View {
         // A sync can delete this todo a beat before the list drops it.
         if !todo.isGone {
-            row
+            // Redrawn at each step of "Moves …", so it changes with the app
+            // left open.
+            TimelineView(.explicit(moveSteps)) { context in
+                row(now: context.date)
+            }
         }
     }
 
-    @ViewBuilder private var row: some View {
+    /// The user's zone, or the device's before preferences arrive. An
+    /// unknown name is nil: the sweep never moves anything there.
+    private var sweepTimeZone: TimeZone? {
+        guard let preferences else { return .autoupdatingCurrent }
+        return TimeZone(identifier: preferences.timezone)
+    }
+
+    private var moveSteps: [Date] {
+        SweepMove.steps(sweepList, moveAt: Self.moveAt(todo, sweepList, sweepTimeZone), timeZone: sweepTimeZone)
+    }
+
+    /// When the sweep moves `todo` out of `sweepList`. Never a done todo.
+    static func moveAt(_ todo: TodoItem, _ sweepList: SweepMove.List?, _ timeZone: TimeZone?) -> Date? {
+        todo.isCompleted ? nil : SweepMove.moveAt(sweepList, listEnteredAt: todo.listEnteredAt, timeZone: timeZone)
+    }
+
+    /// The row's meta line at `now`, ending with "Moves …" in a time list.
+    static func metaParts(
+        for todo: TodoItem, subtasks: [TodoItem], sweepList: SweepMove.List?, timeZone: TimeZone?, now: Date
+    ) -> [MetaPart] {
+        let moveAt = moveAt(todo, sweepList, timeZone)
+        return TodoMeta.parts(
+            for: todo, subtasks: subtasks, now: now,
+            moves: SweepMove.text(sweepList, moveAt: moveAt, now: now, timeZone: timeZone)
+        )
+    }
+
+    @ViewBuilder private func row(now: Date) -> some View {
         let checked = actions.isChecked(todo)
-        let parts = TodoMeta.parts(for: todo, subtasks: subtasks)
+        let parts = Self.metaParts(
+            for: todo, subtasks: subtasks, sweepList: sweepList, timeZone: sweepTimeZone, now: now
+        )
 
         HStack(alignment: .top, spacing: Theme.Space.s3) {
             Checkbox(isChecked: checked, label: checked ? "Mark not done" : "Mark done") {
@@ -109,7 +146,7 @@ struct TodoRow: View {
 
     private func titleColor(checked: Bool) -> Color {
         if checked { return Theme.Colors.inkMuted }
-        guard fades else { return Theme.Colors.ink }
+        guard sweepList == .thisWeek else { return Theme.Colors.ink }
         return SweepFade.titleColor(SweepFade.amount(listEnteredAt: todo.listEnteredAt, now: Date()))
     }
 
@@ -210,6 +247,8 @@ struct MetaLine: View {
         case .link(let domain, let more):
             glyphed(Theme.Icon.link, more > 0 ? "\(domain) +\(more)" : domain)
                 .lineLimit(1)
+        case .moves(let text):
+            glyphed(Theme.Icon.moves, text)
         }
     }
 

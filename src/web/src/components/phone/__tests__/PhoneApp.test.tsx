@@ -63,6 +63,7 @@ let reducedMotion = "reduce";
 vi.mock("../useBoardData", () => ({
   useBoardData: () => ({
     timeZone: "UTC",
+    sweepTimeZone: "UTC",
     lists: listsFailed ? undefined : lists,
     todos,
     byKind: listsFailed ? {} : byKind,
@@ -910,5 +911,79 @@ describe("PhoneApp, This week's fade", () => {
     expect(color("thisWeek", "A week in")).toBe("var(--n-color-ink-muted)");
     expect(color("today", "Old today")).toBe("");
     expect(color("someday", "Old someday")).toBe("");
+  });
+});
+
+describe("PhoneApp, when the sweep moves a todo", () => {
+  afterEach(() => {
+    todos = startingTodos;
+    vi.useRealTimers();
+  });
+
+  it("says when on Today and This week, inside the window only", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // The user's zone is UTC (`sweepTimeZone`): the sweep's midnight is
+    // 00:00 UTC.
+    vi.setSystemTime(new Date("2026-06-17T23:15:00.000Z"));
+    todos = [
+      makeTodo({
+        id: "t1",
+        title: "Added yesterday",
+        listId: "list-today",
+        position: "a0",
+        listEnteredAt: "2026-06-16T04:00:00.000Z",
+      }),
+      makeTodo({
+        id: "t2",
+        title: "Added today",
+        listId: "list-today",
+        position: "a1",
+        listEnteredAt: "2026-06-17T08:00:00.000Z",
+      }),
+      makeTodo({
+        id: "w7",
+        title: "A week in",
+        listId: "list-week",
+        position: "a0",
+        listEnteredAt: "2026-06-10T12:00:00.000Z",
+      }),
+      makeTodo({
+        id: "w6",
+        title: "Six days in",
+        listId: "list-week",
+        position: "a1",
+        listEnteredAt: "2026-06-11T12:00:00.000Z",
+      }),
+      makeTodo({
+        id: "w4",
+        title: "Four days in",
+        listId: "list-week",
+        position: "a2",
+        listEnteredAt: "2026-06-13T12:00:00.000Z",
+      }),
+      makeTodo({
+        id: "s",
+        title: "Old someday",
+        listId: "list-someday",
+        listEnteredAt: "2026-06-01T00:00:00.000Z",
+      }),
+    ];
+    render(<PhoneApp />);
+    const description = (key: string, title: string) =>
+      within(page(key))
+        .getByText(title)
+        .closest("button")
+        ?.getAttribute("aria-description") ?? null;
+    expect(description("today", "Added yesterday")).toBe(
+      "Moves in under 1 hour",
+    );
+    expect(
+      within(page("today")).getByText("Moves in under 1 hour"),
+    ).toBeInTheDocument();
+    expect(description("today", "Added today")).toBeNull();
+    expect(description("thisWeek", "A week in")).toBe("Moves tonight");
+    expect(description("thisWeek", "Six days in")).toBe("Moves tomorrow");
+    expect(description("thisWeek", "Four days in")).toBeNull();
+    expect(description("someday", "Old someday")).toBeNull();
   });
 });
