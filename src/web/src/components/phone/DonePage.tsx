@@ -1,4 +1,5 @@
 import { Check } from "lucide-react";
+import { useNow } from "@/hooks/useNow";
 import type { TodoWithUrls } from "@/types/database";
 import { EmptyLine } from "./EmptyLine";
 import { Masthead } from "./Masthead";
@@ -25,12 +26,13 @@ export function DonePage({
   /** Todos haven't arrived: say so, rather than "Nothing done yet." */
   loading?: boolean;
 }) {
-  const groups = groupDoneByDay(todos, new Date(), timeZone);
+  const now = useNow();
+  const groups = groupDoneByDay(todos, now, timeZone);
   return (
     <>
       <Masthead
         title="Done"
-        subline={mastheadSubline("done", 0, new Date(), timeZone)}
+        subline={mastheadSubline("done", 0, now, timeZone)}
       />
       {loading ? (
         <p

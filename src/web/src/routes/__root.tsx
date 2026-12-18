@@ -25,6 +25,7 @@ import { TimezoneSync } from "../components/TimezoneSync";
 import { Toaster } from "../components/ui";
 import { useFocusModality } from "../hooks/useFocusModality";
 import { HintsProvider } from "../hooks/useHints";
+import { RenderedAtProvider } from "../hooks/useNow";
 import {
   OnlineStatusContext,
   useOnlineStatusValue,
@@ -55,6 +56,8 @@ const getRootData = createServerFn({ method: "GET" }).handler(() => {
     pref === "light" || pref === "dark" ? pref : hints.colorScheme;
   return {
     hints: { ...hints, colorScheme },
+    // Dates render from this until hydration ends (useNow).
+    renderedAt: Date.now(),
   };
 });
 
@@ -126,7 +129,7 @@ function SentryUserSync() {
 }
 
 function RootDocument() {
-  const { hints } = Route.useLoaderData();
+  const { hints, renderedAt } = Route.useLoaderData();
   const onlineStatus = useOnlineStatusValue();
   useReloadOnNewBuild();
   useFocusModality();
@@ -152,33 +155,35 @@ function RootDocument() {
           and the static pages share one canvas. */}
       <body className="min-h-full antialiased">
         <HintsProvider hints={hints}>
-          <ClerkProvider>
-            <SentryUserSync />
-            <AccountCacheReset />
-            <ThemeSync />
-            <TimezoneSync />
-            <Sentry.ErrorBoundary
-              fallback={({ resetError }) => <ErrorView reset={resetError} />}
-            >
-              <OnlineStatusContext.Provider value={onlineStatus}>
-                <OfflineBanner />
-                <Outlet />
-                <Toaster />
-              </OnlineStatusContext.Provider>
-            </Sentry.ErrorBoundary>
-            <TanStackDevtools
-              config={{
-                position: "bottom-right",
-              }}
-              plugins={[
-                {
-                  name: "Tanstack Router",
-                  render: <TanStackRouterDevtoolsPanel />,
-                },
-                TanStackQueryDevtools,
-              ]}
-            />
-          </ClerkProvider>
+          <RenderedAtProvider value={renderedAt}>
+            <ClerkProvider>
+              <SentryUserSync />
+              <AccountCacheReset />
+              <ThemeSync />
+              <TimezoneSync />
+              <Sentry.ErrorBoundary
+                fallback={({ resetError }) => <ErrorView reset={resetError} />}
+              >
+                <OnlineStatusContext.Provider value={onlineStatus}>
+                  <OfflineBanner />
+                  <Outlet />
+                  <Toaster />
+                </OnlineStatusContext.Provider>
+              </Sentry.ErrorBoundary>
+              <TanStackDevtools
+                config={{
+                  position: "bottom-right",
+                }}
+                plugins={[
+                  {
+                    name: "Tanstack Router",
+                    render: <TanStackRouterDevtoolsPanel />,
+                  },
+                  TanStackQueryDevtools,
+                ]}
+              />
+            </ClerkProvider>
+          </RenderedAtProvider>
         </HintsProvider>
         <Scripts />
       </body>

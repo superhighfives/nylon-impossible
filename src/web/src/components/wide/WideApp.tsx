@@ -43,6 +43,7 @@ import {
   useReorderLists,
   useUpdateList,
 } from "@/hooks/useLists";
+import { useNow } from "@/hooks/useNow";
 import { savedTodoId } from "@/lib/pending-todos";
 import { messageFromError, toast } from "@/lib/toast";
 import type { SerializedList, TodoWithUrls } from "@/types/database";
@@ -253,7 +254,7 @@ export function WideApp({
   /** The list whose ⋯ menu the keys opened: Esc goes back to its head. */
   const keyMenu = useRef<string | null>(null);
 
-  const now = new Date();
+  const now = useNow();
   const overnight = useOvernightNote(todos, byKind.today?.id);
   const timeLists = BOARD_TIME_KINDS.map((kind) => byKind[kind]).filter(
     (l): l is SerializedList => l !== undefined,
