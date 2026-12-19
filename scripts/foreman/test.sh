@@ -2517,7 +2517,7 @@ FREE_KB=$((8 * 1048576)); rm -rf "$ONCE"; : > "$CALLS"
 disk_watch
 expect "however low it gets" "yes" "$(called "alert the foreman's Mac is low on disk: 8GB free")"
 unset -f du
-expect "the digest lists the warning" "- The Mac mini is low on disk: 15GB free" \
+expect "the digest lists the warning" "- n1 is low on disk: 15GB free" \
   "$(printf '%s\n' '{"ts":"2026-11-01T07:00:00Z","event":"disk_low","issue":null,"pr":null,"note":"15GB free"}' > "$tmp/disk-events"
      ( stalled_prs() { :; }; EVENTS="$tmp/disk-events"; digest_problems 0 ) | grep 'low on disk')"
 unset -f df
@@ -2593,7 +2593,7 @@ rm -f "$tmp/watch-state"
 expect "fresh: no alert"          "state: "  "$(watch_run $((T0 + 600)) "$T0")"
 : > "$tmp/watch-output"
 expect "stale: one alert, and the state remembers it" \
-  "posted to https://hook.test: The foreman hasn't ticked since 2026-11-29 08:00 UTC. The Mac mini may be asleep, off or offline.|state: $T0" \
+  "posted to https://hook.test: The foreman hasn't ticked since 2026-11-29 08:00 UTC. n1 may be asleep, off or offline.|state: $T0" \
   "$(watch_run $((T0 + 1800)) "$T0" | paste -sd'|' -)"
 expect "and the workflow saves it"         "changed=true"  "$(cat "$tmp/watch-output")"
 : > "$tmp/watch-output"

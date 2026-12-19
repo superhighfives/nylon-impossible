@@ -2,9 +2,9 @@
 
 The foreman turns the **Nylon** project board, and the owner's feedback
 reports, into pull requests without a local session, and runs the routines
-(below). It runs as a launchd job every 10 minutes: on the owner's
-always-on Mac mini, and next on `n1`, the MacStadium Mac, as its own
-`foreman` user with nobody logged in ("Running it"). It takes no
+(below). It runs as a launchd job every 10 minutes on `n1`, the MacStadium Mac, as
+its own `foreman` user with nobody logged in ("Running it"). It moved there
+from the owner's Mac mini on 2026-12-18. It takes no
 screenshots and runs no simulator: the Apple jobs run in Actions on
 `nylon-mac` ("Neon").
 
@@ -295,8 +295,8 @@ the machine that holds the token.
   Xcode's default DerivedData. The digest lists it.
 - What the shots left here before #1010 goes in the first tick after it:
   `~/.foreman/jobs/ios-lane` and `shots-<pr>`, and the `shots-<pr>`
-  worktrees. `~/.foreman/bin/NylonCapture.app` (the capture helper) and the
-  Mac mini's `nylon-capture` VM stay until someone deletes them.
+  worktrees. `~/.foreman/bin/NylonCapture.app` (the capture helper) stays until
+  someone deletes it.
 
 ### The Mac VM: Mac shots on `nylon-mac`
 
@@ -804,7 +804,7 @@ come from the Mac. So something else watches it.
   on GitHub Actions, running `watch.sh`. With no tick for 30 minutes it posts
   one alert to the repo secret **`FOREMAN_ALERT_WEBHOOK`** (the operator's
   Discord webhook, so the same channel as the foreman's own alerts): "The
-  foreman hasn't ticked since <time>. The Mac mini may be asleep, off or
+  foreman hasn't ticked since <time>. n1 may be asleep, off or
   offline." It remembers that heartbeat in the Actions cache, so it doesn't
   alert again for the same outage, and on the first fresh heartbeat after it
   sends "The foreman is back. Last tick before this: <time>." Times are UTC.
@@ -837,7 +837,7 @@ scripts/foreman/foreman.sh install           # copies itself to ~/.foreman/bin, 
 **Where it runs.** `install` loads one of two launchd jobs, labelled
 `com.foreman.nylon-impossible`:
 
-- **With a login session** for this user (the Mac mini): a LaunchAgent in
+- **With a login session** for this user (a Mac it's signed in to): a LaunchAgent in
   `gui/<uid>`, as before #1010.
 - **With nobody logged in** (`n1`, as the `foreman` user): a LaunchDaemon,
   `/Library/LaunchDaemons/com.foreman.nylon-impossible.plist`, with
@@ -931,9 +931,10 @@ from `origin/main` to `~/.foreman/bin`, so a merged change takes effect on the
 next tick. The foreman can't merge changes to itself, because that's a
 guarded area.
 
-**Moving to MacStadium:** on `n1`, make the `foreman` user (no admin, no
-GUI login), put its GitHub token in place, sign Claude in, and run
-`install`. Have an admin run the `sudo` commands it prints. Then
-`uninstall` on the Mini. Nothing in the script is specific to the Mini.
-The operator CLI (superhighfives/dotfiles) needs the same LaunchDaemon
-change, in its own PR.
+**Moving to another Mac** (as from the Mini to `n1`, 2026-12-18): make the
+`foreman` user (no admin, no GUI login), put its GitHub token in place, sign
+Claude in, copy `~/.foreman`'s state across, and run `install`. Have an
+admin run the `sudo` commands it prints. Then `uninstall` on the old Mac.
+Nothing in the script is specific to one Mac. The operator CLI
+(superhighfives/dotfiles) runs headless too: with no login session it loads
+its jobs in `user/<uid>`.
