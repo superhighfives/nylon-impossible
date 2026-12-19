@@ -25,8 +25,9 @@ Clerk, Google) and the launch-day steps.
 
 Clerk production, checked 2026-11-24: access mode was Waitlist (sign-ups
 off), with 25 people waiting. It has been Open since 2026-12-02, so App
-Review can sign up (owner, 2026-12-19); the waitlist is still to invite. Social sign-in is GitHub and Google (Apple
-added the same day, below). Legacy
+Review can sign up (owner, 2026-12-19); the waitlist is still to invite.
+
+Social sign-in is GitHub and Google (Apple added the same day, below). Legacy
 bot sign-up protection (Turnstile) is on. Disposable-email blocking is off.
 
 - [x] Sign in with Apple. iOS offers Google and GitHub through Clerk's
