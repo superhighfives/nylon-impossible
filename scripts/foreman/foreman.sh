@@ -1801,7 +1801,7 @@ tracking_issue() { # board_json issue outside-report spec-dir -> a new issue of 
   body=$(tracking_body "$n" "$report" "$spec")
   if ! url=$(gh issue create -R "$OWNER/$REPO" --title "$title" --label spec --label feedback --body-file - <<<"$body"); then
     log "#$n: couldn't open the spec's issue; the spec is in $spec"; event failed "$n" "" "triage, couldn't open the spec's issue"
-    alert "triage of #$n wrote a spec, but couldn't open an issue for it. It's on n1:$spec/spec.md"
+    alert "triage of #$n wrote a spec, but couldn't open an issue for it. It's on n1: $spec/spec.md"
     return 0
   fi
   m=$(sed -nE 's#.*/issues/([0-9]+)$#\1#p' <<<"$url" | tail -1)
@@ -2751,7 +2751,7 @@ digest_problems() { # since-epoch token-note -> "- " lines: what failed, and the
     elif .event == "round_stalled" then "- A review round on #\(.pr) changed nothing"
     elif .event == "rounds_exhausted" then "- #\(.pr) is still not 🟢 after its review rounds"
     elif .event == "ios_skipped" then "- The iOS lane stopped: \(.note)"
-    elif .event == "disk_low" then "- n1 is low on disk:\(.note)"
+    elif .event == "disk_low" then "- n1 is low on disk: \(.note)"
     elif .event == "routine" and .outcome == "failed" then "- Routine \(.routine) failed (\(.note))"
     else empty end'
   stalled_prs | sed -E 's/^stalled: (#[0-9]+) on (".*") since (.*)$/- \1 has waited on \2 since \3/'
