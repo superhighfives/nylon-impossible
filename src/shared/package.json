@@ -40,7 +40,7 @@
     "fractional-indexing": "^4.0.0"
   },
   "devDependencies": {
-    "@tanstack/oracles": "^0.0.1",
+    "@tanstack/oracles": "^0.0.7",
     "fast-check": "^4.11.0",
     "typescript": "^7.0.2",
     "typescript-6": "npm:typescript@^6.0.3",
