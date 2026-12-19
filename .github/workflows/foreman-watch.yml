@@ -1,8 +1,8 @@
 name: Foreman watch
 
-# Alerts the owner on Discord when the foreman on the Mac mini stops ticking,
-# and again when it's back (scripts/foreman/watch.sh). It runs here, not on the
-# mini, so a mini that's asleep, off or offline can't stop the alert. Needs the
+# Alerts the owner on Discord when the foreman on n1 stops ticking, and again
+# when it's back (scripts/foreman/watch.sh). It runs here, not on n1, so a Mac
+# that's asleep, off or offline can't stop the alert. Needs the
 # FOREMAN_ALERT_WEBHOOK secret; without it, it warns and sends nothing.
 
 on:
