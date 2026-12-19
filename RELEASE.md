@@ -23,12 +23,13 @@ Clerk, Google) and the launch-day steps.
 
 ### Accounts and auth
 
-Clerk production, checked 2026-11-24: access mode is Waitlist (sign-ups
-off), with 25 people waiting. Social sign-in is GitHub and Google (Apple
+Clerk production, checked 2026-11-24: access mode was Waitlist (sign-ups
+off), with 25 people waiting. It has been Open since 2026-12-02, so App
+Review can sign up (owner, 2026-12-19); the waitlist is still to invite. Social sign-in is GitHub and Google (Apple
 added the same day, below). Legacy
 bot sign-up protection (Turnstile) is on. Disposable-email blocking is off.
 
-- [ ] Sign in with Apple. iOS offers Google and GitHub through Clerk's
+- [x] Sign in with Apple. iOS offers Google and GitHub through Clerk's
       `AuthView`, so App Store guideline 4.8 requires an equivalent option.
       Decision (2026-11-24): add Apple as Clerk's third social connection,
       which the free plan allows. The apps use Clerk's native flow, which
@@ -54,8 +55,8 @@ bot sign-up protection (Turnstile) is on. Disposable-email blocking is off.
             Apple entitlement (not Share or Widget), and the Mac sign-in
             has Continue with Apple first (Apple, GitHub, Google, as iOS's
             `AuthView` sorts them), using Clerk's native `signInWithApple`.
-      - [ ] Sign in with Apple once on the web, and once on an iPhone and
-            on the Mac through TestFlight. Tick the parent item then.
+      - [x] Sign in with Apple once on the web, and once on an iPhone and
+            on the Mac through TestFlight (owner, 2026-12-19).
 - [ ] Update bot protection to "Challenge suspicious sign-ups" (Clerk
       recommends it in place of the legacy protection), and consider
       blocking disposable email addresses.
@@ -155,7 +156,8 @@ The Mac release is already on: `ENABLE_MAC_RELEASE` has been `true` since
 2026-10-21, its five secrets exist, and `deploy-mac` passed on the last five
 `ios-deploy.yml` runs (checked 2026-11-24).
 
-- [ ] Install one Mac TestFlight build and try it from the menu bar.
+- [x] Install one Mac TestFlight build and try it from the menu bar
+      (owner, 2026-12-19). The polish it found is in #1026-#1030.
 
 ### Operations
 
@@ -219,9 +221,9 @@ Change these in Sentry, then update this note.
 
 1. Merge the launch-day rules PR, #841 (it changes `CLAUDE.md` from
    "unreleased" to "released").
-2. In Clerk production, set the access mode to Open, so App Review can
-   sign up with Sign in with Apple. The landing page still says "Coming
-   soon", so few people find it early.
+2. Check that Clerk production's access mode is still Open (it has been
+   since 2026-12-02), so App Review can sign up with Sign in with Apple.
+   The landing page still says "Coming soon", so few people find it early.
 3. Submit the iOS and Mac builds for review from App Store Connect.
 4. When they're approved, release them by hand, and merge the landing
    page PR.
