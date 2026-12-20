@@ -1,9 +1,7 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
+import { GuideDocsPage } from "@/components/GuideDocsPage";
 
-// API is the only docs page for now, so /docs goes straight to it. A docs
-// index waits until there's a second page to list.
 export const Route = createFileRoute("/docs/")({
-  beforeLoad: () => {
-    throw redirect({ to: "/docs/api" });
-  },
+  component: GuideDocsPage,
+  head: () => ({ meta: [{ title: "Guide — Nylon Impossible" }] }),
 });
