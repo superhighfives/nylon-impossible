@@ -101,10 +101,14 @@ describe("LandingPage", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("links to the API docs beside privacy and terms", () => {
+  it("links to the guide and API docs beside privacy and terms", () => {
     render(<LandingPage />);
     const footer = screen.getByRole("navigation", { name: "Footer" });
     expect(footer).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Guide" })).toHaveAttribute(
+      "href",
+      "/docs",
+    );
     expect(screen.getByRole("link", { name: "API" })).toHaveAttribute(
       "href",
       "/docs/api",

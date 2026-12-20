@@ -621,6 +621,9 @@ export function LandingPage() {
         <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-n-hairline py-8 text-n-landing-caption text-n-ink-muted">
           <span className="font-n-display font-bold text-n-ink">Nylon</span>
           <nav aria-label="Footer" className="flex gap-5">
+            <Link to="/docs" className={linkClass}>
+              Guide
+            </Link>
             <Link to="/docs/api" className={linkClass}>
               API
             </Link>

@@ -7,10 +7,12 @@ import {
   V1_TODOS_MAX_LIMIT,
   type V1ErrorCode,
 } from "@nylon-impossible/shared/api-v1";
+import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { LegalPage, LegalSection } from "./LegalPage";
 
 const API_BASE = "https://api.nylonimpossible.com";
+const LINK = "rounded-sm text-n-ink underline hover:no-underline n-focus";
 
 const CODE_BLOCK =
   "overflow-x-auto rounded-n-field bg-n-fill p-3 font-mono text-n-wide-code text-n-ink";
@@ -69,7 +71,11 @@ export function ApiDocsPage() {
       <p>
         Nylon’s API lets your own scripts read your lists and todos: a build
         step that shows your Today list on your site, say, or a small worker. It
-        can only read.
+        can only read. How the apps themselves work is in the{" "}
+        <Link to="/docs" className={LINK}>
+          guide
+        </Link>
+        .
       </p>
 
       <LegalSection heading="Authentication">

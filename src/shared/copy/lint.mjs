@@ -49,6 +49,13 @@ export const PROPER_NOUNS = [
   "Sentry",
   "Archivo",
   "Dock",
+  "Siri",
+  "Safari",
+  "Control Center",
+  "Lock Screen",
+  "Markdown",
+  "Windows",
+  "Linux",
   // Keys, as printed on the keyboard
   "Esc",
   "Return",
@@ -58,11 +65,15 @@ export const PROPER_NOUNS = [
   "Command",
   "Option",
   "Control",
+  "Ctrl",
+  "Alt",
   // The fourth column, named as a place. The time lists (Today, This week,
   // Someday) aren't here: mid-sentence they're lowercase ("Moved to this
   // week") and keep their capitals only where they stand alone as a name
   "Done",
   "Undo",
+  // The screen, named as a place: "Make a token in Settings"
+  "Settings",
   // Calendar words
   "Monday",
   "Tuesday",

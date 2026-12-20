@@ -1,8 +1,14 @@
 # Gitignored local files Claude Code copies into each new worktree, so
 # captures and dev servers there have the same keys as the main checkout.
+# cf reads a Worker's local secrets from .env or .dev.vars beside it; keep
+# both so either layout comes across.
 .env
 .env.local
 src/marketing/.env
+src/web/.env
+src/web/src/.env.development
 src/web/.dev.vars
+src/api/.env
 src/api/.dev.vars
+src/admin/.env
 src/admin/.dev.vars
