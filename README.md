@@ -120,7 +120,6 @@ This section covers everything needed to get CI/CD working on a fresh fork or ne
 | `ASC_KEY_CONTENT` | `ios-deploy.yml` | App Store Connect API key content (.p8) |
 | `APPLE_ID` | `ios-deploy.yml` | Your Apple ID email address |
 | `TEAM_ID` | `ios-deploy.yml` | Apple Developer Team ID |
-| `SUPERHIGHFIVES_DEPLOY_TOKEN` | `marketing.yml` | GitHub PAT with write access to the superhighfives.com repo |
 
 ---
 
@@ -280,8 +279,7 @@ base64 -i "Nylon_Impossible_AppStore.mobileprovision" | pbcopy
 |--------|-------------|
 | `bun run marketing:capture` | Build iOS app, boot simulator, and screenshot web + iOS in light and dark mode |
 | `bun run marketing:web` | Composite captured PNGs into browser + phone overlays (`src/marketing/output/`) |
-| `bun run marketing:publish` | Copy output JPGs to superhighfives.com, commit, and push |
-| `bun run marketing:all` | Run capture → web → publish in sequence |
+| `bun run marketing:all` | Run capture → web in sequence |
 
 `marketing:capture` and `marketing:web` are intentionally separate — once you have good source PNGs you can iterate on the composite layout in [`src/marketing/manifest.json`](src/marketing/manifest.json) and re-run `marketing:web` without rebuilding or relaunching the simulator.
 
@@ -301,20 +299,7 @@ introduced in [scripts/foreman/README.md](scripts/foreman/README.md#whos-who).
 | `lint.yml` | PRs, push to main | Biome + tsc (web, API), SwiftLint (iOS) |
 | `deploy.yml` | Push to main, PRs | Deploy to Cloudflare Workers + preview environments |
 | `ios-deploy.yml` | Push to `main` (`src/ios/**`), manual | Build and upload iOS app to TestFlight |
-| `marketing.yml` | Manual (`workflow_dispatch`) | Capture screenshots, composite, and publish to superhighfives.com |
-
-### Marketing workflow setup
-
-`marketing.yml` requires one additional secret beyond the standard set:
-
-**`SUPERHIGHFIVES_DEPLOY_TOKEN`** — a GitHub fine-grained PAT that lets CI push to the superhighfives.com repo:
-
-1. Go to **GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**
-2. Name it (e.g. `nylon-impossible-marketing-deploy`)
-3. Under **Repository access**, choose "Only select repositories" → `superhighfives/superhighfives.com`
-4. Under **Permissions → Repository permissions**, set **Contents** to "Read and write"
-5. Generate and copy the token
-6. Add it as a secret at **github.com/superhighfives/nylon-impossible → Settings → Secrets and variables → Actions → New repository secret**, named `SUPERHIGHFIVES_DEPLOY_TOKEN`
+| `marketing.yml` | Manual (`workflow_dispatch`) | Capture screenshots, then write the landing images and App Store set |
 
 ## License
 

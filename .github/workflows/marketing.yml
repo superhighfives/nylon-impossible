@@ -50,15 +50,12 @@ on:
         required: true
       CLERK_DEVELOPMENT_USER_EMAIL:
         required: true
-      SUPERHIGHFIVES_DEPLOY_TOKEN:
-        required: true
 
 permissions:
   contents: read
 
-# The publish step commits and pushes to superhighfives.com, so two overlapping
-# deploys must not race each other there. Queue rather than cancel: a cancelled
-# run could be halfway through that push.
+# Queue overlapping deploys rather than cancel, so every deploy's run
+# finishes and records its landing images.
 concurrency:
   group: marketing-screenshots
   cancel-in-progress: false
@@ -133,19 +130,6 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
-      - name: Checkout superhighfives.com
-        uses: actions/checkout@v7
-        with:
-          repository: superhighfives/superhighfives.com
-          token: ${{ secrets.SUPERHIGHFIVES_DEPLOY_TOKEN }}
-          path: superhighfives.com
-
-      - name: Configure git for superhighfives.com
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-        working-directory: superhighfives.com
-
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
         with:
@@ -162,9 +146,8 @@ jobs:
       # Every capture below is best-effort: generate.ts falls back to whatever
       # is already in src/marketing/source rather than failing the job (see
       # capturePhase). This restore is what puts something there. A
-      # degraded run then composites the previous screenshots, the publish step
-      # finds nothing changed, and the flake costs a warning annotation instead
-      # of a red run. Nothing is restored on the very first run, so a total
+      # degraded run then composites the previous screenshots, and the flake
+      # costs a warning annotation instead of a red run. Nothing is restored on the very first run, so a total
       # capture failure there still fails loudly — as it should.
       - name: Restore last good web screenshots
         uses: actions/cache/restore@v6
@@ -204,12 +187,11 @@ jobs:
       # capture, because the seed needs the Clerk id of the capture account.
       # The iOS shots came from Neon, above.
 
-      - name: Generate and publish marketing screenshots
+      - name: Generate marketing screenshots
         env:
           VITE_CLERK_PUBLISHABLE_KEY: ${{ secrets.CLERK_DEVELOPMENT_PUBLISHABLE_KEY }}
           CLERK_SECRET_KEY: ${{ secrets.CLERK_DEVELOPMENT_SECRET_KEY }}
           CLERK_MARKETING_USER_EMAIL: ${{ secrets.CLERK_DEVELOPMENT_USER_EMAIL }}
-          SUPERHIGHFIVES_DIR: ${{ github.workspace }}/superhighfives.com
           MARKETING_SKIP_IOS: "1"
           # A hand-triggered run is asking "does this still work?", so it
           # defaults to the old all-or-nothing standard: any fallback to a
