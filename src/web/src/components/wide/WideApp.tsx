@@ -1399,13 +1399,16 @@ export function WideApp({
                       ) : (
                         // The open todo's sheet: as wide as a column, laid over
                         // its column's right padding, above the columns around it.
-                        // Filled, since the sheet is inset from its edges.
+                        // Filled, since the sheet is inset from its edges. The
+                        // fill fades in and out with the sheet: held opaque
+                        // while the sheet leaves, it hid the column sliding
+                        // back under it, which then appeared all at once.
                         <div
                           key="sheet"
                           ref={setSheetEl}
                           data-slide="sheet"
                           data-board-sheet
-                          className={`relative top-0 bottom-0 z-10 -ml-(--n-sheet-overlap) bg-n-canvas ${COLUMN_WIDTH}`}
+                          className={`relative top-0 bottom-0 z-10 -ml-(--n-sheet-overlap) transition-colors duration-(--n-duration-base) ease-n-out starting:bg-transparent ${sheet?.leaving ? "bg-transparent" : "bg-n-canvas"} ${COLUMN_WIDTH}`}
                         />
                       ),
                   ),
