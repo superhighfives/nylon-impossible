@@ -244,6 +244,8 @@ the few UIKit/AppKit touch points shared code needs go through
   sandbox-safe, no permission prompt) open the same `QuickAddView` popover
   under the icon. Default ⌃⌥Space, changeable in Settings. `nylon://add`
   links (the widget's "+", `OpenComposerIntent`) open it on the link's list.
+  A right click (or Control-click) on the icon shows a menu instead: New
+  todo, Settings…, Sign out and Quit Nylon (`MenuBarMenu.swift`).
 - **The popover.** The composer, then Today only (`TodayDigest`, the
   widget's set). On a row, ↵ (or a click on the title) edits the title in
   place, ⇧↵ opens `/todo/:id` on the web (`Config.webBaseURL`), X marks it
