@@ -26,9 +26,10 @@
 //
 //  The header is the Nylon mark, "Today" and its count, and at the right a
 //  link that opens the board on the web (⌘O from anywhere in the popover).
-//  Signed out, it's the same, with "Nylon" for "Today". The footer is
-//  Settings… and Quit Nylon, with Send feedback… (⇧⌘F) between them for an
-//  admin (`MacFeedbackWindow`). Both rules run the full width.
+//  Signed out, it's the same, with "Nylon" for "Today", over one big Sign in
+//  button and no text. The footer is Settings… and Quit Nylon, with Send
+//  feedback… (⇧⌘F) between them for an admin (`MacFeedbackWindow`). Both
+//  rules run the full width.
 //
 
 #if os(macOS)
@@ -74,7 +75,11 @@ struct QuickAddView: View {
     static let sweepList: SweepMove.List = .today
 
     private var userId: String? {
-        screenRoute != nil ? "sample-user" : authService.userId
+        switch screenRoute {
+        case nil: authService.userId
+        case .menubarsignedout: nil
+        default: "sample-user"
+        }
     }
 
     private var orderedLists: [TodoListModel] {
@@ -235,14 +240,9 @@ struct QuickAddView: View {
     private var signedOut: some View {
         VStack(alignment: .leading, spacing: 0) {
             header(QuickAddHeaderItem.items(signedIn: false))
-            VStack(alignment: .leading, spacing: Theme.Space.s3) {
-                Text("Sign in to add todos from here.")
-                    .textStyle(Theme.Fonts.Role.bodyWide)
-                    .foregroundStyle(Theme.Colors.inkMuted)
-                Button("Sign in") {
-                    MacServices.shared.showSignIn()
-                    onDismiss()
-                }
+            SignInButton {
+                MacServices.shared.showSignIn()
+                onDismiss()
             }
             .padding(.horizontal, Theme.Space.s4)
             .padding(.top, Theme.Space.s2)

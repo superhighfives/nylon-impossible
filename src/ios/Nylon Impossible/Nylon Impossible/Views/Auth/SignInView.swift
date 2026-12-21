@@ -41,18 +41,8 @@ struct SignInView: View {
                 .padding(.top, Theme.Space.s3)
             Hairline().padding(.vertical, Theme.Space.s6)
 
-            Button {
-                authIsPresented = true
-            } label: {
-                Text("Sign in")
-                    .textStyle(Theme.Fonts.Role.body)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Theme.Colors.brandInk)
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(Theme.Colors.brand, in: RoundedRectangle(cornerRadius: Theme.Radius.field, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .padding(.bottom, Theme.Space.s6)
+            SignInButton { authIsPresented = true }
+                .padding(.bottom, Theme.Space.s6)
         }
         .padding(.horizontal, Theme.Phone.gutter)
         #if os(macOS)
@@ -70,6 +60,26 @@ struct SignInView: View {
             MacSignInView { authIsPresented = false }
         }
         #endif
+    }
+}
+
+/// The one big "Sign in" button, as wide as its container: the signed-out
+/// screen's, and the Mac popover's.
+struct SignInButton: View {
+    static let height: CGFloat = 52
+
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text("Sign in")
+                .textStyle(Theme.Fonts.Role.body)
+                .fontWeight(.semibold)
+                .foregroundStyle(Theme.Colors.brandInk)
+                .frame(maxWidth: .infinity, minHeight: Self.height)
+                .background(Theme.Colors.brand, in: RoundedRectangle(cornerRadius: Theme.Radius.field, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 }
 
