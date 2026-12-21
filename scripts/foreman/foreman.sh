@@ -3324,6 +3324,10 @@ job_plist() { # interval path [daemon] -> the job's plist; a LaunchDaemon's runs
   local user=""
   [ "${3:-}" != daemon ] || user="<key>UserName</key><string>$(id -un)</string>"
   # HOME too: a LaunchDaemon gets no login environment.
+  # AbandonProcessGroup: when a tick exits, launchd kills its process group,
+  # and that includes the builds and triages start_job left running. From the
+  # daemon on n1, all five triages of 2026-12-19 died at the next tick
+  # (#1026-#1030).
   cat <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -3336,6 +3340,7 @@ job_plist() { # interval path [daemon] -> the job's plist; a LaunchDaemon's runs
   <key>EnvironmentVariables</key><dict><key>PATH</key><string>$2</string><key>HOME</key><string>$HOME</string></dict>
   <key>WorkingDirectory</key><string>$HOME_DIR</string>
   <key>StartInterval</key><integer>$1</integer>
+  <key>AbandonProcessGroup</key><true/>
   <key>StandardOutPath</key><string>$LOGS/foreman.log</string>
   <key>StandardErrorPath</key><string>$LOGS/foreman.log</string>
 </dict>
