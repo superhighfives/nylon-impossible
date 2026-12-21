@@ -135,21 +135,91 @@ struct MenuBarAppTests {
         #expect(!signIn.isVisible)
     }
 
-    @Test("Sign in opens under the menu bar icon, and stays put while it's open")
-    func signInPlacement() throws {
+    @Test("Sign in opens in the middle of the screen, stays put while it's open, and comes back to the middle")
+    func signInPlacement() async throws {
+        let services = MacServices.shared
+        let screen = try #require(services.menuBar.anchor?.screen, "the test host has the menu bar icon")
+        let signIn = services.signInWindow
+        let activate = signIn.activate
+        signIn.activate = {}
+        signIn.close()
+        defer {
+            signIn.close()
+            signIn.activate = activate
+        }
+
+        services.showSignIn()
+        var window = try #require(signIn.window)
+        try await Self.settle { window.frame }
+        Self.expectCentered(window, in: screen)
+
+        // Moved, then chosen again while it's open: it stays where it was put.
+        window.setFrameOrigin(CGPoint(x: 100, y: 100))
+        services.showSignIn()
+        #expect(signIn.window === window)
+        try await Self.settle { window.frame }
+        #expect(window.frame.origin == CGPoint(x: 100, y: 100))
+
+        // Closed and opened again: back in the middle, not where it was left.
+        window.close()
+        services.showSignIn()
+        window = try #require(signIn.window)
+        try await Self.settle { window.frame }
+        Self.expectCentered(window, in: screen)
+    }
+
+    @Test("What a sign-in says goes above the footer's hairline, and the window grows downward")
+    func signInMessages() async throws {
         let signIn = MacSignInWindow()
         signIn.activate = {}
-        var placed: [NSWindow] = []
-        signIn.place = { placed.append($0) }
-
         signIn.show()
         let window = try #require(signIn.window)
         defer { window.close() }
-        #expect(placed.count == 1)
-        #expect(placed.first === window)
+        try await Self.settle { window.frame }
+        let before = window.frame
+        let footer = try Self.footerHeight(window)
 
-        signIn.show()
-        #expect(placed.count == 1)
+        // The browser sentence, while GitHub's sign-in is in flight.
+        signIn.progress.working = MacSignInView.providers.first { $0.flow == .oauth }
+        try await Self.settle { window.frame }
+        #expect(window.frame.height > before.height)
+        #expect(window.frame.maxY == before.maxY)
+        #expect(try Self.footerHeight(window) == footer)
+
+        // Then an error in its place.
+        signIn.progress.working = nil
+        signIn.progress.message = "Couldn’t sign in. Check your connection and try again."
+        try await Self.settle { window.frame }
+        #expect(window.frame.height > before.height)
+        #expect(window.frame.maxY == before.maxY)
+        #expect(try Self.footerHeight(window) == footer)
+    }
+
+    /// How far the hairline is above the window's bottom, in pixels. It's the
+    /// only thing drawn in the window's side margins, so this also checks that
+    /// there is one and that it's full width.
+    private static func footerHeight(_ window: NSWindow) throws -> Int {
+        let snapshot = try #require(MacFeedbackSnapshot.of(window))
+        let bitmap = NSBitmapImageRep(cgImage: snapshot.image)
+        let scale = CGFloat(bitmap.pixelsWide) / snapshot.size.width
+        let margin = Theme.Space.s6 / 2
+        // Clear of the rounded corners at the bottom and the title bar on top.
+        let rows = Int(40 * scale)..<(bitmap.pixelsHigh - Int(20 * scale))
+        let drawn = rows.filter { y in
+            [margin, snapshot.size.width - margin].allSatisfy { x in
+                bitmap.colorAt(x: Int(x * scale), y: y) != bitmap.colorAt(x: Int(x * scale), y: y - 1)
+            }
+        }
+        // Where the line starts, and where it stops.
+        try #require(drawn.count == 2, "one hairline, edge to edge")
+        return bitmap.pixelsHigh - drawn[0]
+    }
+
+    private static func expectCentered(_ window: NSWindow, in screen: CGRect) {
+        let origin = MacWindowPlacement.origin(for: window.frame.size, centeredIn: screen)
+        // SwiftUI's layout can still trim a point off the height after `center`.
+        #expect(abs(window.frame.origin.x - origin.x) <= 2)
+        #expect(abs(window.frame.origin.y - origin.y) <= 2)
     }
 
     @Test("Settings opens in the middle of the screen, stays put while it's open, and comes back to the middle")
@@ -164,15 +234,8 @@ struct MenuBarAppTests {
             services.activate = activate
         }
 
-        func expectCentered(_ window: NSWindow) {
-            let origin = MacWindowPlacement.origin(for: window.frame.size, centeredIn: screen)
-            // SwiftUI's layout can still trim a point off the height after `center`.
-            #expect(abs(window.frame.origin.x - origin.x) <= 2)
-            #expect(abs(window.frame.origin.y - origin.y) <= 2)
-        }
-
         var window = try await Self.openSettings()
-        expectCentered(window)
+        Self.expectCentered(window, in: screen)
 
         // Moved, then chosen again while it's open: it stays where it was put.
         window.setFrameOrigin(CGPoint(x: 100, y: 100))
@@ -182,7 +245,7 @@ struct MenuBarAppTests {
         // Closed and opened again: back in the middle, not where it was left.
         window.close()
         window = try await Self.openSettings()
-        expectCentered(window)
+        Self.expectCentered(window, in: screen)
 
         // From the icon's menu, which has no SwiftUI view to open it from.
         window.close()
@@ -191,7 +254,7 @@ struct MenuBarAppTests {
         try await Self.settle { MacServices.settingsWindow?.frame ?? .zero }
         window = try #require(MacServices.settingsWindow, "the menu opened Settings")
         #expect(window.isVisible)
-        expectCentered(window)
+        Self.expectCentered(window, in: screen)
     }
 
     @Test("Neither Settings tab has a scrollbar, and the window fits all of it", arguments: [MacSettingsView.Tab.general, .account])
@@ -718,6 +781,24 @@ struct MacFeedbackTests {
 
         form.show(snapshot: nil)
         #expect(placed.count == 1)
+    }
+
+    @Test("Send feedback… opens under the menu bar icon")
+    func underTheIcon() throws {
+        let services = MacServices.shared
+        let anchor = try #require(services.menuBar.anchor, "the test host has the menu bar icon")
+        let form = services.feedbackWindow
+        let activate = form.activate
+        form.activate = {}
+        form.close()
+        defer {
+            form.close()
+            form.activate = activate
+        }
+
+        services.showFeedback(snapshot: nil)
+        let window = try #require(form.window)
+        #expect(window.frame.origin == MacWindowPlacement.origin(for: window.frame.size, under: anchor.icon, in: anchor.screen))
     }
 
     @Test("Closing the window keeps the draft; Cancel drops it")

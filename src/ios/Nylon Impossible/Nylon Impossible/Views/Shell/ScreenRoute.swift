@@ -171,16 +171,10 @@ struct ScreenRouteRoot: View {
         switch route {
         case .share, .sharetext: shareSheet
         case .signin:
-            Group {
-                #if os(macOS)
-                MacSignInView {}
-                    .environment(MacServices.shared.loginItem)
-                #else
-                SignInView()
-                #endif
-            }
-            .environment(Clerk.shared)
-            .preferredColorScheme(ScreenRoute.forcesDark ? .dark : .light)
+            // The Mac opens its Sign in window instead (`MacScreenRouteWindow`).
+            SignInView()
+                .environment(Clerk.shared)
+                .preferredColorScheme(ScreenRoute.forcesDark ? .dark : .light)
         case .widgets:
             WidgetGallery(container: container)
                 .preferredColorScheme(ScreenRoute.forcesDark ? .dark : .light)
