@@ -188,7 +188,7 @@ struct MenuBarAppTests {
         window.close()
         let menu = services.menuBar.makeMenu(signedIn: false)
         menu.performActionForItem(at: menu.indexOfItem(withTitle: "Settings…"))
-        try await Task.sleep(for: .milliseconds(300))
+        try await Self.settle { MacServices.settingsWindow?.frame ?? .zero }
         window = try #require(MacServices.settingsWindow, "the menu opened Settings")
         #expect(window.isVisible)
         expectCentered(window)
