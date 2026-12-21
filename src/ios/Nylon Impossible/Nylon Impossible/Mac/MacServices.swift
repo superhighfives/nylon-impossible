@@ -99,14 +99,20 @@ final class MacServices {
         }
     }
 
-    /// Settings, in front, under the menu bar icon. `open` is the popover's
-    /// `openSettings`. SwiftUI opens it where it last was, or in the middle
-    /// of the screen; it has made the window by the time `open` returns, so
-    /// it moves before it's drawn. One that's already open stays put.
+    /// Settings, in front, in the middle of the menu bar icon's screen.
+    /// `open` is the popover's `openSettings`. SwiftUI opens it where it last
+    /// was; it has made the window by the time `open` returns, so it moves
+    /// before it's drawn. One that's already open stays put.
     func showSettings(_ open: () -> Void) {
         let wasOpen = Self.settingsWindow?.isVisible == true
         MacWindowOpening.open(activate: activate, open)
-        if !wasOpen, let window = Self.settingsWindow { menuBar.place(window) }
+        guard !wasOpen, let window = Self.settingsWindow else { return }
+        menuBar.center(window)
+        // The first time, SwiftUI then trims the window's height from the
+        // bottom, which leaves it above the middle: center it again after that.
+        // That's the main actor's next turn, too soon for anyone to have
+        // dragged it, and moving one that's been closed shows nothing.
+        Task { menuBar.center(window) }
     }
 
     /// SwiftUI's Settings window, once it's been opened.

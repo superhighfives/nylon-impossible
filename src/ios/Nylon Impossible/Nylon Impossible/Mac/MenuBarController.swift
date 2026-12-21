@@ -131,6 +131,15 @@ final class MenuBarController: NSObject, NSWindowDelegate {
         window.setFrameOrigin(MacWindowPlacement.origin(for: window.frame.size, under: anchor.icon, in: anchor.screen))
     }
 
+    /// Put `window` in the middle of the icon's screen.
+    func center(_ window: NSWindow) {
+        guard let screen = anchor?.screen else {
+            window.center()
+            return
+        }
+        window.setFrameOrigin(MacWindowPlacement.origin(for: window.frame.size, centeredIn: screen))
+    }
+
     /// The icon's frame on screen, and its screen's visible frame.
     var anchor: (icon: CGRect, screen: CGRect?)? {
         guard let button = item?.button, let buttonWindow = button.window else { return nil }
@@ -172,10 +181,10 @@ final class MenuBarController: NSObject, NSWindowDelegate {
     }
 }
 
-/// Where the popover opens, and the windows it opens (Send feedback…,
-/// Settings…, Sign in): under the menu bar icon, kept on the icon's screen.
-/// Opened in the middle of the screen, a window looked unrelated to the menu
-/// bar it came from (#788).
+/// Where the popover opens, and the windows it opens, all on the icon's
+/// screen. Send feedback… and Sign in open under the menu bar icon: in the
+/// middle of the screen, they looked unrelated to the menu bar they came from
+/// (#788). Settings opens in the middle, as the owner asked (#1026).
 enum MacWindowPlacement {
     /// The gap between the menu bar and what opens under it.
     static let gap: CGFloat = 4
@@ -191,6 +200,16 @@ enum MacWindowPlacement {
             origin.y = max(origin.y, screen.minY + margin)
         }
         return origin
+    }
+
+    /// The origin of a window of `size` in the middle of `screen` (the visible
+    /// frame), on whole points. One taller than the screen keeps its title bar
+    /// on it, and runs off the bottom.
+    static func origin(for size: CGSize, centeredIn screen: CGRect) -> CGPoint {
+        CGPoint(
+            x: (screen.midX - size.width / 2).rounded(),
+            y: min((screen.midY - size.height / 2).rounded(), screen.maxY - size.height)
+        )
     }
 }
 #endif
