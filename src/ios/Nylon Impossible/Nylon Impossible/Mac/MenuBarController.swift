@@ -203,11 +203,12 @@ enum MacWindowPlacement {
     }
 
     /// The origin of a window of `size` in the middle of `screen` (the visible
-    /// frame), on whole points.
+    /// frame), on whole points. One taller than the screen keeps its title bar
+    /// on it, and runs off the bottom.
     static func origin(for size: CGSize, centeredIn screen: CGRect) -> CGPoint {
         CGPoint(
             x: (screen.midX - size.width / 2).rounded(),
-            y: (screen.midY - size.height / 2).rounded()
+            y: min((screen.midY - size.height / 2).rounded(), screen.maxY - size.height)
         )
     }
 }

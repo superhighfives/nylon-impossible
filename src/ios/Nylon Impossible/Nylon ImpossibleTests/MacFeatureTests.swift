@@ -165,9 +165,10 @@ struct MenuBarAppTests {
         }
 
         func expectCentered(_ window: NSWindow) {
+            let origin = MacWindowPlacement.origin(for: window.frame.size, centeredIn: screen)
             // SwiftUI's layout can still trim a point off the height after `center`.
-            #expect(abs(window.frame.midX - screen.midX) <= 2)
-            #expect(abs(window.frame.midY - screen.midY) <= 2)
+            #expect(abs(window.frame.origin.x - origin.x) <= 2)
+            #expect(abs(window.frame.origin.y - origin.y) <= 2)
         }
 
         var window = try await Self.openSettings()
@@ -214,13 +215,26 @@ struct MenuBarAppTests {
         window.orderFront(nil)
         defer { window.close() }
         // Let SwiftUI lay the form out.
-        try await Task.sleep(for: .milliseconds(300))
+        try await Self.settle { window.contentView.flatMap(Self.scrollView)?.documentView?.frame ?? .zero }
 
         let form = try #require(window.contentView.flatMap(Self.scrollView), "the tab's form")
         #expect(!form.hasVerticalScroller)
         let content = try #require(form.documentView).frame.height
         #expect(content > 0)
         #expect(content <= form.contentView.bounds.height - form.contentInsets.top + 1)
+    }
+
+    /// Waits for `frame` to have a height and hold still for 300ms, for up to
+    /// 5 seconds. What it settled on is for the test to check.
+    private static func settle(_ frame: () -> CGRect) async throws {
+        var last = CGRect.zero
+        var still = 0
+        for _ in 0..<50 where still < 3 {
+            try await Task.sleep(for: .milliseconds(100))
+            let now = frame()
+            still = now.height > 0 && now == last ? still + 1 : 0
+            last = now
+        }
     }
 
     private static func scrollView(in view: NSView) -> NSScrollView? {
@@ -241,9 +255,9 @@ struct MenuBarAppTests {
             try await Task.sleep(for: .milliseconds(100))
         }
         #expect(SettingsOpener.opened == opened + 1)
-        // Let SwiftUI's first layout settle the window's height.
-        try await Task.sleep(for: .milliseconds(300))
         let window = try #require(MacServices.settingsWindow, "Settings opened")
+        // Let SwiftUI's first layout settle the window's height.
+        try await settle { window.frame }
         #expect(window.isVisible)
         return window
     }
@@ -307,6 +321,12 @@ struct MacWindowPlacementTests {
         let second = CGRect(x: 1440, y: 0, width: 1920, height: 1056)
         #expect(MacWindowPlacement.origin(for: CGSize(width: 520, height: 504), centeredIn: Self.screen) == CGPoint(x: 460, y: 186))
         #expect(MacWindowPlacement.origin(for: CGSize(width: 520, height: 503), centeredIn: second) == CGPoint(x: 2140, y: 277))
+    }
+
+    @Test("Settings taller than the screen keeps its title bar on it")
+    func centeredTooTall() {
+        let origin = MacWindowPlacement.origin(for: CGSize(width: 520, height: 900), centeredIn: Self.screen)
+        #expect(origin == CGPoint(x: 460, y: 876 - 900))
     }
 }
 

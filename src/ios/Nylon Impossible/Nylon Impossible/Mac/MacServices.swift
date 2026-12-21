@@ -110,6 +110,8 @@ final class MacServices {
         menuBar.center(window)
         // The first time, SwiftUI then trims the window's height from the
         // bottom, which leaves it above the middle: center it again after that.
+        // That's the main actor's next turn, too soon for anyone to have
+        // dragged it, and moving one that's been closed shows nothing.
         Task { menuBar.center(window) }
     }
 
