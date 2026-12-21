@@ -144,7 +144,7 @@ export function DocsLayout({
           <aside className="hidden lg:block">
             <nav
               aria-label="On this page"
-              className="sticky top-8 text-n-wide-secondary"
+              className="sticky top-8 max-h-[calc(100vh-4rem)] overflow-y-auto text-n-wide-secondary"
             >
               <ul className="space-y-3 border-l border-n-hairline">
                 {sections.map((section) => (
