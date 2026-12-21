@@ -23,8 +23,8 @@
 //
 //  On a Mac the route is drawn in a window of its own, as the app has none:
 //  `menubar` the menu bar popover (as an admin, so the footer shows Send
-//  feedback…), `feedback` the form Send feedback… opens, with the popover's
-//  snapshot attached, `settings` the Settings window's view,
+//  feedback…), `menubarsignedout` the same signed out, `feedback` the form
+//  Send feedback… opens, with the popover's snapshot attached, `settings` the Settings window's view,
 //  `account` the same on its Account tab, `signin` the sign-in window's, `share` the share extension at its Mac
 //  sheet size, and `widgets` the desktop sizes. Any other route draws the
 //  popover there too, since the Mac has no other view of a list; `composer`
@@ -67,6 +67,8 @@ enum ScreenRoute: String, CaseIterable {
     case settingserror
     /// macOS: the menu bar popover, drawn in a window.
     case menubar
+    /// macOS: the menu bar popover, signed out.
+    case menubarsignedout
     /// macOS: the feedback form, as Send feedback… opens it from the popover.
     case feedback
     /// macOS: the Settings window on its Account tab.
