@@ -1318,8 +1318,16 @@ issue_labelled() { # issue label
   grep -q '[0-9]' <<<"$i"
 }
 
+run_pr() { # branch -> "<number> <OPEN|MERGED>" for the PR this run opened, or nothing
+  # A run can wait for green and see its PR merged before it ends (#1027),
+  # so a PR merged since RUN_START counts. The branch name comes from the
+  # issue's title, so an older merged PR on it is an earlier build's.
+  gh pr list -R "$OWNER/$REPO" --state all --head "$1" --json number,state,mergedAt \
+    --jq "[.[] | select(.state == \"OPEN\" or (.state == \"MERGED\" and .mergedAt >= \"${RUN_START:-9}\"))][0] // empty | \"\(.number) \(.state)\""
+}
+
 has_open_pr() { # branch
-  local n; n=$(gh pr list -R "$OWNER/$REPO" --state open --head "$1" --json number --jq '.[0].number // empty') || return 2
+  local n; n=$(run_pr "$1") || return 2
   [ -n "$n" ]
 }
 
@@ -1376,6 +1384,7 @@ build() { # board_json issue
     set_status "$board" "$n" "Ready" || true
     return 0
   fi
+  RUN_START=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   out="$LOGS/build-$n-$(date +%Y%m%d-%H%M%S).log"; sid=$(session_id)
   run_claude "$dir" "$out" "$(prompt_for "$n")" --session-id "$sid" || status=$?
   retry_run build "$n" "" "$dir" "$out" "$status" "$sid" build_done "$n" "$branch"
@@ -1396,10 +1405,12 @@ build() { # board_json issue
 }
 
 opened_pr() { # board_json issue branch dir -> 0 if the run opened a PR: it goes to In review, gets an operator, and its shots
-  local pr
-  pr=$(gh pr list -R "$OWNER/$REPO" --state open --head "$3" --json number --jq '.[0].number // empty')
+  local pr state
+  read -r pr state <<<"$(run_pr "$3")"
   [ -n "$pr" ] || return 1
   log "#$2 -> PR #$pr"; event pr_opened "$2" "$pr"
+  # Its merge already closed the issue, and there's nothing left to watch.
+  if [ "$state" = MERGED ]; then log "#$pr is already merged"; return 0; fi
   set_status "$1" "$2" "In review" || true
   install_operator "$pr" "$4" || log "operator install failed for #$pr"
   [ ! -s "$4/.fix-shots/plan.json" ] || queue_shots "$pr" "$2" "$4/.fix-shots/plan.json"
@@ -1615,6 +1626,7 @@ triage() { # board_json issue
   else
     set_status "$board" "$n" "In progress" || true
   fi
+  RUN_START=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   out="$LOGS/triage-$n-$(date +%Y%m%d-%H%M%S).log"; sid=$(session_id)
   run_claude "$dir" "$out" "$prompt" --session-id "$sid" || status=$?
   retry_run triage "$n" "" "$dir" "$out" "$status" "$sid" triage_done "$n" "$branch" "${spec:+$spec/spec.md}"
