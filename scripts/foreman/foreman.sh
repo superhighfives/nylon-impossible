@@ -3036,8 +3036,11 @@ start_job() { # kind issue -> `foreman job <kind> <issue>` in the background, ho
   echo "$1" > "$JOBS/$2/kind"
   # Its own process group (set -m): when the tick exits, launchd kills what's
   # left in the tick's group, and the job has to outlive it.
+  # Not nohup: in a LaunchDaemon run as a user (n1), it can't detach from the
+  # console, exits 127 and never runs the job. Every build and triage after
+  # 2026-12-18 died that way (#1026-#1030). An ignored HUP survives exec.
   set -m
-  nohup "$BIN" job "$1" "$2" >> "$LOGS/foreman.log" 2>&1 < /dev/null &
+  ( trap '' HUP; exec "$BIN" job "$1" "$2" ) >> "$LOGS/foreman.log" 2>&1 < /dev/null &
   pid=$!
   set +m
   echo "$pid" > "$JOBS/$2/pid"
@@ -3324,10 +3327,9 @@ job_plist() { # interval path [daemon] -> the job's plist; a LaunchDaemon's runs
   local user=""
   [ "${3:-}" != daemon ] || user="<key>UserName</key><string>$(id -un)</string>"
   # HOME too: a LaunchDaemon gets no login environment.
-  # AbandonProcessGroup: when a tick exits, launchd kills its process group,
-  # and that includes the builds and triages start_job left running. From the
-  # daemon on n1, all five triages of 2026-12-19 died at the next tick
-  # (#1026-#1030).
+  # AbandonProcessGroup: when a tick exits, launchd kills what's left of the
+  # job. start_job's set -m already moves each build and triage out of the
+  # tick's group; this keeps launchd from reaching them some other way.
   cat <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
