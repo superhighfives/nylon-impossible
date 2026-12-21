@@ -26,7 +26,7 @@ import SwiftUI
 final class MenuBarController: NSObject, NSWindowDelegate {
     private unowned let services: MacServices
     private(set) var item: NSStatusItem?
-    private(set) var panel: QuickAddPanel?
+    private var panel: QuickAddPanel?
 
     init(services: MacServices) {
         self.services = services
