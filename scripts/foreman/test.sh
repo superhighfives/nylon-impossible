@@ -2677,6 +2677,8 @@ expect "a LaunchDaemon runs as this user, with HOME, and nothing wraps the tick"
        grep -qF "<key>HOME</key><string>$HOME</string>" <<<"$p" && echo yes
        grep -qF "<array><string>/bin/bash</string><string>$HOME_DIR/bin/foreman.sh</string><string>tick</string></array>" <<<"$p" && echo yes; } | paste -sd' ' -)"
 expect "the login session's agent names no user"  "0"  "$(job_plist 600 /usr/bin:/bin | grep -c UserName)"
+expect "neither kills the jobs a tick leaves running" "1 1" \
+  "$(for k in agent daemon; do job_plist 600 /bin "$k" | grep -c '<key>AbandonProcessGroup</key><true/>'; done | paste -sd' ' -)"
 if command -v plutil >/dev/null; then
   expect "both are valid plists"  "ok ok"  "$(for k in agent daemon; do job_plist 600 /bin "$k" > "$tmp/job.plist"; plutil -lint -s "$tmp/job.plist" >/dev/null && echo ok; done | paste -sd" " -)"
 fi
