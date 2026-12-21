@@ -12,8 +12,19 @@ const NETWORK_FAILURES = [
   "NetworkError when attempting to fetch resource.", // Firefox
 ];
 
+/**
+ * Sentry's fetch instrumentation appends the host to these messages before
+ * they reach beforeSend ("Failed to fetch (api.nylonimpossible.com)"; its
+ * `enhanceFetchErrorMessages` option defaults to "always"), so match the
+ * browser's words with or without that suffix.
+ */
+const HOST_SUFFIX = / \([^()]+\)$/;
+
 export function isNetworkFailure(error: unknown): boolean {
-  return error instanceof TypeError && NETWORK_FAILURES.includes(error.message);
+  return (
+    error instanceof TypeError &&
+    NETWORK_FAILURES.includes(error.message.replace(HOST_SUFFIX, ""))
+  );
 }
 
 export function initSentry() {
