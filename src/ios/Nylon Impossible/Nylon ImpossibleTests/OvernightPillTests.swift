@@ -28,9 +28,12 @@ struct OvernightPillTests {
         #endif
     }
 
+    /// A wide column's gutter. Not `Theme.Wide.gutter`: that's the popover's.
+    private let columnGutter: CGFloat = 24
+
     /// The pill's room in a column of this width: the header's gutters
     /// come off both sides.
-    private func room(_ column: CGFloat) -> CGFloat { column - 2 * Theme.Wide.gutter }
+    private func room(_ column: CGFloat) -> CGFloat { column - 2 * columnGutter }
 
     /// A pill that's one line for sure.
     private var oneLine: CGFloat { size(pill(OvernightNote.line(movedToThisWeek: 0, movedToSomeday: 1)!), width: 400).height }
