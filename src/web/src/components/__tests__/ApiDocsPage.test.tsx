@@ -71,7 +71,9 @@ describe("ApiDocsPage", () => {
 
   it("tabulates every error code /v1 returns, with its status", () => {
     render(<ApiDocsPage />);
-    const rows = within(screen.getByRole("table")).getAllByRole("row");
+    const errors = document.getElementById("errors");
+    if (!errors) throw new Error("no Errors section");
+    const rows = within(within(errors).getByRole("table")).getAllByRole("row");
     const cells = rows.slice(1).map((row) =>
       within(row)
         .getAllByRole("cell")

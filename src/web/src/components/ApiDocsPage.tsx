@@ -9,13 +9,23 @@ import {
 } from "@nylon-impossible/shared/api-v1";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { LegalPage, LegalSection } from "./LegalPage";
+import { DocsLayout, DocsSection, DocsTable } from "./DocsLayout";
 
 const API_BASE = "https://api.nylonimpossible.com";
 const LINK = "rounded-sm text-n-ink underline hover:no-underline n-focus";
 
 const CODE_BLOCK =
-  "overflow-x-auto rounded-n-field bg-n-fill p-3 font-mono text-n-wide-code text-n-ink";
+  "overflow-x-auto rounded-n-field bg-n-surface p-4 font-mono text-n-wide-code text-n-ink ring-1 ring-n-hairline ring-inset";
+const LIST = "list-disc space-y-2 pl-5 marker:text-n-ink-subtle";
+
+const SECTIONS = [
+  "Authentication",
+  "Routes",
+  "Responses",
+  "Rate limit",
+  "Errors",
+  "Versioning",
+].map((label) => ({ id: label.toLowerCase().replace(" ", "-"), label }));
 
 /** Inline code. */
 function C({ children }: { children: ReactNode }) {
@@ -67,23 +77,28 @@ const ERROR_MEANINGS: Record<V1ErrorCode, string> = {
  */
 export function ApiDocsPage() {
   return (
-    <LegalPage title="API" lastUpdated="November 10, 2026">
-      <p>
-        Nylon’s API lets your own scripts read your lists and todos: a build
-        step that shows your Today list on your site, say, or a small worker. It
-        can only read. How the apps themselves work is in the{" "}
-        <Link to="/docs" className={LINK}>
-          guide
-        </Link>
-        .
-      </p>
-
-      <LegalSection heading="Authentication">
+    <DocsLayout
+      title="API"
+      meta="Last updated: November 10, 2026"
+      sections={SECTIONS}
+      lede={
+        <p>
+          Nylon’s API lets your own scripts read your lists and todos: a build
+          step that shows your Today list on your site, say, or a small worker.
+          It can only read. How the apps themselves work is in the{" "}
+          <Link to="/docs" className={LINK}>
+            guide
+          </Link>
+          .
+        </p>
+      }
+    >
+      <DocsSection id="authentication" title="Authentication">
         <p>
           Make a token in Settings, under API token. Send it with every request:
         </p>
         <pre className={CODE_BLOCK}>Authorization: Bearer nyl_…</pre>
-        <ul className="list-disc space-y-1 pl-5">
+        <ul className={LIST}>
           <li>A token can only read. It can’t change anything.</li>
           <li>
             Keep it in a server, a build or a worker, never in page code.{" "}
@@ -94,19 +109,25 @@ export function ApiDocsPage() {
             using the old one stops working.
           </li>
         </ul>
-      </LegalSection>
+      </DocsSection>
 
-      <LegalSection heading="Routes">
+      <DocsSection id="routes" title="Routes">
         <p>
           Every route is a <C>GET</C> on <C>{API_BASE}</C> and returns JSON.
         </p>
-        <ul className="list-disc space-y-1 pl-5">
-          {ROUTES.map((route) => (
-            <li key={route.path}>
-              <C>{route.path}</C>: {route.returns}
-            </li>
-          ))}
-        </ul>
+        <DocsTable
+          head={["Route", "Returns"]}
+          wide
+          rows={ROUTES.map((route) => ({
+            key: route.path,
+            cells: [
+              <span key="p" className="whitespace-nowrap">
+                <C>{route.path}</C>
+              </span>,
+              route.returns,
+            ],
+          }))}
+        />
         <p>
           For a list’s <C>:id</C>, <C>today</C>, <C>this-week</C> and{" "}
           <C>someday</C> work too, so you don’t need to look their ids up.
@@ -121,9 +142,9 @@ export function ApiDocsPage() {
         <pre className={CODE_BLOCK}>
           {`curl -H "Authorization: Bearer nyl_…" \\\n  ${API_BASE}/v1/lists/today/todos`}
         </pre>
-      </LegalSection>
+      </DocsSection>
 
-      <LegalSection heading="Responses">
+      <DocsSection id="responses" title="Responses">
         <p>A list:</p>
         <pre className={CODE_BLOCK}>
           {JSON.stringify(V1_LIST_EXAMPLE, null, 2)}
@@ -136,7 +157,7 @@ export function ApiDocsPage() {
         <pre className={CODE_BLOCK}>
           {JSON.stringify(V1_TODO_EXAMPLE, null, 2)}
         </pre>
-        <ul className="list-disc space-y-1 pl-5">
+        <ul className={LIST}>
           <li>
             <C>due</C> is a day, <C>YYYY-MM-DD</C>, or <C>null</C>.
           </li>
@@ -154,16 +175,16 @@ export function ApiDocsPage() {
             Subtasks come inside their todo, done ones included, in order.
           </li>
         </ul>
-      </LegalSection>
+      </DocsSection>
 
-      <LegalSection heading="Rate limit">
+      <DocsSection id="rate-limit" title="Rate limit">
         <p>
           {V1_RATE_LIMIT_PER_MINUTE} requests a minute per token. Over that, you
           get <C>429</C> with a <C>Retry-After</C> header.
         </p>
-      </LegalSection>
+      </DocsSection>
 
-      <LegalSection heading="Errors">
+      <DocsSection id="errors" title="Errors">
         <p>Errors come back as JSON with a message and a stable code:</p>
         <pre className={CODE_BLOCK}>
           {JSON.stringify({ error: "List not found", code: "list_not_found" })}
@@ -188,16 +209,16 @@ export function ApiDocsPage() {
             ))}
           </tbody>
         </table>
-      </LegalSection>
+      </DocsSection>
 
-      <LegalSection heading="Versioning">
+      <DocsSection id="versioning" title="Versioning">
         <p>
           <C>/v1</C> only grows: new fields and routes may be added, and nothing
           is renamed or removed. A breaking change ships as <C>/v2</C>, with{" "}
           <C>/v1</C> kept running for at least 6 months and marked with a{" "}
           <C>Deprecation</C> header.
         </p>
-      </LegalSection>
-    </LegalPage>
+      </DocsSection>
+    </DocsLayout>
   );
 }
