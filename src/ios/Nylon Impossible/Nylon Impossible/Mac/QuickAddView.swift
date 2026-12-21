@@ -204,22 +204,15 @@ struct QuickAddView: View {
                     .padding(.horizontal, Theme.Space.s4)
                     .padding(.vertical, Theme.Space.s4)
             } else {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(shown) { todo in
-                        let isEditing = editing?.id == todo.id
-                        TodoRow(
-                            todo: todo,
-                            subtasks: subtasks[todo.id] ?? [],
-                            actions: actions,
-                            isSelected: isEditing || (listFocused && cursor?.id == todo.id),
-                            lists: orderedLists,
-                            sweepList: Self.sweepList,
-                            onOpen: { beginEditing(todo, in: shown) },
-                            titleField: isEditing ? AnyView(titleField(todo)) : nil
-                        )
-                    }
-                }
-                .padding(.vertical, Theme.Space.s1)
+                QuickAddRows(
+                    todos: shown,
+                    subtasks: subtasks,
+                    actions: actions,
+                    lists: orderedLists,
+                    isSelected: { editing?.id == $0.id || (listFocused && cursor?.id == $0.id) },
+                    onOpen: { beginEditing($0, in: shown) },
+                    titleField: { editing?.id == $0.id ? AnyView(titleField($0)) : nil }
+                )
                 .focusable()
                 .focused($listFocused)
                 .focusEffectDisabled()
@@ -228,7 +221,7 @@ struct QuickAddView: View {
                     Text("+\(all.count - shown.count) more in Nylon")
                         .textStyle(Theme.Fonts.Role.meta)
                         .foregroundStyle(Theme.Colors.inkMuted)
-                        .padding(.horizontal, Theme.Space.s4 + Theme.Phone.checkbox + Theme.Space.s3 + 4)
+                        .padding(.horizontal, Theme.Space.s4 + Theme.Phone.checkbox + Theme.Space.s4)
                         .padding(.bottom, Theme.Space.s2)
                 }
             }

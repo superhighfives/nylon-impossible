@@ -265,7 +265,8 @@ struct Composer: View {
     /// focuses in place.
     private var inline: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: Theme.Space.s3) {
+            // "Add" starts where the titles of the popover's rows do.
+            HStack(alignment: .center, spacing: Theme.Space.s4) {
                 // A button, not a hidden glyph: the audit flags drawn content
                 // no element covers, and Voice Control can't reach it. It
                 // does what tapping the row does.

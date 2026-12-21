@@ -9,7 +9,7 @@
 //
 //  In the Mac's menu bar popover the same row takes the wide type scale,
 //  tints under the pointer (no controls appear), and fills when it's the
-//  selected row, with a bar beside it while moving with the keyboard.
+//  selected row, with a bar inside the fill while moving with the keyboard.
 //
 
 import SwiftUI
@@ -38,6 +38,8 @@ struct TodoRow: View {
     @State private var isHovering = false
 
     private var gutter: CGFloat { isWide ? Theme.Wide.gutter : Theme.Phone.gutter }
+    /// How far the fill reaches past the content on each side.
+    private var fillReach: CGFloat { isWide ? Theme.Wide.fillReach : 10 }
 
     var body: some View {
         // A sync can delete this todo a beat before the list drops it.
@@ -160,27 +162,27 @@ struct TodoRow: View {
     }
 
     /// The popover's selection, and the row's only focus indicator: the soft
-    /// fill, plus a bar beside it while moving with the keyboard, as on wide
-    /// web. Hover tints lightly.
+    /// fill, plus a bar inside its leading edge while moving with the
+    /// keyboard. Hover tints lightly.
     private var highlight: some View {
         RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous)
             .fill(Theme.Colors.fill)
             .opacity(isSelected ? 1 : (isHovering ? 0.6 : 0))
-            .padding(.horizontal, -10)
             .overlay(alignment: .leading) {
                 RowSelectionBar(isOn: isSelected && isWide && selectsByKeyboard)
             }
+            .padding(.horizontal, -fillReach)
             .animation(Theme.Motion.easeOutStrong(Theme.Motion.fast), value: isHovering)
             .animation(Theme.Motion.easeOutStrong(Theme.Motion.fast), value: isSelected)
             .accessibilityHidden(true)
     }
 }
 
-/// Beside the popover's selected row while moving with the keyboard: the
-/// web sidebar's bar (3pt, inset 6pt top and bottom), drawn 7pt clear of the
-/// row's fill so nothing shifts. Overlaid at the row's content edge, which
-/// is 10pt inside the fill. Muted ink is 5:1 or more against canvas,
-/// surface and fill.
+/// On the popover's selected row while moving with the keyboard: the web
+/// sidebar's bar (3pt, inset 6pt top and bottom), 2pt inside the fill's
+/// leading edge. That leaves 3pt before the checkbox, so the two stay apart
+/// when the box grows as it's checked. Overlaid on the fill, so nothing
+/// shifts. Muted ink is 5:1 or more against the fill.
 struct RowSelectionBar: View {
     let isOn: Bool
 
@@ -189,7 +191,7 @@ struct RowSelectionBar: View {
             .fill(Theme.Colors.inkMuted)
             .frame(width: 3)
             .padding(.vertical, 6)
-            .offset(x: -20)
+            .padding(.leading, 2)
             .opacity(isOn ? 1 : 0)
             .accessibilityHidden(true)
     }

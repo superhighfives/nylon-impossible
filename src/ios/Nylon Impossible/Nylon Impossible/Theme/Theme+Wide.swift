@@ -12,8 +12,14 @@ import SwiftUI
 extension Theme {
     /// Fixed measurements of the wide layout (the Mac popover).
     enum Wide {
-        /// The rows' gutter.
-        static let gutter = Theme.Space.s6
+        /// The rows' gutter: their checkboxes line up with the composer's "+".
+        static let gutter = Theme.Space.s4
+        /// How far a row's fill reaches past its content on each side, which
+        /// leaves `space.2` between the fill and the popover's edge.
+        static let fillReach = Theme.Space.s2
+        /// Between rows, always, so a hovered row's fill never touches a
+        /// selected neighbour's.
+        static let rowGap = Theme.Space.s1
         /// The popover panel's corner radius (continuous), the one the
         /// titled panel it replaced had.
         static let panelRadius: CGFloat = 16
@@ -32,6 +38,6 @@ extension EnvironmentValues {
     /// wide gutter and a pointer hover tint.
     @Entry var isWideLayout = false
     /// True while the selection last moved by keyboard: the selected row adds
-    /// a bar beside its fill. A click selects with the fill alone.
+    /// a bar inside its fill. A click selects with the fill alone.
     @Entry var selectsByKeyboard = false
 }
