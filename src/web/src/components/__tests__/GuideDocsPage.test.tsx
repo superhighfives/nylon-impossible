@@ -1,5 +1,5 @@
 import { parseTodoDate } from "@nylon-impossible/shared/todo-date";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { GuideDocsPage, TYPED_DATE_EXAMPLES } from "../GuideDocsPage";
@@ -33,16 +33,18 @@ describe("GuideDocsPage", () => {
     expect(
       screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
     ).toEqual([
+      "Basics",
       "Today, this week, someday",
-      "Adding todos",
       "Typed dates",
-      "Done",
-      "Lists",
+      "Done and lists",
       "Due and repeat",
       "Subtasks and notes",
       "Keyboard shortcuts",
-      "iPhone and Mac",
+      "Siri and sharing",
+      "Widgets and the menu bar",
       "Settings",
+      "Tech stack",
+      "Open source",
     ]);
   });
 
@@ -56,15 +58,46 @@ describe("GuideDocsPage", () => {
 
   it("lists every shortcut a signed-in account has, and no admin ones", () => {
     render(<GuideDocsPage />);
+    const section = document.getElementById("keyboard-shortcuts");
+    if (!section) throw new Error("no Keyboard shortcuts section");
     for (const group of GROUPS) {
       expect(
-        screen.getByRole("heading", { level: 3, name: group }),
+        within(section).getByRole("heading", { level: 3, name: group }),
       ).toBeInTheDocument();
     }
     for (const command of visibleCommands(false)) {
       expect(screen.getAllByText(command.label).length).toBeGreaterThan(0);
     }
     expect(screen.queryByText("Send feedback")).not.toBeInTheDocument();
+  });
+
+  it("marks the words each typed date is read from", () => {
+    render(<GuideDocsPage />);
+    const marked = [...document.querySelectorAll("table mark")].map(
+      (m) => m.textContent,
+    );
+    for (const word of [
+      "tomorrow",
+      "tonight",
+      "fri",
+      "by friday",
+      "next week",
+      "oct 30",
+    ]) {
+      expect(marked).toContain(word);
+    }
+    expect(marked).not.toContain("Sunday");
+  });
+
+  it("links every side-nav entry to a section on the page", () => {
+    render(<GuideDocsPage />);
+    const nav = screen.getByRole("navigation", { name: "On this page" });
+    const links = nav.querySelectorAll("a");
+    expect(links.length).toBeGreaterThan(12);
+    for (const link of links) {
+      const id = link.getAttribute("href")?.slice(1) ?? "";
+      expect(document.getElementById(id), id).not.toBeNull();
+    }
   });
 
   it("links to the API docs", () => {
