@@ -5,7 +5,8 @@
 //  The menu bar icon, as a plain `NSStatusItem`, and the popover it opens
 //  under itself: quick add over today's todos, which is the whole Mac app.
 //  The icon is always there, since it's the only way in; the global hotkey
-//  opens the same popover.
+//  opens the same popover. A right click shows the basic commands instead
+//  (`MenuBarMenuItem`).
 //
 //  This used to be a SwiftUI `MenuBarExtra`. That re-applies its label image
 //  to the status button on every scene update — and the old board window
@@ -24,8 +25,8 @@ import SwiftUI
 @MainActor
 final class MenuBarController: NSObject, NSWindowDelegate {
     private unowned let services: MacServices
-    private var item: NSStatusItem?
-    private var panel: QuickAddPanel?
+    private(set) var item: NSStatusItem?
+    private(set) var panel: QuickAddPanel?
 
     init(services: MacServices) {
         self.services = services
@@ -45,12 +46,65 @@ final class MenuBarController: NSObject, NSWindowDelegate {
             button.image = image
             button.setAccessibilityLabel("Nylon")
             button.target = self
-            button.action = #selector(toggle)
+            button.action = #selector(clicked)
+            // The status button tracks a right click too, and acts on release.
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
         return item
     }
 
-    @objc func toggle() {
+    @objc private func clicked() {
+        let event = NSApp.currentEvent
+        if MenuBarMenuItem.opens(for: event?.type, modifiers: event?.modifierFlags ?? []) {
+            showMenu()
+        } else {
+            toggle()
+        }
+    }
+
+    /// The menu, under the icon. The status item only has it while it's
+    /// open: with `menu` set, a left click would open it too.
+    private func showMenu() {
+        close()
+        item?.menu = makeMenu(signedIn: services.authService.isSignedIn)
+        item?.button?.performClick(nil)
+        item?.menu = nil
+    }
+
+    func makeMenu(signedIn: Bool) -> NSMenu {
+        let menu = NSMenu()
+        for group in MenuBarMenuItem.groups(signedIn: signedIn) {
+            if menu.numberOfItems > 0 { menu.addItem(.separator()) }
+            for entry in group {
+                let menuItem = NSMenuItem(title: entry.title, action: action(for: entry), keyEquivalent: entry.key)
+                menuItem.target = self
+                menu.addItem(menuItem)
+            }
+        }
+        return menu
+    }
+
+    private func action(for entry: MenuBarMenuItem) -> Selector {
+        switch entry {
+        case .newTodo: return #selector(newTodo)
+        case .settings: return #selector(openSettings)
+        case .signOut: return #selector(signOut)
+        case .quit: return #selector(quit)
+        }
+    }
+
+    /// The popover takes the field whenever it opens.
+    @objc private func newTodo() { show() }
+
+    @objc private func openSettings() {
+        services.showSettings { EnvironmentValues().openSettings() }
+    }
+
+    @objc private func signOut() { services.signOut() }
+
+    @objc private func quit() { NSApp.terminate(nil) }
+
+    func toggle() {
         if panel?.isVisible == true {
             close()
         } else {

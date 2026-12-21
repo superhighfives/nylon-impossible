@@ -314,11 +314,11 @@ struct MacAccountSettings: View {
         } message: {
             Text("This permanently deletes your account, todos and lists. This can’t be undone.")
         }
-        .alert("Some changes haven’t synced", isPresented: $confirmsSignOut) {
+        .alert(MacSignOut.unsyncedTitle, isPresented: $confirmsSignOut) {
             Button("Cancel", role: .cancel) {}
             Button("Sign out", role: .destructive) { Task { await authService.signOut() } }
         } message: {
-            Text("If you sign out now, they’re lost. Stay signed in, and they’ll sync when you’re back online.")
+            Text(MacSignOut.unsyncedMessage)
         }
     }
 

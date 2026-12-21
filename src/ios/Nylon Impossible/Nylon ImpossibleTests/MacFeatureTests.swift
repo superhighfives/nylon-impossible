@@ -185,6 +185,15 @@ struct MenuBarAppTests {
         window.close()
         window = try await Self.openSettings()
         expectUnderIcon(window)
+
+        // From the icon's menu, which has no SwiftUI view to open it from.
+        window.close()
+        let menu = services.menuBar.makeMenu(signedIn: false)
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: "Settings…"))
+        try await Task.sleep(for: .milliseconds(300))
+        window = try #require(MacServices.settingsWindow, "the menu opened Settings")
+        #expect(window.isVisible)
+        expectUnderIcon(window)
     }
 
     /// Settings… as the popover's footer chooses it, with SwiftUI's own

@@ -36,6 +36,7 @@ final class MacServices {
     @ObservationIgnored private let widgetReloader = MacWidgetReloader()
 
     @ObservationIgnored private var hasStarted = false
+    @ObservationIgnored private var isSigningOut = false
     /// Brings the app forward before Settings opens. Tests replace it: a real
     /// activation mid-run traps the test host in SwiftData's didBecomeActive
     /// observer.
@@ -111,6 +112,21 @@ final class MacServices {
     /// SwiftUI's Settings window, once it's been opened.
     static var settingsWindow: NSWindow? {
         NSApp.windows.first { $0.identifier?.rawValue == "com_apple_SwiftUI_Settings_window" }
+    }
+
+    /// Sign out, from the icon's menu. Sending what's waiting can take a few
+    /// seconds; choosing it again meanwhile does nothing.
+    func signOut() {
+        guard !isSigningOut else { return }
+        isSigningOut = true
+        Task {
+            await MacSignOut.run(
+                send: { await syncService.sendPendingChanges() },
+                confirm: { await MacSignOut.confirmLosingChanges(activate: activate) },
+                signOut: { await authService.signOut() }
+            )
+            isSigningOut = false
+        }
     }
 
     /// The sign-in window, in front.
