@@ -69,22 +69,59 @@ struct MacSignInView: View {
     /// after a sign-out. Per-Mac, like `MacSettings`.
     static let lastProviderKey = "mac.lastSignInProvider"
 
+    /// Where the sign-in has got to, and what the window says about it.
+    @Observable
+    final class Progress {
+        /// The provider being signed in with, until it finishes or fails.
+        var working: Provider?
+        /// Why the last sign-in didn't finish.
+        var message: String?
+        /// Where the sign-in in flight went, and whether to offer help with it.
+        var handoff: MacSignInHandoff?
+    }
+
     let onDone: () -> Void
 
     @Environment(Clerk.self) private var clerk
     @Environment(MacLoginItem.self) private var loginItem
     @AppStorage(MacSignInView.lastProviderKey) private var lastProvider: String?
-    @State private var working: Provider?
-    @State private var message: String?
+    @State private var progress: Progress
     /// The sign-in in flight. Cancelling it closes Clerk's browser session, so
     /// Cancel (or the sheet going away) never leaves one waiting.
     @State private var signInTask: Task<Void, Never>?
-    /// Where the sign-in in flight went, and whether to offer help with it.
-    @State private var handoff: MacSignInHandoff?
     /// Open at login, ticked by default; applied once the sign-in finishes.
     @State private var openAtLogin: Bool?
 
+    /// `progress` is the window's (`MacSignInWindow`), or the view's own.
+    init(progress: Progress = Progress(), onDone: @escaping () -> Void) {
+        _progress = State(initialValue: progress)
+        self.onDone = onDone
+    }
+
     var body: some View {
+        VStack(spacing: 0) {
+            waysIn
+            Hairline()
+            footer
+        }
+        .frame(width: 380)
+        .onDisappear { signInTask?.cancel() }
+        .task(id: progress.working) {
+            guard progress.working?.flow == .oauth else { return }
+            try? await Task.sleep(for: .seconds(MacSignInHandoff.helpDelay))
+            guard !Task.isCancelled else { return }
+            progress.handoff?.update(now: .now)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            progress.handoff?.appDidResignActive()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            progress.handoff?.appDidBecomeActive()
+        }
+    }
+
+    /// The title, the providers, and whatever a sign-in has to say.
+    private var waysIn: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s4) {
             Text("Sign in to Nylon")
                 .textStyle(Theme.Fonts.Role.listName, tracking: Theme.Tracking.title)
@@ -110,7 +147,7 @@ struct MacSignInView: View {
                                 .accessibilityHidden(true)
                             Text(entry.label)
                             Spacer()
-                            if working == entry {
+                            if progress.working == entry {
                                 ProgressView().controlSize(.small)
                             } else if lastProvider == entry.key {
                                 lastUsedBadge
@@ -119,66 +156,58 @@ struct MacSignInView: View {
                         .frame(maxWidth: .infinity)
                     }
                     .controlSize(.extraLarge)
-                    .disabled(working != nil)
+                    .disabled(progress.working != nil)
                     .accessibilityHint(lastProvider == entry.key ? "You used this last time." : "")
                 }
             }
 
-            Toggle("Open at login", isOn: Binding(
-                get: { openAtLogin ?? loginItem.signInDefault },
-                set: { openAtLogin = $0 }
-            ))
-            .toggleStyle(.checkbox)
-            .disabled(working != nil)
-
-            if let working, working.flow == .oauth {
+            if let working = progress.working, working.flow == .oauth {
                 Text("Finish signing in with \(working.provider.name) in the browser window. It closes on its own when you’re done.")
                     .textStyle(Theme.Fonts.Role.meta)
                     .foregroundStyle(Theme.Colors.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if working != nil, let handoff, handoff.showsHelp {
+            if progress.working != nil, let handoff = progress.handoff, handoff.showsHelp {
                 stalledHelp(handoff)
             }
 
-            if let message {
+            if let message = progress.message {
                 Text(message)
                     .textStyle(Theme.Fonts.Role.meta)
                     .foregroundStyle(Theme.Colors.overdue)
                     .fixedSize(horizontal: false, vertical: true)
             }
-
-            HStack {
-                Spacer()
-                Button("Cancel", role: .cancel) {
-                    signInTask?.cancel()
-                    onDone()
-                }
-                .keyboardShortcut(.cancelAction)
-            }
         }
         .padding(Theme.Space.s6)
-        .frame(width: 380)
-        .onDisappear { signInTask?.cancel() }
-        .task(id: working) {
-            guard working?.flow == .oauth else { return }
-            try? await Task.sleep(for: .seconds(MacSignInHandoff.helpDelay))
-            guard !Task.isCancelled else { return }
-            handoff?.update(now: .now)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Open at login and Cancel, on one line under the hairline. Messages go
+    /// above it, so the two always stay together.
+    private var footer: some View {
+        HStack {
+            Toggle("Open at login", isOn: Binding(
+                get: { openAtLogin ?? loginItem.signInDefault },
+                set: { openAtLogin = $0 }
+            ))
+            .toggleStyle(.checkbox)
+            .disabled(progress.working != nil)
+            Spacer()
+            Button("Cancel", role: .cancel) {
+                signInTask?.cancel()
+                onDone()
+            }
+            .keyboardShortcut(.cancelAction)
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
-            handoff?.appDidResignActive()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            handoff?.appDidBecomeActive()
-        }
+        .padding(.horizontal, Theme.Space.s6)
+        .padding(.vertical, Theme.Space.s4)
     }
 
     /// Shown once a sign-in looks stuck: cancel the session in place (the
     /// sheet stays, so the person can pick again) and, when the default
     /// browser isn't Safari, a way to change it. Boxed, so it reads as one
-    /// aside instead of more body text between the buttons and Cancel.
+    /// aside instead of more body text between the buttons and the footer.
     private func stalledHelp(_ handoff: MacSignInHandoff) -> some View {
         let box = RoundedRectangle(cornerRadius: Theme.Radius.field, style: .continuous)
         return VStack(alignment: .leading, spacing: Theme.Space.s3) {
@@ -219,19 +248,19 @@ struct MacSignInView: View {
     }
 
     private func signIn(with entry: Provider) {
-        guard working == nil else { return }
-        working = entry
-        message = nil
+        guard progress.working == nil else { return }
+        progress.working = entry
+        progress.message = nil
         // Only the browser can stall, so only the OAuth flow is watched.
         let handoff = entry.flow == .oauth
             ? MacSignInHandoff(browser: MacSignInHandoff.currentDefaultBrowser(), startedAt: .now)
             : nil
-        self.handoff = handoff
+        progress.handoff = handoff
         signInTask = Task {
             defer {
-                working = nil
+                progress.working = nil
                 signInTask = nil
-                self.handoff = nil
+                progress.handoff = nil
             }
             do {
                 let result = switch entry.flow {
@@ -243,10 +272,10 @@ struct MacSignInView: View {
                     loginItem.signedIn(openAtLogin: openAtLogin ?? loginItem.signInDefault)
                     onDone()
                 } else {
-                    message = "This account needs another step. Sign in on nylonimpossible.com first, then try again here."
+                    progress.message = "This account needs another step. Sign in on nylonimpossible.com first, then try again here."
                 }
             } catch {
-                message = Self.message(for: error, handoff: handoff)
+                progress.message = Self.message(for: error, handoff: handoff)
             }
         }
     }

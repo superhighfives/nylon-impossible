@@ -93,6 +93,13 @@ enum MacScreenRouteWindow {
             showFeedback()
             return
         }
+        if route == .signin {
+            // The app's own window, sized to its view, so the footer's
+            // hairline runs edge to edge.
+            NSApp.appearance = NSAppearance(named: ScreenRoute.forcesDark ? .darkAqua : .aqua)
+            MacServices.shared.showSignIn()
+            return
+        }
         if ScreenRoute.drawsRealWindow {
             showInRealWindow(route)
             return

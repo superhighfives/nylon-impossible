@@ -182,9 +182,9 @@ final class MenuBarController: NSObject, NSWindowDelegate {
 }
 
 /// Where the popover opens, and the windows it opens, all on the icon's
-/// screen. Send feedback… and Sign in open under the menu bar icon: in the
-/// middle of the screen, they looked unrelated to the menu bar they came from
-/// (#788). Settings opens in the middle, as the owner asked (#1026).
+/// screen. Send feedback… opens under the menu bar icon: in the middle of the
+/// screen, it looked unrelated to the menu bar it came from (#788). Settings
+/// and Sign in open in the middle, as the owner asked (#1026, #1029).
 enum MacWindowPlacement {
     /// The gap between the menu bar and what opens under it.
     static let gap: CGFloat = 4

@@ -256,7 +256,7 @@ the few UIKit/AppKit touch points shared code needs go through
   ClerkKit with **Continue with Apple**, **Continue with GitHub** and
   **Continue with Google** (the strategies the production Clerk instance
   enables, in the order iOS's `AuthView` sorts them), in a window of its own
-  (`MacSignInWindow`). Apple uses Clerk's native `signInWithApple`, which
+  (`MacSignInWindow`), in the middle of the menu bar icon's screen. Apple uses Clerk's native `signInWithApple`, which
   shows macOS's own Apple ID sheet. The other two use `signInWithOAuth` in an
   `ASWebAuthenticationSession`. macOS hands that
   session to the default browser, and with Chrome it can stall with no page

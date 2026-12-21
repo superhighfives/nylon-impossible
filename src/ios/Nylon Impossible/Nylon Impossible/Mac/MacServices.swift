@@ -135,7 +135,8 @@ final class MacServices {
         }
     }
 
-    /// The sign-in window, in front.
+    /// The sign-in window, in front, in the middle of the menu bar icon's
+    /// screen. One that's already open stays put.
     func showSignIn() {
         signInWindow.show()
     }
@@ -147,7 +148,7 @@ final class MacServices {
 
     private func makeSignInWindow() -> MacSignInWindow {
         let window = MacSignInWindow()
-        window.place = { [weak self] in self?.menuBar.place($0) }
+        window.place = { [weak self] in self?.menuBar.center($0) }
         return window
     }
 
