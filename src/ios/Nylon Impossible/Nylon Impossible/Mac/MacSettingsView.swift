@@ -36,6 +36,9 @@ struct MacSettingsView: View {
                 .tabItem { Label("Account", systemImage: "person.crop.circle") }
                 .tag(Tab.account)
         }
+        // The window is as tall as its tab, so there's nothing to scroll; the
+        // forms' scroll views could still draw a scrollbar (#1026).
+        .scrollIndicators(.never)
         .frame(width: 520)
         .fixedSize(horizontal: false, vertical: true)
     }

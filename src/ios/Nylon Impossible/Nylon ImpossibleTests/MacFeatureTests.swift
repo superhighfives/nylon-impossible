@@ -152,10 +152,10 @@ struct MenuBarAppTests {
         #expect(placed.count == 1)
     }
 
-    @Test("Settings opens under the menu bar icon, stays put while it's open, and comes back under it")
+    @Test("Settings opens in the middle of the screen, stays put while it's open, and comes back to the middle")
     func settingsPlacement() async throws {
         let services = MacServices.shared
-        let anchor = try #require(services.menuBar.anchor, "the test host has the menu bar icon")
+        let screen = try #require(services.menuBar.anchor?.screen, "the test host has the menu bar icon")
         let activate = services.activate
         services.activate = {}
         MacServices.settingsWindow?.close()
@@ -164,27 +164,24 @@ struct MenuBarAppTests {
             services.activate = activate
         }
 
-        /// Where a window under the icon goes, kept on screen as `place` keeps
-        /// it (a short display, like CI's, pushes a tall window up from the bottom).
-        func expectUnderIcon(_ window: NSWindow) {
-            let origin = MacWindowPlacement.origin(for: window.frame.size, under: anchor.icon, in: anchor.screen)
-            // SwiftUI's layout can still trim a point off the height after `place`.
-            #expect(abs(window.frame.origin.x - origin.x) <= 2)
-            #expect(abs(window.frame.origin.y - origin.y) <= 2)
+        func expectCentered(_ window: NSWindow) {
+            // SwiftUI's layout can still trim a point off the height after `center`.
+            #expect(abs(window.frame.midX - screen.midX) <= 2)
+            #expect(abs(window.frame.midY - screen.midY) <= 2)
         }
 
         var window = try await Self.openSettings()
-        expectUnderIcon(window)
+        expectCentered(window)
 
         // Moved, then chosen again while it's open: it stays where it was put.
         window.setFrameOrigin(CGPoint(x: 100, y: 100))
         window = try await Self.openSettings()
         #expect(window.frame.origin == CGPoint(x: 100, y: 100))
 
-        // Closed and opened again: back under the icon, not where it was left.
+        // Closed and opened again: back in the middle, not where it was left.
         window.close()
         window = try await Self.openSettings()
-        expectUnderIcon(window)
+        expectCentered(window)
 
         // From the icon's menu, which has no SwiftUI view to open it from.
         window.close()
@@ -193,7 +190,42 @@ struct MenuBarAppTests {
         try await Task.sleep(for: .milliseconds(300))
         window = try #require(MacServices.settingsWindow, "the menu opened Settings")
         #expect(window.isVisible)
-        expectUnderIcon(window)
+        expectCentered(window)
+    }
+
+    @Test("Neither Settings tab has a scrollbar, and the window fits all of it", arguments: [MacSettingsView.Tab.general, .account])
+    func settingsFits(tab: MacSettingsView.Tab) async throws {
+        let services = MacServices.shared
+        let hosting = NSHostingController(
+            rootView: MacSettingsView(tab: tab)
+                .environment(services.preferencesService)
+                .environment(services.syncService)
+                .environment(services.authService)
+                .environment(services.settings)
+                .environment(services.loginItem)
+                .environment(Clerk.shared)
+                .modelContainer(services.container)
+        )
+        // Sized once, to fit, as `MacScreenRouteWindow` does.
+        hosting.sizingOptions = []
+        let window = NSWindow(contentViewController: hosting)
+        window.setContentSize(hosting.view.fittingSize)
+        window.isReleasedWhenClosed = false
+        window.orderFront(nil)
+        defer { window.close() }
+        // Let SwiftUI lay the form out.
+        try await Task.sleep(for: .milliseconds(300))
+
+        let form = try #require(window.contentView.flatMap(Self.scrollView), "the tab's form")
+        #expect(!form.hasVerticalScroller)
+        let content = try #require(form.documentView).frame.height
+        #expect(content > 0)
+        #expect(content <= form.contentView.bounds.height - form.contentInsets.top + 1)
+    }
+
+    private static func scrollView(in view: NSView) -> NSScrollView? {
+        if let scrollView = view as? NSScrollView { return scrollView }
+        return view.subviews.lazy.compactMap(scrollView).first
     }
 
     /// Settings… as the popover's footer chooses it, with SwiftUI's own
@@ -268,6 +300,13 @@ struct MacWindowPlacementTests {
         let icon = CGRect(x: 3300, y: 1056, width: 30, height: 24)
         let origin = MacWindowPlacement.origin(for: CGSize(width: 560, height: 588), under: icon, in: screen)
         #expect(origin == CGPoint(x: 1440 + 1920 - 560 - 8, y: 1056 - 588 - 4))
+    }
+
+    @Test("Settings goes in the middle of the icon's screen, on whole points")
+    func centered() {
+        let second = CGRect(x: 1440, y: 0, width: 1920, height: 1056)
+        #expect(MacWindowPlacement.origin(for: CGSize(width: 520, height: 504), centeredIn: Self.screen) == CGPoint(x: 460, y: 186))
+        #expect(MacWindowPlacement.origin(for: CGSize(width: 520, height: 503), centeredIn: second) == CGPoint(x: 2140, y: 277))
     }
 }
 
