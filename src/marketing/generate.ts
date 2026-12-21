@@ -3,7 +3,7 @@
  * Nylon Impossible marketing asset generator.
  *
  * Usage:
- *   npx tsx generate.ts [--capture] [--web] [--publish] [--all]
+ *   npx tsx generate.ts [--capture] [--web] [--all]
  *
  * Flags:
  *   --capture      Seed demo data, capture web (dev server) and iOS (simulator).
@@ -11,8 +11,7 @@
  *   --capture-ios  iOS capture only (no dev server, no Clerk).
  *   --web          Composite source PNGs into website JPGs (@2x + @1x), and
  *                  write the App Store set and the landing-page images.
- *   --publish      Copy web JPGs to superhighfives.com, commit, and push.
- *   --all          Run capture, web, and publish in sequence.
+ *   --all          Run capture and web in sequence.
  *   --parity       Capture manifest.parity's screens on iOS and web and write
  *                  output/parity/parity-{light,dark}.png, each screen as an
  *                  "iOS | Web" pair. For review only: never published.
@@ -39,9 +38,6 @@
  *   CLERK_MARKETING_USER_EMAIL  Required for web capture (email of the Clerk user to sign in as).
  *   MARKETING_WEB_PORT          Port for the web dev server (default: manifest web.port).
  *   MARKETING_SIM_HEADLESS=1    Don't open the Simulator window before booting.
- *   SUPERHIGHFIVES_DIR          Path to superhighfives.com repo root.
- *                               Default: ../../pika-workspace/superhighfives.com
- *                               (relative to nylon-impossible workspace root)
  *   MARKETING_MAC_DERIVED_DATA  DerivedData for the --capture-mac build.
  *   MARKETING_SKIP_IOS=1        Same as --skip-ios.
  *   MARKETING_STRICT=1          Same as --strict.
@@ -130,9 +126,6 @@ const SOURCE_DIR = join(SCRIPT_DIR, "source");
 const OUTPUT_DIR = join(SCRIPT_DIR, "output");
 const APP_STORE_DIR = join(OUTPUT_DIR, "app-store");
 const LANDING_DIR = join(OUTPUT_DIR, "landing");
-const WEBSITE_DIR =
-  process.env.SUPERHIGHFIVES_DIR ??
-  resolve(WORKSPACE_ROOT, "../pika-workspace/superhighfives.com");
 
 // ---------------------------------------------------------------------------
 // Manifest
@@ -252,7 +245,6 @@ const runCapture = flag("--capture") || flag("--all");
 const runCaptureWeb = flag("--capture-web");
 const runCaptureIOS = flag("--capture-ios");
 const runWeb = flag("--web") || flag("--all");
-const runPublish = flag("--publish") || flag("--all");
 // Never part of --all: the parity sheet is for review, not for publishing.
 const runParity = flag("--parity");
 const runCaptureParityIOS = flag("--capture-parity-ios");
@@ -275,12 +267,11 @@ if (
   !runCaptureParityIOS &&
   !runCaptureMac &&
   !runWeb &&
-  !runPublish &&
   !runParity &&
   !runLanding
 ) {
   console.error(
-    "Error: specify at least one of --capture, --capture-web, --capture-ios, --capture-parity-ios, --capture-mac, --web, --publish, --parity, --landing, or --all",
+    "Error: specify at least one of --capture, --capture-web, --capture-ios, --capture-parity-ios, --capture-mac, --web, --parity, --landing, or --all",
   );
   process.exit(1);
 }
@@ -2009,66 +2000,6 @@ async function runParityStep(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// Publish
-// ---------------------------------------------------------------------------
-
-function runPublishStep(): void {
-  console.log("\n── Publish to superhighfives.com ────────────────");
-
-  const assetsDir = join(WEBSITE_DIR, "public", "assets");
-  if (!existsSync(assetsDir)) {
-    console.error(`  Error: assets dir not found: ${assetsDir}`);
-    console.error(
-      "  Set SUPERHIGHFIVES_DIR to the path of the superhighfives.com repo.",
-    );
-    process.exit(1);
-  }
-
-  const files = ["nylon-screenshot"].flatMap((name) =>
-    MODES.flatMap((mode) => [
-      `${name}-${mode}@2x.jpg`,
-      `${name}-${mode}.jpg`,
-      ...(manifest.composite.png
-        ? [`${name}-${mode}@2x.png`, `${name}-${mode}.png`]
-        : []),
-    ]),
-  );
-
-  const copied: string[] = [];
-  for (const file of files) {
-    const src = join(OUTPUT_DIR, file);
-    if (existsSync(src)) {
-      copyFileSync(src, join(assetsDir, file));
-      console.log(`  → ${file}`);
-      copied.push(`public/assets/${file}`);
-    } else {
-      console.warn(`  ⚠ ${file} not found, skipping`);
-    }
-  }
-
-  if (copied.length === 0) {
-    console.warn("  No files to publish.");
-    return;
-  }
-
-  execSync(
-    `git -C "${WEBSITE_DIR}" add ${copied.map((f) => `"${f}"`).join(" ")}`,
-  );
-  try {
-    execSync(
-      `git -C "${WEBSITE_DIR}" commit -m "Update Nylon Impossible marketing screenshots"`,
-      { stdio: "inherit" },
-    );
-  } catch {
-    console.log("  Nothing to commit (files unchanged).");
-    return;
-  }
-  execSync(`git -C "${WEBSITE_DIR}" pull --rebase`, { stdio: "inherit" });
-  execSync(`git -C "${WEBSITE_DIR}" push`, { stdio: "inherit" });
-  console.log("  Pushed.");
-}
-
-// ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
@@ -2125,7 +2056,6 @@ async function waitForUrl(url: string, timeoutMs: number): Promise<void> {
   }
   if (runWeb) await runWebStep();
   else if (runLanding) await runLandingStep();
-  if (runPublish) runPublishStep();
   if (runParity) await runParityStep();
 
   console.log("\nDone.");

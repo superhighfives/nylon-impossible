@@ -5,8 +5,9 @@ description: How nylon-impossible's marketing screenshot pipeline works and the 
 
 # Marketing screenshots
 
-`marketing.yml` regenerates the landing-page screenshots on
-superhighfives.com. It used to be a job inside `web-deploy.yml`, which meant
+`marketing.yml` regenerates the landing page's images and the App Store
+set. It stopped publishing to superhighfives.com once that site's Nylon
+pages moved to nylonimpossible.com. It used to be a job inside `web-deploy.yml`, which meant
 its flakes (Vite optimizer races, Clerk sign-in timeouts, `simctl launch` on a
 wedged simulator) reported the *deploy* as failed — for a stretch, every red
 `web-deploy` run was this job and `deploy-production` was green in all of them.
@@ -16,7 +17,7 @@ Two rules keep it that way, and both are easy to undo by accident:
 
 - **Capture is best-effort.** `capturePhase` in `generate.ts` catches a failed
   capture and reuses the screenshot the workflow restored from cache, so the
-  composite matches what's published and the publish step no-ops. Don't
+  composite matches the last run's. Don't
   "fix" a flake by adding another retry — that's been tried four times and a
   new failure mode showed up each time. A run only fails when there's nothing
   to fall back to. `capture-status.json` records `fresh`/`cached`/`skipped`

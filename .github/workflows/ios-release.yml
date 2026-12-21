@@ -290,8 +290,8 @@ jobs:
         run: |
           security delete-keychain $RUNNER_TEMP/mac-signing.keychain-db || true
 
-  # Regenerate marketing screenshots after an App Store release, so the iOS
-  # shots on superhighfives.com/nylon reflect the released build.
+  # Regenerate marketing screenshots after an App Store release, so the App
+  # Store set and the landing images reflect the released build.
   screenshots:
     needs: [deploy]
     uses: ./.github/workflows/marketing.yml
