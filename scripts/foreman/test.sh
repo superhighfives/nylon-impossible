@@ -1415,7 +1415,7 @@ gh() {
       local want; want=$(sed -E 's/.*index\("([^"]+)"\).*/\1/' <<<"$*")
       case ",$LABELS," in *",$want,"*) echo 0 ;; *) echo null ;; esac ;;
     "pr edit") case "$*" in *"--add-label "*) LABELS="$LABELS,${*##*--add-label }" ;; esac ;;
-    "pr list") [ "$PR_OPEN" = 0 ] || echo 31 ;;
+    "pr list") case "$PR_OPEN" in 0) ;; merged) echo "31 MERGED" ;; *) echo "31 OPEN" ;; esac ;;
     "issue view")
       case "$*" in
         *index*) case ",$HEAD_ISSUE_LABELS," in *,needs-decision,*) echo 0 ;; *) echo null ;; esac ;;
@@ -1531,6 +1531,17 @@ expect "and its spec is handled as normal"   "yes no"  "$(called '--add-label sp
 fresh; ACT_ON=2 ACT='PR_OPEN=1'
 triage "$FB_BOARD" 22 >/dev/null
 expect "a triage whose retry opens the PR"   "2 yes no"  "$RUNS $(called '--single-select-option-id o-review') $(called 'issue comment')"
+
+# #1027: the run waited for green, and its PR merged before it ended.
+fresh; ACT_ON=1 ACT='PR_OPEN=merged'
+triage "$FB_BOARD" 22 >/dev/null
+expect "a triage whose PR merged before it ended isn't resumed"  "1 0"  "$RUNS $(grep -c '"event":"retried"' "$EVENTS")"
+expect "nor failed, nor moved"               "no no no no"  "$(called '--add-label needs-decision') $(called 'issue comment') $(called '--single-select-option-id o-ideas') $(called '--single-select-option-id o-review')"
+expect "and it logs its PR"                  "1"    "$(grep -c '"event":"pr_opened"' "$EVENTS")"
+
+fresh; ACT_ON=1 ACT='PR_OPEN=merged'
+build "$FB_BOARD" 22 >/dev/null
+expect "the same for a build"                "1 no no"  "$RUNS $(called '--add-label needs-decision') $(called 'alert build of #22 failed')"
 
 fresh; ACT_ON=1 ACT="TRIAGE_BODY=\$SPEC_OK"
 triage "$FB_BOARD" 22 >/dev/null
