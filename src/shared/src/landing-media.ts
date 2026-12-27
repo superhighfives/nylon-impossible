@@ -149,21 +149,26 @@ export const LANDING_STILLS = {
     name: "mac-today",
     source: "mac-landing-today",
     width: 480,
-    height: 540,
+    height: 560,
   },
   /** Everywhere you are: quick add, beside it. */
   macQuickAdd: {
     name: "mac-quickadd",
     source: "mac-landing-quickadd",
     width: 480,
-    height: 540,
+    height: 560,
   },
 } satisfies Record<string, LandingStill>;
 
 export type LandingStillKey = keyof typeof LANDING_STILLS;
 
-/** The drawn desktop the Mac windows sit on, in pixels (2×). */
-export const LANDING_MAC_DESKTOP = { width: 960, height: 1080 };
+/**
+ * The drawn desktop the Mac windows sit on, in pixels (2×). Tall enough for
+ * the Today popover with five rows, two of them on three lines: 1034 pixels
+ * since #1050 put a gap between rows, under the menu bar and a margin
+ * (`composeMacShot` refuses a panel that doesn't fit).
+ */
+export const LANDING_MAC_DESKTOP = { width: 960, height: 1120 };
 
 /** `/images/landing/<name>-<mode>.webp`, or its `@2x`. */
 export function landingStillPath(
