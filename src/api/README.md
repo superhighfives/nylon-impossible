@@ -1,6 +1,6 @@
-# Nylon Impossible (API)
+# Nylon (API)
 
-REST API and real-time sync service for the Nylon Impossible todo app. Built with Hono on Cloudflare Workers, using D1 for storage and Durable Objects for WebSocket broadcasting.
+REST API and real-time sync service for the Nylon todo app. Built with Hono on Cloudflare Workers, using D1 for storage and Durable Objects for WebSocket broadcasting.
 
 ## Tech Stack
 

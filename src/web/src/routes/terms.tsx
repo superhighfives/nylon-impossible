@@ -3,7 +3,7 @@ import { LegalPage, LegalSection } from "@/components/LegalPage";
 
 export const Route = createFileRoute("/terms")({
   component: TermsPage,
-  head: () => ({ meta: [{ title: "Terms of service — Nylon Impossible" }] }),
+  head: () => ({ meta: [{ title: "Terms of service — Nylon" }] }),
 });
 
 const CONTACT_EMAIL = "hi@charliegleason.com";
@@ -12,14 +12,14 @@ function TermsPage() {
   return (
     <LegalPage title="Terms of service" lastUpdated="October 5, 2026">
       <p>
-        These terms cover your use of Nylon Impossible ("the app"). By using the
-        app, you agree to them. They're meant to be reasonable and easy to read.
+        These terms cover your use of Nylon ("the app"). By using the app, you
+        agree to them. They're meant to be reasonable and easy to read.
       </p>
 
       <LegalSection heading="The service">
         <p>
-          Nylon Impossible is a todo app for web and iOS. It's offered as-is and
-          may change over time as features are added, improved, or removed.
+          Nylon is a todo app for web and iOS. It's offered as-is and may change
+          over time as features are added, improved, or removed.
         </p>
       </LegalSection>
 

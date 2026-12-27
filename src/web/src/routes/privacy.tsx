@@ -3,7 +3,7 @@ import { LegalPage, LegalSection } from "@/components/LegalPage";
 
 export const Route = createFileRoute("/privacy")({
   component: PrivacyPage,
-  head: () => ({ meta: [{ title: "Privacy policy — Nylon Impossible" }] }),
+  head: () => ({ meta: [{ title: "Privacy policy — Nylon" }] }),
 });
 
 const CONTACT_EMAIL = "hi@charliegleason.com";
@@ -13,10 +13,10 @@ function PrivacyPage() {
   return (
     <LegalPage title="Privacy policy" lastUpdated="December 9, 2026">
       <p>
-        This is the privacy policy for Nylon Impossible ("the app"). It explains
-        what information the app collects, why, and what happens to it. The
-        short version: the app only collects what it needs to work, doesn't sell
-        your data, and lets you delete everything whenever you want.
+        This is the privacy policy for Nylon ("the app"). It explains what
+        information the app collects, why, and what happens to it. The short
+        version: the app only collects what it needs to work, doesn't sell your
+        data, and lets you delete everything whenever you want.
       </p>
 
       <LegalSection heading="Information the app collects">

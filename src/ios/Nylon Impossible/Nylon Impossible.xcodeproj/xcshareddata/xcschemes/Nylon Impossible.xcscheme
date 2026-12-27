@@ -16,7 +16,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "23C2980C2F1AD043007315F3"
-               BuildableName = "Nylon Impossible.app"
+               BuildableName = "Nylon.app"
                BlueprintName = "Nylon Impossible"
                ReferencedContainer = "container:Nylon Impossible.xcodeproj">
             </BuildableReference>
@@ -58,7 +58,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "23C2980C2F1AD043007315F3"
-            BuildableName = "Nylon Impossible.app"
+            BuildableName = "Nylon.app"
             BlueprintName = "Nylon Impossible"
             ReferencedContainer = "container:Nylon Impossible.xcodeproj">
          </BuildableReference>
@@ -75,7 +75,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "23C2980C2F1AD043007315F3"
-            BuildableName = "Nylon Impossible.app"
+            BuildableName = "Nylon.app"
             BlueprintName = "Nylon Impossible"
             ReferencedContainer = "container:Nylon Impossible.xcodeproj">
          </BuildableReference>

@@ -4,7 +4,7 @@ import { LegalPage } from "@/components/LegalPage";
 // Signed out, like privacy and terms.
 export const Route = createFileRoute("/support")({
   component: SupportPage,
-  head: () => ({ meta: [{ title: "Support — Nylon Impossible" }] }),
+  head: () => ({ meta: [{ title: "Support — Nylon" }] }),
 });
 
 const CONTACT_EMAIL = "hi@charliegleason.com";

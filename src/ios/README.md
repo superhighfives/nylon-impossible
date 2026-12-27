@@ -1,6 +1,6 @@
-# Nylon Impossible (iOS)
+# Nylon (iOS)
 
-Native iOS client for the Nylon Impossible todo app. Built with SwiftUI and SwiftData, targeting iOS 26+.
+Native iOS client for the Nylon todo app. Built with SwiftUI and SwiftData, targeting iOS 26+.
 
 ## Tech Stack
 
@@ -92,7 +92,7 @@ src/ios/Nylon Impossible/Nylon Impossible/
 
 | Target | Product | What it is |
 |--------|---------|------------|
-| `Nylon Impossible` | `.app` | The app |
+| `Nylon Impossible` | `Nylon.app` | The app. Its `PRODUCT_NAME` is `Nylon`; its module stays `Nylon_Impossible` |
 | `Nylon Share` | `.appex` | Share sheet extension (iOS and macOS) |
 | `Nylon Widget` | `.appex` | Home Screen and Mac desktop widget |
 | `Nylon ImpossibleTests` | `.xctest` | Unit tests (iOS and macOS) |
@@ -274,7 +274,7 @@ the few UIKit/AppKit touch points shared code needs go through
   and `group.com.superhighfives.Nylon-Impossible` on iOS. Use
   `AppGroup.identifier`; never spell it out.
 - **Screenshots.** The DEBUG routes run on the Mac binary, each drawn in a
-  window of its own: `open -a "…/Nylon Impossible.app" --args -NylonScreen
+  window of its own: `open -a "…/Nylon.app" --args -NylonScreen
   menubar -NylonDark YES`, and `settings`, `signin`, `share` and `widgets`.
   Add `-NylonRealWindow YES` to draw the route in the app's own window (the
   popover's panel, or Settings fitted to its view), as the Mac App Store

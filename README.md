@@ -1,11 +1,11 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./assets/logo-inverted-no-background.svg">
-    <img src="./assets/logo-no-background.svg" width="120" height="120" alt="Nylon Impossible logo">
+    <img src="./assets/logo-no-background.svg" width="120" height="120" alt="Nylon logo">
   </picture>
 </p>
 
-# Nylon Impossible
+# Nylon
 
 A todo app for web and iOS. Fast, simple, and in sync everywhere you are.
 
