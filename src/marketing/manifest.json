@@ -2,6 +2,7 @@
   "timeZone": "America/Los_Angeles",
   "ios": {
     "scheme": "Nylon Impossible",
+    "app": "Nylon",
     "project": "src/ios/Nylon Impossible/Nylon Impossible.xcodeproj",
     "bundleId": "com.superhighfives.Nylon-Impossible",
     "devices": {

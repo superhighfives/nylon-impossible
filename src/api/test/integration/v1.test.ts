@@ -143,7 +143,7 @@ describe("/v1", () => {
           todoId: "todo-pinned",
           url: "https://nylonimpossible.com/docs/api",
           title: "API",
-          siteName: "Nylon Impossible",
+          siteName: "Nylon",
           description: "never sent",
           fetchStatus: "fetched",
           position: "a0",
@@ -165,7 +165,7 @@ describe("/v1", () => {
           id: "link-1",
           url: "https://nylonimpossible.com/docs/api",
           title: "API",
-          siteName: "Nylon Impossible",
+          siteName: "Nylon",
           showAsUrl: false,
         },
         {

@@ -111,7 +111,7 @@ export const V1_TODO_EXAMPLE: V1Todo = {
       id: "5d41402a-bc4b-4a76-b971-9d911017c592",
       url: "https://nylonimpossible.com/docs/api",
       title: "API",
-      siteName: "Nylon Impossible",
+      siteName: "Nylon",
       showAsUrl: false,
     },
   ],

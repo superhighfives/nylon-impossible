@@ -59,6 +59,7 @@ interface Manifest {
   ios: {
     project: string;
     scheme: string;
+    app: string;
     bundleId: string;
     devices: Record<"iphone", { types: string[] }>;
   };
@@ -228,7 +229,7 @@ function xcodebuild(destination: string, derivedData: string, extra: string[] = 
 }
 
 function builtApp(derivedData: string, products: string): string {
-  const path = join(derivedData, "Build/Products", products, `${manifest.ios.scheme}.app`);
+  const path = join(derivedData, "Build/Products", products, `${manifest.ios.app}.app`);
   if (!existsSync(path)) throw new Error(`App not found after build: ${path}`);
   return path;
 }

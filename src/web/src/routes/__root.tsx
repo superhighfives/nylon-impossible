@@ -75,7 +75,7 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
         content: "width=device-width, initial-scale=1, viewport-fit=cover",
       },
       {
-        title: "Nylon Impossible",
+        title: "Nylon",
       },
       // theme-color is rendered in <head> below from the resolved scheme so it
       // tracks explicit light/dark overrides; ThemeSync keeps it live at runtime.

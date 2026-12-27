@@ -1,4 +1,4 @@
-# Nylon Impossible (Web)
+# Nylon (Web)
 
 A modern, full-stack todo application built with TanStack Start, deployed on Cloudflare Workers with D1 database, featuring authentication via Clerk and real-time optimistic updates.
 

@@ -175,6 +175,8 @@ interface Manifest {
   timeZone: string;
   ios: {
     scheme: string;
+    /** The built `.app`'s name: the target's PRODUCT_NAME, not the scheme's. */
+    app: string;
     project: string;
     bundleId: string;
     devices: Record<
@@ -1034,7 +1036,7 @@ function buildIOSApp(udid: string): string {
     builtAppPath = prebuilt;
     return prebuilt;
   }
-  const { project, scheme } = manifest.ios;
+  const { project, scheme, app: appName } = manifest.ios;
   const derivedDataPath =
     process.env.MARKETING_DERIVED_DATA ??
     join("/tmp", "nylon-impossible-marketing-build");
@@ -1054,7 +1056,7 @@ function buildIOSApp(udid: string): string {
   const appPath = join(
     derivedDataPath,
     "Build/Products/Debug-iphonesimulator",
-    `${scheme}.app`,
+    `${appName}.app`,
   );
   if (!existsSync(appPath))
     throw new Error(`App not found after build: ${appPath}`);
@@ -1255,7 +1257,7 @@ async function captureMacSet(): Promise<void> {
 
   let app: string | undefined;
   try {
-    const { project, scheme } = manifest.ios;
+    const { project, scheme, app: appName } = manifest.ios;
     const derivedData =
       process.env.MARKETING_MAC_DERIVED_DATA ??
       join("/tmp", "nylon-impossible-marketing-mac");
@@ -1280,7 +1282,7 @@ async function captureMacSet(): Promise<void> {
       ],
       { stdio: "inherit" },
     );
-    const built = join(derivedData, "Build/Products/Debug", `${scheme}.app`);
+    const built = join(derivedData, "Build/Products/Debug", `${appName}.app`);
     if (!existsSync(built))
       throw new Error(`App not found after build: ${built}`);
     // In the foreman's VM, this copies the app in and checks it's at 2×.

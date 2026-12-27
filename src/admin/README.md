@@ -1,6 +1,6 @@
 # @nylon-impossible/admin
 
-Standalone admin app for Nylon Impossible. Deployed to its own Cloudflare Worker
+Standalone admin app for Nylon. Deployed to its own Cloudflare Worker
 (separate from the user-facing web app) so admin UI never ships in the public
 bundle. Auth via Clerk; admin role is `publicMetadata.role === "admin"` on the
 Clerk user.

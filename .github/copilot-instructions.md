@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Nylon Impossible is a cross-platform todo app with web, API, and iOS clients. It features real-time sync across devices via WebSockets, authentication via Clerk, and deployment on Cloudflare Workers.
+Nylon is a cross-platform todo app with web, API, and iOS clients. It features real-time sync across devices via WebSockets, authentication via Clerk, and deployment on Cloudflare Workers.
 
 ## Repository Structure
 
