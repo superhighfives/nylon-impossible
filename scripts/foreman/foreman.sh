@@ -41,6 +41,7 @@ WAIT_ALERT_SECONDS=7200 # how long a PR waits for the same reason before an aler
 PENDING_ALERT_SECONDS=43200 # the same, for `checks pending`
 RED_FLAG_SECONDS=3600 # how long a head commit's checks stay red before needs-decision
 IOS_TEST_WORKFLOW="Test iOS" # ios-test.yml: its failed jobs are re-run once per head commit
+DEPLOY_WORKFLOW=ios-deploy.yml # Deploy to TestFlight: main's latest failed run is re-run once, then the owner is told
 ROUTINE_TIMEOUT="${FOREMAN_ROUTINE_TIMEOUT:-3600}" # seconds per model-driven routine run
 ROUTINES_ALL="dispatch sentry deps scout digest landing" # the order a tick considers them in
 MAX_SENTRY_ISSUES=5 # per night
@@ -71,6 +72,7 @@ ROUNDS="$HOME_DIR/rounds" # per PR: the id of the last review a round answered
 SPECS="$HOME_DIR/specs"   # per issue: the id of the owner's last comment a spec run answered
 WAITS="$HOME_DIR/waits"   # per PR: when its current wait started, the head commit and the reason
 REDS="$HOME_DIR/reds"     # per PR: the head commit, then "retried" or "flagged" (red_checks)
+DEPLOY_RED="$HOME_DIR/deploy-red" # main's last failed deploy run, then "retried" or "alerted" (deploy_checks)
 FEEDBACK="$HOME_DIR/feedback" # per issue: when the foreman triaged that report
 ONCE="$HOME_DIR/once"     # markers for alerts that go out once
 ROUTINES="$HOME_DIR/routines" # per routine: when it last ran, and <name>.off to turn it off here
@@ -588,6 +590,39 @@ $list
 Re-run them, say what to change, or close the PR. Once it's green, remove \`needs-decision\` and the foreman takes it from there. It won't flag this commit again." >/dev/null || true
   log "#$pr flagged: checks red $why"; event red_flagged "$issue" "$pr" "$why"
   alert "#$pr has red checks $why, so it waits on you: https://github.com/$OWNER/$REPO/pull/$pr"
+}
+
+# ---- deploy checks -----------------------------------------------------------
+# red_checks only sees PRs. After #1059 merged, its TestFlight deploy failed on
+# a simulator that timed out, and nothing re-ran it: no build until the owner
+# noticed GitHub's email (2026-12-27). Once per run, main's latest failed
+# deploy has its failed jobs re-run (the skipped uploads after them run too).
+# Failed again, or re-run by someone else and failed, the owner gets one alert.
+
+deploy_checks() {
+  local run id status conclusion attempt url done=""
+  run=$(gh run list -R "$OWNER/$REPO" --workflow "$DEPLOY_WORKFLOW" --branch main --limit 1 \
+    --json databaseId,status,conclusion,attempt,url --jq '.[0] // empty') \
+    || { log "couldn't read $DEPLOY_WORKFLOW's runs"; return 0; }
+  [ -n "$run" ] || return 0
+  IFS=$'\t' read -r id status conclusion attempt url < <(jq -r '[.databaseId, .status, .conclusion, .attempt, .url] | @tsv' <<<"$run")
+  [ "$status" = completed ] || return 0
+  case "$conclusion" in failure|timed_out) ;; *) return 0 ;; esac
+  if [ -s "$DEPLOY_RED" ] && [ "$(sed -n 1p "$DEPLOY_RED")" = "$id" ]; then done=$(sed -n 2p "$DEPLOY_RED"); fi
+  [ "$done" = alerted ] && return 0
+
+  if [ -z "$done" ] && [ "$attempt" = 1 ]; then
+    if dry; then log "would re-run the failed TestFlight deploy (run $id)"; return 0; fi
+    gh run rerun "$id" -R "$OWNER/$REPO" --failed >/dev/null || { log "couldn't re-run the TestFlight deploy (run $id)"; return 0; }
+    printf '%s\nretried\n' "$id" > "$DEPLOY_RED"
+    log "re-ran the failed TestFlight deploy (run $id)"; event deploy_retried "" "" "run $id"
+    return 0
+  fi
+
+  if dry; then log "would alert: the TestFlight deploy failed again (run $id)"; return 0; fi
+  printf '%s\nalerted\n' "$id" > "$DEPLOY_RED"
+  log "the TestFlight deploy failed again (run $id)"; event deploy_failed "" "" "run $id, attempt $attempt"
+  alert "The TestFlight deploy on main failed again after a re-run, so no build went up: $url"
 }
 
 failing_tests() { # a job's `gh run view --log-failed` (stdin) -> the tests xcodebuild listed under "Failing tests:"
@@ -3183,6 +3218,7 @@ cmd_tick() {
   spec_column "$board"
   off=$(routines_off_var)
   merge_pass "$board"
+  deploy_checks
   cleanup_worktrees
   disk_watch
   # No model, so every waiting draft converts now; their spec runs start

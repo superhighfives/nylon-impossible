@@ -544,6 +544,65 @@ expect "iOS red beside another red isn't re-run"  "0"    "$(reruns)"
 redfresh; ROLLUP="$IOS_RED"; rc --dry-run >/dev/null
 expect "a dry run re-runs nothing"                "0"    "$(reruns)"
 
+# ---- deploy checks -------------------------------------------------------------
+
+echo "deploy checks"
+
+# #1059's TestFlight deploy failed on a simulator timeout, and nothing re-ran
+# it. DEPLOY_RUNS is what `gh run list` returns (the stub applies its --jq).
+deploy_run() { # id status conclusion attempt
+  printf '[{"databaseId":%s,"status":"%s","conclusion":"%s","attempt":%s,"url":"https://github.com/o/r/actions/runs/%s"}]' "$1" "$2" "$3" "$4" "$1"
+}
+dc() { # [--dry-run] -> deploy_checks' log
+  (
+    [ "${1:-}" = --dry-run ] && DRY=1
+    gh() {
+      echo "$*" >> "$CALLS"
+      case "$1 $2" in
+        "run list") local q=""; while [ $# -gt 0 ]; do [ "$1" = --jq ] && q="$2"; shift; done
+                    jq -c "$q" <<<"$DEPLOY_RUNS" ;;
+        *) return 0 ;;
+      esac
+    }
+    alert() { echo "alert $*" >> "$CALLS"; }
+    event() { echo "event $*" >> "$CALLS"; }
+    deploy_checks
+  ) | sed -E 's/^[0-9-]+ [0-9:]+ //'
+}
+deployfresh() { : > "$CALLS"; rm -f "$DEPLOY_RED"; }
+
+deployfresh; DEPLOY_RUNS=$(deploy_run 900 completed failure 1); dc >/dev/null
+expect "a failed deploy is re-run"                "yes"  "$(called "run rerun 900 -R superhighfives/nylon-impossible --failed")"
+expect "once, with no alert"                      "1 0"  "$(reruns) $(alerts)"
+DEPLOY_RUNS=$(deploy_run 900 in_progress "" 2); dc >/dev/null
+expect "a running re-run is left alone"           "1 0"  "$(reruns) $(alerts)"
+DEPLOY_RUNS=$(deploy_run 900 completed failure 2); dc >/dev/null
+expect "failed again, the owner is told"          "1 1"  "$(reruns) $(alerts)"
+expect "with the run's link"                      "yes"  "$(called "https://github.com/o/r/actions/runs/900")"
+dc >/dev/null
+expect "only once"                                "1 1"  "$(reruns) $(alerts)"
+
+deployfresh; DEPLOY_RUNS=$(deploy_run 900 completed failure 1); dc >/dev/null
+DEPLOY_RUNS=$(deploy_run 901 completed failure 1); dc >/dev/null
+expect "a new run is re-run in its turn"          "2 0"  "$(reruns) $(alerts)"
+
+deployfresh; DEPLOY_RUNS=$(deploy_run 902 completed failure 2); dc >/dev/null
+expect "someone else's failed re-run alerts"      "0 1"  "$(reruns) $(alerts)"
+
+for c in success cancelled skipped; do
+  deployfresh; DEPLOY_RUNS=$(deploy_run 903 completed "$c" 1); dc >/dev/null
+  expect "a $c deploy is left alone"              "0 0"  "$(reruns) $(alerts)"
+done
+
+deployfresh; DEPLOY_RUNS="[]"; dc >/dev/null
+expect "no runs, nothing to do"                   "0 0"  "$(reruns) $(alerts)"
+
+deployfresh
+expect "a failed read says so"                    "couldn't read ios-deploy.yml's runs"  "$( (gh() { return 1; }; deploy_checks) | sed -E 's/^[0-9-]+ [0-9:]+ //')"
+
+deployfresh; DEPLOY_RUNS=$(deploy_run 900 completed failure 1); dc --dry-run >/dev/null
+expect "a dry run re-runs nothing"                "0 0"  "$(reruns) $(alerts)"
+
 # ---- after a merge -------------------------------------------------------------
 
 echo "after a merge"
