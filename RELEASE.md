@@ -27,8 +27,9 @@ Clerk production, checked 2026-11-24: access mode was Waitlist (sign-ups
 off), with 25 people waiting. It has been Open since 2026-12-02, so App
 Review can sign up (owner, 2026-12-19); the waitlist is still to invite.
 
-Social sign-in is GitHub and Google (Apple added the same day, below). Legacy
-bot sign-up protection (Turnstile) is on. Disposable-email blocking is off.
+Social sign-in is GitHub and Google (Apple added the same day, below). Bot
+protection is "Challenge suspicious sign-ups", and disposable-email blocking is
+on (both since 2026-12-28, below).
 
 - [x] Sign in with Apple. iOS offers Google and GitHub through Clerk's
       `AuthView`, so App Store guideline 4.8 requires an equivalent option.
@@ -58,10 +59,18 @@ bot sign-up protection (Turnstile) is on. Disposable-email blocking is off.
             `AuthView` sorts them), using Clerk's native `signInWithApple`.
       - [x] Sign in with Apple once on the web, and once on an iPhone and
             on the Mac through TestFlight (owner, 2026-12-19).
-- [ ] Update bot protection to "Challenge suspicious sign-ups" (Clerk
+- [x] Update bot protection to "Challenge suspicious sign-ups" (Clerk
       recommends it in place of the legacy protection), and consider
-      blocking disposable email addresses.
-- [ ] Clerk production limits and cost at the expected number of users.
+      blocking disposable email addresses. Both on (2026-12-28). Clerk's
+      readiness check passed: the site runs Clerk JS 6.50.6 (6.39.0 or
+      later needed) and sends no Content Security Policy. Native apps
+      aren't challenged, so iOS and Mac sign-up didn't change. There's no
+      switching back to the legacy protection. The application name in
+      Clerk is now Nylon (#1059).
+- [x] Clerk production limits and cost at the expected number of users.
+      Hobby plan, $0: 50,000 monthly retained users per app (a user who
+      comes back at least a day after signing up). Past that, Pro charges
+      $0.02 a month for each (clerk.com/pricing, 2026-12-28).
 
 ### App Store Connect (iOS and Mac, one Universal Purchase record)
 
@@ -88,7 +97,7 @@ Connect by hand unless we add `deliver` metadata later.
 - [x] Name, subtitle, promotional text, description, keywords, category,
       on the iOS and Mac versions (2026-11-24).
 - [x] Release: manual on both versions, so approval doesn't publish them.
-- [ ] Screenshots for each required iPhone and Mac size. The app is
+- [x] Screenshots for each required iPhone and Mac size. The app is
       iPhone only (`TARGETED_DEVICE_FAMILY = 1`), so no iPad shots. The
       `marketing-screenshots` pipeline produces both: `marketing.yml`'s
       `app-store-screenshots` artifact has `iphone-6.9/` and, since #864,
@@ -98,14 +107,23 @@ Connect by hand unless we add `deliver` metadata later.
 - [x] Privacy policy URL: https://nylonimpossible.com/privacy.
 - [x] Age rating: 4+ (every answer "None" or "No"; links open in the
       system browser, and todos aren't shared with other people).
-- [ ] Review contact and copyright line (the owner's details).
-- [ ] Review notes. No demo account: production has no password sign-in,
+- [x] Review contact and copyright line (the owner's details). Copyright:
+      "2026 Charlie Gleason".
+- [x] Review notes. No demo account: production has no password sign-in,
       and the Mac shows only provider buttons. Reviewers sign in with their
       own Apple ID, so sign-up opens when the builds are submitted, not on
       launch day (owner, 2026-11-25). Leave "Sign-in required" unchecked,
       and say in the notes that Sign in with Apple creates an account and
-      the board starts empty. Needs #848.
-- [ ] Export compliance (HTTPS only: standard exemption).
+      the board starts empty. Needs #848. A screen recording of sign-up is
+      attached too.
+- [x] Export compliance (HTTPS only: standard exemption). The app's
+      Info.plist sets `ITSAppUsesNonExemptEncryption` to false, so App Store
+      Connect doesn't ask for each build.
+- [x] Submitted for review (2026-12-28): iOS 1.0 (313) and macOS 1.0
+      (132), the builds with the Mac polish (#1047-#1051) and the rename
+      (#1059). The first submission (2026-12-11, builds 303 and 122) was
+      withdrawn to replace them. English (U.S.) still can't be "Nylon": the
+      store refused it again on 2026-12-28.
 - [x] Pricing: free, all 175 countries or regions, and future ones.
 
 ### App Store listing (draft)
@@ -212,9 +230,9 @@ Change these in Sentry, then update this note.
 ### Support
 
 - [x] An issue template for bug reports and requests (#850, #860).
-- [ ] A link to it in the apps (settings) and on the App Store listing.
-      The apps have it: Settings' Report a problem (#850, #860). Tick this
-      when the App Store listing's support URL points to it too.
+- [x] A link to it in the apps (settings) and on the App Store listing.
+      The apps have it: Settings' Report a problem (#850, #860). Both App
+      Store versions' support URL is the GitHub issues page (2026-12-28).
 - [x] The foreman acts on an outside user's issue only after the owner
       labels it, and only on the text the owner read (#851, #862).
 
@@ -225,7 +243,8 @@ Change these in Sentry, then update this note.
 2. Check that Clerk production's access mode is still Open (it has been
    since 2026-12-02), so App Review can sign up with Sign in with Apple.
    The landing page still says "Coming soon", so few people find it early.
-3. Submit the iOS and Mac builds for review from App Store Connect.
+3. Submit the iOS and Mac builds for review from App Store Connect. Done
+   early, on 2026-12-28 (see "App Store Connect").
 4. When they're approved, release them by hand, and merge the landing
    page PR.
 5. Invite the waitlist from Clerk's Waitlist page. Clerk sends each person
