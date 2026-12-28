@@ -536,6 +536,24 @@ most once per head commit, and notes which in `~/.foreman/reds/<pr>`:
 
 `tick --dry-run` logs `would re-run` and `would flag` instead.
 
+### A failed TestFlight deploy
+
+Red checks only covers PRs. A merge to `src/ios` runs **Deploy to TestFlight**
+(`ios-deploy.yml`) on main. After #1059, its test job failed on a simulator
+that timed out, so no build went up and nothing re-ran it (2026-12-27). Each
+tick looks at that workflow's latest run on main, and notes what it did in
+`~/.foreman/deploy-red`:
+
+- **A retry.** A run that failed on its first attempt has its failed jobs
+  re-run (`gh run rerun <run> --failed`). The uploads that were skipped after
+  them run too. It logs a `deploy_retried` event.
+- **An alert.** If the run fails again, or someone else re-ran it and it
+  failed, the owner gets one Discord alert with the run's link, and a
+  `deploy_failed` event. A new run starts over.
+
+A run that passed, was cancelled or is still going is left alone.
+`tick --dry-run` logs `would re-run` and `would alert` instead.
+
 ## Review rounds
 
 `control-room-review` reviews every push. The foreman merges only on 🟢, so
