@@ -605,11 +605,14 @@ deploy_checks() {
     --json databaseId,status,conclusion,attempt,url --jq '.[0] // empty') \
     || { log "couldn't read $DEPLOY_WORKFLOW's runs"; return 0; }
   [ -n "$run" ] || return 0
-  IFS=$'\t' read -r id status conclusion attempt url < <(jq -r '[.databaseId, .status, .conclusion, .attempt, .url] | @tsv' <<<"$run")
+  # "|", not a tab: read collapses empty whitespace fields, so a null conclusion would shift the rest.
+  IFS='|' read -r id status conclusion attempt url < <(jq -r '[.databaseId, .status, .conclusion, .attempt, .url] | map(. // "" | tostring) | join("|")' <<<"$run")
   [ "$status" = completed ] || return 0
   case "$conclusion" in failure|timed_out) ;; *) return 0 ;; esac
   if [ -s "$DEPLOY_RED" ] && [ "$(sed -n 1p "$DEPLOY_RED")" = "$id" ]; then done=$(sed -n 2p "$DEPLOY_RED"); fi
   [ "$done" = alerted ] && return 0
+  # The re-run is ours, but gh may still list the old attempt for a moment.
+  [ "$done" = retried ] && [ "$attempt" = 1 ] && return 0
 
   if [ -z "$done" ] && [ "$attempt" = 1 ]; then
     if dry; then log "would re-run the failed TestFlight deploy (run $id)"; return 0; fi

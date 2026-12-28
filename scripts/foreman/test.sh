@@ -574,7 +574,9 @@ deployfresh() { : > "$CALLS"; rm -f "$DEPLOY_RED"; }
 deployfresh; DEPLOY_RUNS=$(deploy_run 900 completed failure 1); dc >/dev/null
 expect "a failed deploy is re-run"                "yes"  "$(called "run rerun 900 -R superhighfives/nylon-impossible --failed")"
 expect "once, with no alert"                      "1 0"  "$(reruns) $(alerts)"
-DEPLOY_RUNS=$(deploy_run 900 in_progress "" 2); dc >/dev/null
+dc >/dev/null
+expect "a re-run GitHub still shows as attempt 1 waits"  "1 0"  "$(reruns) $(alerts)"
+DEPLOY_RUNS='[{"databaseId":900,"status":"in_progress","conclusion":null,"attempt":2,"url":"https://github.com/o/r/actions/runs/900"}]'; dc >/dev/null
 expect "a running re-run is left alone"           "1 0"  "$(reruns) $(alerts)"
 DEPLOY_RUNS=$(deploy_run 900 completed failure 2); dc >/dev/null
 expect "failed again, the owner is told"          "1 1"  "$(reruns) $(alerts)"
