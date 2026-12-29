@@ -329,7 +329,11 @@ describe("titleFromUrlMetadata", () => {
   it("never titles an X link with just the site's name", () => {
     for (const url of [TWEET, "https://x.com/markphelps"]) {
       expect(
-        titleFromUrlMetadata(url, { title: "X", description: null, siteName: "X" }),
+        titleFromUrlMetadata(url, {
+          title: "X",
+          description: null,
+          siteName: "X",
+        }),
       ).toBeNull();
     }
   });

@@ -44,10 +44,7 @@ function makeHtml(parts: {
 }
 
 function stubFetchOk(html: string): void {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn().mockResolvedValue(new Response(html)),
-  );
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(html)));
 }
 
 function stubFetchError(err: Error): void {
@@ -322,7 +319,9 @@ describe("fetchUrlMetadataResult", () => {
 
   describe("request behaviour", () => {
     it("sends NylonBot User-Agent header", async () => {
-      const mockFetchFn = vi.fn().mockResolvedValue(new Response("<title>Test</title>"));
+      const mockFetchFn = vi
+        .fn()
+        .mockResolvedValue(new Response("<title>Test</title>"));
       vi.stubGlobal("fetch", mockFetchFn);
 
       await fetchUrlMetadataResult("https://example.com");
@@ -336,7 +335,8 @@ describe("fetchUrlMetadataResult", () => {
     });
 
     it("follows redirects", async () => {
-      const mockFetchFn = vi.fn()
+      const mockFetchFn = vi
+        .fn()
         .mockResolvedValue(new Response("<title>Redirected Page</title>"));
       vi.stubGlobal("fetch", mockFetchFn);
 
@@ -355,10 +355,10 @@ describe("fetchUrlMetadataResult", () => {
     it("pulls tweet text, author, and image from the syndication endpoint", async () => {
       const stub = vi.fn().mockResolvedValue(
         Response.json({
-              text: "Just shipped a thing",
-              user: { name: "Nicolas Finet", screen_name: "nifinet" },
-              photos: [{ url: "https://pbs.twimg.com/media/abc.jpg" }],
-            }),
+          text: "Just shipped a thing",
+          user: { name: "Nicolas Finet", screen_name: "nifinet" },
+          photos: [{ url: "https://pbs.twimg.com/media/abc.jpg" }],
+        }),
       );
       vi.stubGlobal("fetch", stub);
 
@@ -380,9 +380,9 @@ describe("fetchUrlMetadataResult", () => {
     it("strips a trailing media t.co link from the tweet text", async () => {
       const stub = vi.fn().mockResolvedValue(
         Response.json({
-              text: "Check this out https://t.co/LDwScMtine",
-              user: { name: "Nicolas Finet", screen_name: "nifinet" },
-            }),
+          text: "Check this out https://t.co/LDwScMtine",
+          user: { name: "Nicolas Finet", screen_name: "nifinet" },
+        }),
       );
       vi.stubGlobal("fetch", stub);
 
@@ -393,9 +393,9 @@ describe("fetchUrlMetadataResult", () => {
     it("uses a null description for a media-only tweet", async () => {
       const stub = vi.fn().mockResolvedValue(
         Response.json({
-              text: "https://t.co/LDwScMtine",
-              user: { name: "Nicolas Finet", screen_name: "nifinet" },
-            }),
+          text: "https://t.co/LDwScMtine",
+          user: { name: "Nicolas Finet", screen_name: "nifinet" },
+        }),
       );
       vi.stubGlobal("fetch", stub);
 
@@ -437,7 +437,9 @@ describe("fetchUrlMetadataResult", () => {
               tweet: {
                 text: "The post's own words https://t.co/abc123",
                 author: { name: "Nicolas Finet", screen_name: "nifinet" },
-                media: { photos: [{ url: "https://pbs.twimg.com/media/p.jpg" }] },
+                media: {
+                  photos: [{ url: "https://pbs.twimg.com/media/p.jpg" }],
+                },
               },
             });
           }
@@ -459,12 +461,12 @@ describe("fetchUrlMetadataResult", () => {
           "https://api.fxtwitter.com/status/2072704249663004773",
         );
         // Neither the user's query string nor the page itself was fetched.
-        expect(urlsFetched(stub).some((u) => u.startsWith("https://x.com"))).toBe(
-          false,
-        );
         expect(
-          titleFromUrlMetadata(TWEET_URL, result.metadata),
-        ).toBe("The post's own words");
+          urlsFetched(stub).some((u) => u.startsWith("https://x.com")),
+        ).toBe(false);
+        expect(titleFromUrlMetadata(TWEET_URL, result.metadata)).toBe(
+          "The post's own words",
+        );
       });
 
       it("titles an X Article with the Article's title", async () => {
@@ -526,7 +528,10 @@ describe("fetchUrlMetadataResult", () => {
             throw new Error("syndication down");
           }
           if (url.includes("fxtwitter")) {
-            return Response.json({ code: 404, message: "NOT_FOUND" }, { status: 404 });
+            return Response.json(
+              { code: 404, message: "NOT_FOUND" },
+              { status: 404 },
+            );
           }
           // What X serves a bot.
           return new Response(makeHtml({ title: "X" }));
@@ -535,7 +540,9 @@ describe("fetchUrlMetadataResult", () => {
 
         const result = await fetchUrlMetadataResult(TWEET_URL);
 
-        expect(urlsFetched(stub).some((u) => u.includes("fxtwitter"))).toBe(true);
+        expect(urlsFetched(stub).some((u) => u.includes("fxtwitter"))).toBe(
+          true,
+        );
         expect(result.metadata.title).toBe("X");
         expect(titleFromUrlMetadata(TWEET_URL, result.metadata)).toBeNull();
       });
