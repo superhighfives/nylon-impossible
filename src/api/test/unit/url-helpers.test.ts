@@ -326,6 +326,56 @@ describe("titleFromUrlMetadata", () => {
     ).toBeNull();
   });
 
+  it("never titles an X link with just the site's name", () => {
+    for (const url of [TWEET, "https://x.com/markphelps"]) {
+      expect(
+        titleFromUrlMetadata(url, { title: "X", description: null, siteName: "X" }),
+      ).toBeNull();
+    }
+  });
+
+  it("ignores a title that's only the domain or its name without the ending, with no site name to compare", () => {
+    for (const title of ["X", "x.com", " x.COM ", "x"]) {
+      expect(
+        titleFromUrlMetadata("https://www.x.com/search?q=nylon", {
+          title,
+          description: null,
+          siteName: null,
+        }),
+      ).toBeNull();
+    }
+  });
+
+  it("ignores a page title that only names the site, on any site", () => {
+    expect(
+      titleFromUrlMetadata("https://example.com/page", {
+        title: "Example",
+        description: "A blurb",
+        siteName: "example.com",
+      }),
+    ).toBeNull();
+  });
+
+  it("falls back to a post's author line when its text is only the site name", () => {
+    expect(
+      titleFromUrlMetadata(TWEET, {
+        title: "Mark Phelps (@markphelps)",
+        description: "X",
+        siteName: "X",
+      }),
+    ).toBe("Mark Phelps (@markphelps)");
+  });
+
+  it("keeps a title that only contains the site's name", () => {
+    expect(
+      titleFromUrlMetadata("https://x.com/markphelps", {
+        title: "Mark Phelps (@markphelps) / X",
+        description: null,
+        siteName: "X",
+      }),
+    ).toBe("Mark Phelps (@markphelps) / X");
+  });
+
   it("returns null when there's nothing better than the placeholder", () => {
     expect(
       titleFromUrlMetadata("https://example.com/page", {

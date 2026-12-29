@@ -147,35 +147,68 @@ export function isPlaceholderTitle(title: string, url: string): boolean {
 }
 
 /**
+ * Whether `text` only names the site the link is on: its `siteName`, its
+ * domain ("x.com"), or its domain without the last part ("x"), trimmed and
+ * ignoring case. X's HTML comes back titled just "X", and its row already
+ * shows "x.com", so a title like that says nothing the placeholder doesn't.
+ * The bare-domain check matters because such a page may carry no
+ * `og:site_name` to compare against.
+ */
+function namesOnlyTheSite(
+  text: string,
+  url: string,
+  siteName: string | null,
+): boolean {
+  const candidate = text.trim().toLowerCase();
+  const names = new Set<string>();
+  const site = collapseWhitespace(siteName)?.toLowerCase();
+  if (site) names.add(site);
+  const domain = extractDomain(url)?.toLowerCase();
+  if (domain) {
+    names.add(domain);
+    const lastDot = domain.lastIndexOf(".");
+    if (lastDot > 0) names.add(domain.slice(0, lastDot));
+  }
+  return names.has(candidate);
+}
+
+/**
  * A human title for a captured link, from the metadata we fetched for it.
  *
  * For a post (a tweet), the post's own text is what says what the link is —
  * the author is already shown on the preview card, so repeating it in the title
  * would just spend the row twice. Everywhere else the page title is the answer.
  * Returns null when the metadata has nothing better than the placeholder,
- * leaving "Check {domain}" in place rather than replacing it with noise.
+ * leaving "Check {domain}" in place rather than replacing it with noise — a
+ * title that only names the site ("X" for an x.com link) included.
  */
 export function titleFromUrlMetadata(
   url: string,
   metadata: Pick<UrlMetadata, "title" | "description" | "siteName">,
 ): string | null {
+  const siteName = metadata.siteName;
+  function meaningful(text: string | null | undefined): string | null {
+    const collapsed = collapseWhitespace(text);
+    if (!collapsed || namesOnlyTheSite(collapsed, url, siteName)) return null;
+    return collapsed;
+  }
+
   if (isSocialPostUrl(url)) {
     // A media-only post has no text; its author line ("Name (@handle)") is the
     // next best thing.
-    const text =
-      collapseWhitespace(metadata.description) ??
-      collapseWhitespace(metadata.title);
+    const text = meaningful(metadata.description) ?? meaningful(metadata.title);
     return text ? shortenDerivedTitle(text) : null;
   }
 
-  const pageTitle = collapseWhitespace(metadata.title);
+  const pageTitle = meaningful(metadata.title);
   if (pageTitle) return shortenDerivedTitle(pageTitle);
 
   // A site that names itself something other than its own domain still beats
-  // "Check example.com"; one that doesn't adds nothing.
-  const siteName = collapseWhitespace(metadata.siteName);
-  if (siteName && siteName !== extractDomain(url)) {
-    return shortenDerivedTitle(siteName);
+  // "Check example.com"; one that doesn't adds nothing. (Compared without
+  // `siteName` itself, which it would always match.)
+  const ownName = collapseWhitespace(siteName);
+  if (ownName && !namesOnlyTheSite(ownName, url, null)) {
+    return shortenDerivedTitle(ownName);
   }
   return null;
 }

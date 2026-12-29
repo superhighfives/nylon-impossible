@@ -4,6 +4,7 @@ import {
   MAX_BODY_BYTES,
   readCappedText,
 } from "../../src/lib/url-metadata";
+import { titleFromUrlMetadata } from "../../src/lib/url-helpers";
 
 // Build minimal HTML with requested meta tags
 function makeHtml(parts: {
@@ -370,6 +371,10 @@ describe("fetchUrlMetadataResult", () => {
       expect(meta.description).toBe("Just shipped a thing");
       expect(meta.siteName).toBe("X");
       expect(meta.image).toBe("https://pbs.twimg.com/media/abc.jpg");
+      expect(stub).toHaveBeenCalledTimes(1);
+      expect(
+        stub.mock.calls.some(([input]) => String(input).includes("fxtwitter")),
+      ).toBe(false);
     });
 
     it("strips a trailing media t.co link from the tweet text", async () => {
@@ -399,10 +404,13 @@ describe("fetchUrlMetadataResult", () => {
       expect(meta.title).toBe("Nicolas Finet (@nifinet)");
     });
 
-    it("falls back to the HTML scrape when syndication fails", async () => {
+    it("falls back to the HTML scrape when syndication and FxTwitter fail", async () => {
       const stub = vi.fn(async (input: RequestInfo | URL) => {
         if (String(input).includes("syndication")) {
           return new Response("", { status: 404 });
+        }
+        if (String(input).includes("fxtwitter")) {
+          return new Response("", { status: 503 });
         }
         return new Response(makeHtml({ ogTitle: "Scraped Title" }));
       });
@@ -411,6 +419,144 @@ describe("fetchUrlMetadataResult", () => {
       const { metadata: meta } = await fetchUrlMetadataResult(TWEET_URL);
 
       expect(meta.title).toBe("Scraped Title");
+    });
+
+    describe("FxTwitter fallback", () => {
+      const urlsFetched = (stub: ReturnType<typeof vi.fn>) =>
+        stub.mock.calls.map(([input]) => String(input));
+
+      it("titles a post with FxTwitter's text when syndication misses", async () => {
+        const stub = vi.fn(async (input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url.includes("syndication")) {
+            return new Response("", { status: 404 });
+          }
+          if (url.startsWith("https://api.fxtwitter.com/status/")) {
+            return Response.json({
+              code: 200,
+              tweet: {
+                text: "The post's own words https://t.co/abc123",
+                author: { name: "Nicolas Finet", screen_name: "nifinet" },
+                media: { photos: [{ url: "https://pbs.twimg.com/media/p.jpg" }] },
+              },
+            });
+          }
+          return new Response(makeHtml({ title: "X" }));
+        });
+        vi.stubGlobal("fetch", stub);
+
+        const result = await fetchUrlMetadataResult(TWEET_URL);
+
+        expect(result.ok).toBe(true);
+        expect(result.metadata).toEqual({
+          title: "Nicolas Finet (@nifinet)",
+          description: "The post's own words",
+          siteName: "X",
+          favicon: "https://abs.twimg.com/favicons/twitter.3.ico",
+          image: "https://pbs.twimg.com/media/p.jpg",
+        });
+        expect(urlsFetched(stub)).toContain(
+          "https://api.fxtwitter.com/status/2072704249663004773",
+        );
+        // Neither the user's query string nor the page itself was fetched.
+        expect(urlsFetched(stub).some((u) => u.startsWith("https://x.com"))).toBe(
+          false,
+        );
+        expect(
+          titleFromUrlMetadata(TWEET_URL, result.metadata),
+        ).toBe("The post's own words");
+      });
+
+      it("titles an X Article with the Article's title", async () => {
+        const stub = vi.fn(async (input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url.includes("syndication")) {
+            return new Response("", { status: 404 });
+          }
+          if (url.includes("fxtwitter")) {
+            return Response.json({
+              code: 200,
+              tweet: {
+                text: "https://t.co/article1",
+                author: { name: "Nicolas Finet", screen_name: "nifinet" },
+                article: { title: "How we built the thing" },
+              },
+            });
+          }
+          return new Response(makeHtml({ title: "X" }));
+        });
+        vi.stubGlobal("fetch", stub);
+
+        const { metadata } = await fetchUrlMetadataResult(TWEET_URL);
+
+        expect(metadata.description).toBe("How we built the thing");
+        expect(titleFromUrlMetadata(TWEET_URL, metadata)).toBe(
+          "How we built the thing",
+        );
+      });
+
+      it("uses the author line for a media-only post from FxTwitter", async () => {
+        const stub = vi.fn(async (input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url.includes("syndication")) {
+            return new Response("", { status: 404 });
+          }
+          return Response.json({
+            code: 200,
+            tweet: {
+              text: "",
+              author: { name: "Nicolas Finet", screen_name: "nifinet" },
+            },
+          });
+        });
+        vi.stubGlobal("fetch", stub);
+
+        const { metadata } = await fetchUrlMetadataResult(TWEET_URL);
+
+        expect(metadata.description).toBeNull();
+        expect(titleFromUrlMetadata(TWEET_URL, metadata)).toBe(
+          "Nicolas Finet (@nifinet)",
+        );
+      });
+
+      it("keeps the placeholder when syndication, FxTwitter and the page all give nothing", async () => {
+        const stub = vi.fn(async (input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url.includes("syndication")) {
+            throw new Error("syndication down");
+          }
+          if (url.includes("fxtwitter")) {
+            return Response.json({ code: 404, message: "NOT_FOUND" }, { status: 404 });
+          }
+          // What X serves a bot.
+          return new Response(makeHtml({ title: "X" }));
+        });
+        vi.stubGlobal("fetch", stub);
+
+        const result = await fetchUrlMetadataResult(TWEET_URL);
+
+        expect(urlsFetched(stub).some((u) => u.includes("fxtwitter"))).toBe(true);
+        expect(result.metadata.title).toBe("X");
+        expect(titleFromUrlMetadata(TWEET_URL, result.metadata)).toBeNull();
+      });
+
+      it("falls through to the scrape when FxTwitter sends something unreadable", async () => {
+        const stub = vi.fn(async (input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url.includes("syndication")) {
+            return new Response("", { status: 404 });
+          }
+          if (url.includes("fxtwitter")) {
+            return new Response("<html>not json</html>");
+          }
+          return new Response(makeHtml({ ogTitle: "Scraped Title" }));
+        });
+        vi.stubGlobal("fetch", stub);
+
+        const { metadata } = await fetchUrlMetadataResult(TWEET_URL);
+
+        expect(metadata.title).toBe("Scraped Title");
+      });
     });
   });
 });

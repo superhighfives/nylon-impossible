@@ -214,6 +214,14 @@ function syndicationToken(id: string): string {
   return ((Number(id) / 1e15) * Math.PI).toString(36).replace(/(0+|\.)/g, "");
 }
 
+/**
+ * X appends a trailing t.co link for attached media; strip it so a media-only
+ * post reads as no body rather than a bare shortlink.
+ */
+function stripTrailingMediaLinks(text: string): string {
+  return text.replace(/(?:\s*https:\/\/t\.co\/\w+)+\s*$/i, "").trim();
+}
+
 interface TweetResult {
   text?: string;
   user?: { name?: string; screen_name?: string };
@@ -262,11 +270,77 @@ async function fetchTweetMetadata(id: string): Promise<UrlMetadata | null> {
     data.mediaDetails?.find((m) => m.media_url_https)?.media_url_https ??
     null;
 
-  // X appends a trailing t.co link for attached media; strip it so a
-  // media-only tweet reads as no body rather than a bare shortlink.
-  const text = data.text
-    .replace(/(?:\s*https:\/\/t\.co\/\w+)+\s*$/i, "")
-    .trim();
+  const text = stripTrailingMediaLinks(data.text);
+
+  return {
+    title,
+    description: text || null,
+    siteName: "X",
+    favicon: "https://abs.twimg.com/favicons/twitter.3.ico",
+    image,
+  };
+}
+
+interface FxTwitterResponse {
+  code?: number;
+  tweet?: {
+    text?: string;
+    author?: { name?: string; screen_name?: string };
+    media?: {
+      photos?: { url?: string }[];
+      all?: { thumbnail_url?: string; url?: string; type?: string }[];
+    };
+    article?: { title?: string };
+  };
+}
+
+/**
+ * Fetch a post from FxTwitter's free public API, the second source when X's
+ * syndication endpoint won't return it (an X Article, or a syndication miss).
+ * It gets only the post's id, never anything about the user.
+ *
+ * Returns the same shape as `fetchTweetMetadata` — the post's text (or the
+ * Article's title) as `description`, "Name (@handle)" as `title` — so
+ * `titleFromUrlMetadata` needs nothing X-specific. Returns null on any failure
+ * so the caller still falls back to the HTML scrape.
+ */
+async function fetchFxTwitterMetadata(id: string): Promise<UrlMetadata | null> {
+  let response: Response;
+  try {
+    response = await fetch(`https://api.fxtwitter.com/status/${id}`, {
+      headers: { "User-Agent": "NylonBot/1.0" },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+  } catch {
+    return null;
+  }
+  if (!response.ok) return null;
+
+  let data: FxTwitterResponse;
+  try {
+    data = JSON.parse(await readCappedText(response)) as FxTwitterResponse;
+  } catch {
+    return null;
+  }
+
+  const tweet = data?.tweet;
+  if (!tweet || (data.code !== undefined && data.code !== 200)) return null;
+
+  const name = tweet.author?.name?.trim() || null;
+  const handle = tweet.author?.screen_name?.trim();
+  const title = name && handle ? `${name} (@${handle})` : name;
+
+  // An Article's post text is usually just its link; its title is the words.
+  const text =
+    tweet.article?.title?.trim() || stripTrailingMediaLinks(tweet.text ?? "");
+
+  // Nothing to name it by: as good as a miss.
+  if (!text && !title) return null;
+
+  const image =
+    tweet.media?.photos?.find((p) => p.url)?.url ??
+    tweet.media?.all?.find((m) => m.thumbnail_url)?.thumbnail_url ??
+    null;
 
   return {
     title,
@@ -305,10 +379,13 @@ export async function fetchUrlMetadataResult(
   url: string,
 ): Promise<UrlMetadataResult> {
   // Tweets don't expose their text to bots via HTML — pull it from X's
-  // syndication endpoint first, falling back to the scrape below if that fails.
+  // syndication endpoint first (the least likely to disappear), then
+  // FxTwitter, falling back to the scrape below if both fail.
   const tweetId = extractTweetId(url);
   if (tweetId) {
-    const tweet = await fetchTweetMetadata(tweetId);
+    const tweet =
+      (await fetchTweetMetadata(tweetId)) ??
+      (await fetchFxTwitterMetadata(tweetId));
     if (tweet) return { ok: true, metadata: tweet };
   }
 
