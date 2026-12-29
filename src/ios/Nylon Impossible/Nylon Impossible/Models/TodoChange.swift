@@ -68,6 +68,38 @@ struct TodoChange: Codable, Sendable {
 }
 
 extension TodoChange {
+    /// The change `todo` sends: every field for a live todo, and only its id,
+    /// `updatedAt` and `deleted` for a deleted one. The app's sync and
+    /// BackgroundSyncService (the background task, the widget and Siri) both
+    /// build their payload with this, so the two can't drift.
+    init(_ todo: TodoItem) {
+        // A delete carries no field updates.
+        let live = !todo.isSoftDeleted
+        self.init(
+            // Lowercased to match web-generated IDs in D1.
+            id: todo.id.uuidString.lowercased(),
+            // Immutable; honoured only on create, but harmless to resend.
+            parentId: live ? todo.parentId?.uuidString.lowercased() : nil,
+            listId: live ? todo.listKey?.lowercased() : nil,
+            title: live ? todo.title : nil,
+            // The editor stops at the limit, but notes saved before it did
+            // could be longer, and /sync rejects the whole push for one.
+            // Cut, so the rest of this device's changes still sync.
+            notes: live ? todo.itemNotes.map { TodoText.capNotes($0) } : nil,
+            completed: live ? todo.isCompleted : nil,
+            position: live ? todo.position : nil,
+            dueDate: live ? todo.dueDate : nil,
+            recurrence: live ? todo.recurrence : nil,
+            completedAt: live ? todo.completedAt : nil,
+            updatedAt: todo.updatedAt,
+            deleted: live ? nil : true,
+            pinned: live ? todo.pinned : nil,
+            urls: live && !todo.pendingUrls.isEmpty
+                ? todo.pendingUrls.map { TodoUrlChange(url: $0) }
+                : nil
+        )
+    }
+
     /// Most changes one `/todos/sync` accepts (`SYNC_CHANGES_MAX` in
     /// @nylon-impossible/shared). A longer queue goes in batches of this many.
     static let syncBatchMax = 500
