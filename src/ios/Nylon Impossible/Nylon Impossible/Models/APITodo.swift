@@ -19,6 +19,10 @@ struct APITodo: Codable, Sendable {
     /// week's fade read it. Absent from a server that predates it.
     let listEnteredAt: Date?
     let title: String
+    /// Whether link processing wrote the title (a post's text, a page's
+    /// title) and nobody has renamed it since. Absent from a server that
+    /// predates it, which reads as false: the title is left alone.
+    let titleFromLink: Bool?
     let notes: String?
     let completed: Bool
     let completedAt: Date?
@@ -40,6 +44,7 @@ struct APITodo: Codable, Sendable {
     init(
         id: String, userId: String, parentId: String? = nil, listId: String? = nil, listEnteredAt: Date? = nil,
         title: String,
+        titleFromLink: Bool? = nil,
         notes: String? = nil,
         completed: Bool, completedAt: Date? = nil, position: String? = nil,
         dueDate: Date? = nil,
@@ -54,6 +59,7 @@ struct APITodo: Codable, Sendable {
         self.listId = listId
         self.listEnteredAt = listEnteredAt
         self.title = title
+        self.titleFromLink = titleFromLink
         self.notes = notes
         self.completed = completed
         self.completedAt = completedAt

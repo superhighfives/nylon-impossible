@@ -171,8 +171,7 @@ struct TodoDetailSheet: View {
                 }
                 let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmed.isEmpty, trimmed != todo.title else { return }
-                todo.title = trimmed
-                todo.markModified()
+                todo.rename(to: trimmed)
                 scheduleSync()
             }
             .onChange(of: focus) { _, newFocus in

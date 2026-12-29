@@ -12,6 +12,7 @@ export function makeTodo(overrides: Partial<TodoWithUrls> = {}): TodoWithUrls {
     listId: "list-today",
     listEnteredAt: "2026-10-12T10:00:00.000Z",
     title: "Water the plants",
+    titleFromLink: false,
     notes: null,
     completed: false,
     completedAt: null,

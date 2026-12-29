@@ -28,6 +28,15 @@ final class SyncService {
 
     let webSocketService: WebSocketService?
 
+    /// Shortens long link titles and reads pages the API couldn't, on the
+    /// device, after each sync (#1065). Set by the app; nil in tests and the
+    /// screenshot routes.
+    var linkTitles: LinkTitleService? {
+        didSet {
+            linkTitles?.onRenamed = { [weak self] in self?.syncAfterAction() }
+        }
+    }
+
     // UserDefaults key for persisting last sync time
     private let lastSyncedAtKey = "com.nylonimpossible.lastSyncedAt"
 
@@ -143,6 +152,11 @@ final class SyncService {
             }
 
             state = .success(Date())
+
+            // After the todo lands, in the background: nothing waits on it.
+            if let linkTitles, let modelContext {
+                Task { await linkTitles.run(in: modelContext) }
+            }
 
         } catch {
             // Network failures are already reported (or dropped when transient) by
