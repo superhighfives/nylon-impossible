@@ -39,6 +39,7 @@ import {
   useUpdateUrlPreview,
 } from "@/hooks/useTodos";
 import { byPosition } from "@/lib/dragOrder";
+import { messageFromError, toast } from "@/lib/toast";
 import { getUrlDisplay } from "@/lib/url-display";
 import type { SerializedTodoUrl, TodoWithUrls } from "@/types/database";
 import { Calendar } from "./Calendar";
@@ -1016,6 +1017,16 @@ function LinkCard({
   const domain = linkDomain(url.url);
   const title = url.showPreview ? displayTitle : url.url;
 
+  // The same order and words as the iPhone's and the Mac's menu (principle
+  // 5): Copy URL, Show as URL or Show preview, Retry when the fetch failed,
+  // Remove. The toasts match Copy list ID's.
+  const copyUrl = () => {
+    navigator.clipboard.writeText(url.url).then(
+      () => toast.success("Copied"),
+      (err: unknown) => toast.error(messageFromError(err, "Couldn’t copy")),
+    );
+  };
+
   const status = isPending ? (
     <Loader2 size={column ? 16 : 14} className="animate-spin" />
   ) : isFailed ? (
@@ -1084,6 +1095,9 @@ function LinkCard({
         <Menu.Portal>
           <Menu.Positioner sideOffset={4} align="end" className="z-[60]">
             <Menu.Popup className="popup-motion min-w-44 overflow-clip rounded-[0.875rem] bg-n-canvas py-1 shadow-[0_10px_30px_color-mix(in_srgb,black_14%,transparent)] outline-none dark:bg-n-fill">
+              <Menu.Item className={MENU_ITEM} onClick={copyUrl}>
+                Copy URL
+              </Menu.Item>
               <Menu.Item
                 className={MENU_ITEM}
                 onClick={() =>

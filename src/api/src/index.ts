@@ -117,7 +117,8 @@ app.get("/todos", listTodos);
 app.get("/todos/:id", getTodo);
 // Link processing — deterministic, no AI.
 app.post("/todos/:id/process", processTodo);
-// A link's menu: Show as URL, Remove.
+// Adding a link, and a link's menu: Show as URL or Show preview (PATCH) and
+// Remove (DELETE). The menu's Retry is /process above; Copy URL stays local.
 app.post("/todos/:id/urls", createTodoUrl);
 app.patch("/todos/:id/urls/:urlId", updateTodoUrl);
 app.delete("/todos/:id/urls/:urlId", deleteTodoUrl);

@@ -1,5 +1,13 @@
 import { type Recurrence, TODO_NOTES_MAX } from "@nylon-impossible/shared";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "@/lib/toast";
 import type { TodoWithUrls } from "@/types/database";
@@ -1058,6 +1066,102 @@ describe("DetailSheet", () => {
       field?.focus();
       expect(field).toHaveFocus();
       expect(editor()).toBe(field);
+    });
+  });
+
+  // #1070: the same menu, in the same order and words, as the iPhone's and
+  // the Mac's (principle 5).
+  describe.each([
+    ["phone", undefined],
+    ["column", "column"],
+  ] as const)("a link's menu, %s", (_, variant) => {
+    let writeText: ReturnType<typeof vi.fn>;
+    beforeEach(() => {
+      writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText },
+        configurable: true,
+      });
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    async function openLinkMenu(
+      url: Parameters<typeof makeUrl>[0] = {},
+    ): Promise<HTMLElement> {
+      const container = document.createElement("div");
+      document.body.appendChild(container);
+      render(
+        <DetailSheet
+          todo={makeTodo({ urls: [makeUrl(url)] })}
+          subtasks={[]}
+          listTargets={[]}
+          listName={() => "Today"}
+          listInSentence={() => "today"}
+          timeZone="UTC"
+          actions={
+            { save: vi.fn(), destroy: vi.fn() } as unknown as TodoActions
+          }
+          onClose={vi.fn()}
+          variant={variant}
+          container={variant ? container : undefined}
+          animated={false}
+        />,
+      );
+      await userEvent.click(
+        screen.getByRole("button", {
+          name: "Link options for visitlisboa.com",
+        }),
+      );
+      return screen.findByRole("menu");
+    }
+
+    const items = (menu: HTMLElement) =>
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((i) => i.textContent);
+
+    it("offers Copy URL, Show as URL and Remove on a link that fetched", async () => {
+      const menu = await openLinkMenu();
+      expect(items(menu)).toEqual(["Copy URL", "Show as URL", "Remove"]);
+    });
+
+    it("adds Retry, before Remove, on a link whose fetch failed", async () => {
+      const menu = await openLinkMenu({
+        fetchStatus: "failed",
+        showPreview: false,
+      });
+      expect(items(menu)).toEqual([
+        "Copy URL",
+        "Show preview",
+        "Retry",
+        "Remove",
+      ]);
+    });
+
+    it("copies the link's full address and says Copied", async () => {
+      const success = vi.spyOn(toast, "success").mockImplementation(() => "");
+      const error = vi.spyOn(toast, "error").mockImplementation(() => "");
+      const menu = await openLinkMenu();
+      await userEvent.click(
+        within(menu).getByRole("menuitem", { name: "Copy URL" }),
+      );
+      expect(writeText).toHaveBeenCalledWith(
+        "https://www.visitlisboa.com/tram-28",
+      );
+      await waitFor(() => expect(success).toHaveBeenCalledWith("Copied"));
+      expect(error).not.toHaveBeenCalled();
+    });
+
+    it("says Couldn’t copy when the clipboard refuses", async () => {
+      writeText.mockRejectedValue(undefined);
+      const success = vi.spyOn(toast, "success").mockImplementation(() => "");
+      const error = vi.spyOn(toast, "error").mockImplementation(() => "");
+      const menu = await openLinkMenu();
+      await userEvent.click(
+        within(menu).getByRole("menuitem", { name: "Copy URL" }),
+      );
+      await waitFor(() => expect(error).toHaveBeenCalledWith("Couldn’t copy"));
+      expect(success).not.toHaveBeenCalled();
     });
   });
 });
