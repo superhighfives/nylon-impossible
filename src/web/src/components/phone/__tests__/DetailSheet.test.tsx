@@ -214,6 +214,50 @@ describe("DetailSheet", () => {
     });
   });
 
+  describe("footer", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(NOW);
+    });
+    afterEach(() => vi.useRealTimers());
+
+    function renderStamps(createdAt: string, updatedAt: string) {
+      render(
+        <DetailSheet
+          todo={makeTodo({ createdAt, updatedAt })}
+          subtasks={[]}
+          listTargets={[]}
+          listName={() => "Today"}
+          listInSentence={() => "today"}
+          timeZone="America/Los_Angeles"
+          actions={
+            { save: vi.fn(), destroy: vi.fn() } as unknown as TodoActions
+          }
+          onClose={vi.fn()}
+        />,
+      );
+    }
+
+    // Done's day labels, inside a sentence (dayLabelInSentence).
+    it("adds the year to a day in another year", () => {
+      renderStamps("2025-10-12T20:00:00.000Z", "2026-10-11T20:00:00.000Z");
+      expect(screen.getByText("Created Oct 12, 2025")).toBeInTheDocument();
+      expect(screen.getByText("Edited Oct 11")).toBeInTheDocument();
+    });
+
+    it("lowercases today and yesterday, and keeps a weekday's capital", () => {
+      renderStamps("2026-10-16T20:00:00.000Z", "2026-10-17T20:00:00.000Z");
+      expect(screen.getByText("Created Friday")).toBeInTheDocument();
+      expect(screen.getByText("Edited yesterday")).toBeInTheDocument();
+    });
+
+    it("says today for an edit this morning", () => {
+      renderStamps("2026-10-18T07:30:00.000Z", "2026-10-18T16:00:00.000Z");
+      expect(screen.getByText("Created today")).toBeInTheDocument();
+      expect(screen.getByText("Edited today")).toBeInTheDocument();
+    });
+  });
+
   it("keeps each footer stamp whole, so Edited wraps as one piece", () => {
     render(
       <DetailSheet
@@ -230,8 +274,8 @@ describe("DetailSheet", () => {
         onClose={vi.fn()}
       />,
     );
-    const created = screen.getByText("Created Oct 7");
-    const edited = screen.getByText("Edited Oct 22");
+    const created = screen.getByText("Created Oct 7, 2025");
+    const edited = screen.getByText("Edited Oct 22, 2025");
     expect(created.parentElement).toBe(edited.parentElement);
     for (const stamp of [created, edited]) {
       expect(stamp).toHaveClass("whitespace-nowrap");

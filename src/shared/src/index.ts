@@ -1,6 +1,7 @@
 // Re-export the shared library surface (schema types + recurrence helpers).
 export * from "./api-v1";
 export * from "./board-path";
+export * from "./day-label";
 export * from "./due-date";
 export * from "./empty-copy";
 export * from "./link";

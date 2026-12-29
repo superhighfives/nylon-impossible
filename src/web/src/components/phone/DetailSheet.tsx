@@ -2,7 +2,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { Menu } from "@base-ui/react/menu";
 import {
   dayKeyIn,
-  daysBetweenKeys,
+  dayLabelInSentence,
   dueDayKey,
   duePhrase,
   normalizeLink,
@@ -53,8 +53,6 @@ import { FIELD_INSET, Notes } from "./Notes";
 import { useAutosaveField } from "./useAutosaveField";
 import type { TodoActions } from "./useTodoActions";
 
-const DAY_MS = 86_400_000;
-
 const CHIP_BASE =
   "n-hit flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-n-chip border px-3 text-n-phone-chip whitespace-nowrap n-focus transition-colors duration-(--n-duration-fast)";
 
@@ -92,27 +90,6 @@ const COLUMN_LABEL = "mb-1 block text-n-wide-label text-n-ink-muted";
 /** The footer's "Created …" and "Edited …", each kept whole after a "·". */
 const STAMP =
   "whitespace-nowrap before:inline-block before:w-3 before:text-center before:content-['·']";
-
-function stamp(iso: string, now: Date, timeZone: string): string {
-  const key = dayKeyIn(new Date(iso), timeZone);
-  const today = dayKeyIn(now, timeZone);
-  if (key === today) return "today";
-  if (key === dayKeyIn(new Date(now.getTime() - DAY_MS), timeZone)) {
-    return "yesterday";
-  }
-  // Within the week, the weekday ("Created Thursday"), as on iOS.
-  if (daysBetweenKeys(key, today) <= 6) {
-    return new Date(iso).toLocaleDateString("en-US", {
-      weekday: "long",
-      timeZone,
-    });
-  }
-  return new Date(iso).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    timeZone,
-  });
-}
 
 const REPEATS: RecurrenceFrequency[] = ["daily", "weekly", "monthly", "yearly"];
 
@@ -528,10 +505,11 @@ function DetailBody({
       >
         <div className="-ml-3 flex flex-wrap">
           <span className={STAMP}>
-            Created {stamp(todo.createdAt, now, timeZone)}
+            Created{" "}
+            {dayLabelInSentence(new Date(todo.createdAt), now, timeZone)}
           </span>
           <span className={STAMP}>
-            Edited {stamp(todo.updatedAt, now, timeZone)}
+            Edited {dayLabelInSentence(new Date(todo.updatedAt), now, timeZone)}
           </span>
         </div>
       </div>

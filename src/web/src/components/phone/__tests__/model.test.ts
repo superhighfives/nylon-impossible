@@ -368,8 +368,39 @@ describe("groupDoneByDay", () => {
     expect(groups.map((g) => [g.label, g.items.map((t) => t.id)])).toEqual([
       ["Today", ["a"]],
       ["Yesterday", ["b"]],
-      ["Monday, October 12", ["c"]],
+      ["Monday", ["c"]],
     ]);
+  });
+
+  // NOW is Sunday, October 18 2026, 10:00 in Los Angeles. The iPhone's
+  // DayLabel.text gives the same words (day-label-fixtures.json).
+  it.each([
+    [0, "Today"],
+    [1, "Yesterday"],
+    [2, "Friday"],
+    [6, "Monday"],
+    [7, "Oct 11"],
+    [370, "Oct 13, 2025"],
+  ])("%i days ago → %s", (days, label) => {
+    const completedAt = new Date(
+      NOW.getTime() - days * 86_400_000,
+    ).toISOString();
+    const [group] = groupDoneByDay(
+      [makeTodo({ completed: true, completedAt })],
+      NOW,
+      TZ,
+    );
+    expect(group?.label).toBe(label);
+  });
+
+  it("counts the day in the user's zone", () => {
+    // 06:30 UTC on the 18th is 23:30 on the 17th in Los Angeles.
+    const [group] = groupDoneByDay(
+      [makeTodo({ completed: true, completedAt: "2026-10-18T06:30:00.000Z" })],
+      NOW,
+      TZ,
+    );
+    expect(group?.label).toBe("Yesterday");
   });
 });
 
