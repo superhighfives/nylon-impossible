@@ -124,7 +124,11 @@ Connect by hand unless we add `deliver` metadata later.
       (#1059). The first submission (2026-12-11, builds 303 and 122) was
       withdrawn to replace them. English (U.S.) still can't be "Nylon": the
       store refused it again on 2026-12-28.
-- [x] Pricing: free, all 175 countries or regions, and future ones.
+- [x] Pricing: free, 174 of 175 countries or regions, and future ones.
+      China mainland is Not Available: App Compliance has no Security
+      Assessment or AIGC declaration for it, and we don't plan to add them
+      (checked 2026-12-31). The new age rating questions (Shared Location,
+      Dating and Relationships) are answered No, so the rating stays 4+.
 
 ### App Store listing (draft)
 
