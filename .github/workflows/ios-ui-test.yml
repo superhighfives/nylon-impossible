@@ -210,7 +210,12 @@ jobs:
       # its command line.
       - name: Stop this job's leftover processes
         if: always()
-        run: 'pkill -f -- "$(neon-derived use ui-test)" || true'
+        run: |
+          DERIVED="$(neon-derived use ui-test || true)"
+          [ -n "$DERIVED" ] || exit 0
+          pkill -f -- "$DERIVED" || true
+          sleep 5
+          pkill -9 -f -- "$DERIVED" || true
 
       - name: Prune DerivedData
         if: always()

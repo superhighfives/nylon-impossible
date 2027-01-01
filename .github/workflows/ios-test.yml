@@ -308,7 +308,11 @@ jobs:
       # have this job's DerivedData path on their command line.
       - name: Stop this job's leftover processes
         if: always()
-        run: '[ -z "$DERIVED" ] || pkill -f -- "$DERIVED" || true'
+        run: |
+          [ -n "$DERIVED" ] || exit 0
+          pkill -f -- "$DERIVED" || true
+          sleep 5
+          pkill -9 -f -- "$DERIVED" || true
 
       - name: Prune DerivedData
         if: always()
