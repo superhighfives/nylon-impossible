@@ -334,15 +334,16 @@ struct MacAccountSettings: View {
         deleteMessage = nil
         defer { isDeleting = false }
         do {
-            try await api.deleteMe()
-            // The account is already gone on the server, so a failed local
-            // wipe isn't worth surfacing or retrying: sign out regardless.
-            try? modelContext.delete(model: TodoItem.self)
-            try? modelContext.delete(model: TodoUrl.self)
-            try? modelContext.delete(model: TodoListModel.self)
-            try? modelContext.save()
-            syncService.reset()
-            await authService.signOut()
+            try await AccountDeletion.run(
+                deleteAccount: { try await api.deleteMe() },
+                clearLocalData: {
+                    AccountDeletion.clearLocalData(in: modelContext)
+                    syncService.reset()
+                },
+                // The Settings window stays open and shows the signed-out state.
+                closeSheet: {},
+                signOut: { await authService.signOut() }
+            )
         } catch {
             deleteMessage = "Couldn’t delete your account. Try again."
         }
