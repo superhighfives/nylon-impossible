@@ -1,0 +1,96 @@
+{
+  "about": "A past day's label: Done's day headers and the detail footer. dayLabel in day-label.ts and DayLabel.text in the iPhone's Utils/TodoMeta.swift are both tested against this file. `now` and `at` are instants; days are counted in `timeZone`.",
+  "cases": [
+    {
+      "name": "earlier today",
+      "timeZone": "UTC",
+      "now": "2026-10-18T12:00:00Z",
+      "at": "2026-10-18T08:00:00Z",
+      "label": "Today"
+    },
+    {
+      "name": "yesterday",
+      "timeZone": "UTC",
+      "now": "2026-10-18T12:00:00Z",
+      "at": "2026-10-17T20:00:00Z",
+      "label": "Yesterday"
+    },
+    {
+      "name": "two days ago, the weekday",
+      "timeZone": "UTC",
+      "now": "2026-10-18T12:00:00Z",
+      "at": "2026-10-16T12:00:00Z",
+      "label": "Friday"
+    },
+    {
+      "name": "six days ago, still the weekday",
+      "timeZone": "UTC",
+      "now": "2026-10-18T12:00:00Z",
+      "at": "2026-10-12T12:00:00Z",
+      "label": "Monday"
+    },
+    {
+      "name": "seven days ago, the date",
+      "timeZone": "UTC",
+      "now": "2026-10-18T12:00:00Z",
+      "at": "2026-10-11T12:00:00Z",
+      "label": "Oct 11"
+    },
+    {
+      "name": "earlier this year",
+      "timeZone": "UTC",
+      "now": "2026-10-18T12:00:00Z",
+      "at": "2026-01-01T12:00:00Z",
+      "label": "Jan 1"
+    },
+    {
+      "name": "another year adds the year",
+      "timeZone": "UTC",
+      "now": "2026-10-18T12:00:00Z",
+      "at": "2025-10-12T12:00:00Z",
+      "label": "Oct 12, 2025"
+    },
+    {
+      "name": "a weekday across New Year has no year",
+      "timeZone": "UTC",
+      "now": "2027-01-02T12:00:00Z",
+      "at": "2026-12-29T12:00:00Z",
+      "label": "Tuesday"
+    },
+    {
+      "name": "a date across New Year has the year",
+      "timeZone": "UTC",
+      "now": "2027-01-02T12:00:00Z",
+      "at": "2026-12-20T12:00:00Z",
+      "label": "Dec 20, 2026"
+    },
+    {
+      "name": "Los Angeles, just before midnight is yesterday",
+      "timeZone": "America/Los_Angeles",
+      "now": "2026-10-18T07:30:00Z",
+      "at": "2026-10-18T06:30:00Z",
+      "label": "Yesterday"
+    },
+    {
+      "name": "Los Angeles, just after midnight is today",
+      "timeZone": "America/Los_Angeles",
+      "now": "2026-10-18T07:30:00Z",
+      "at": "2026-10-18T07:05:00Z",
+      "label": "Today"
+    },
+    {
+      "name": "Los Angeles, New Year's Eve evening is last year",
+      "timeZone": "America/Los_Angeles",
+      "now": "2027-01-20T20:00:00Z",
+      "at": "2027-01-01T07:30:00Z",
+      "label": "Dec 31, 2026"
+    },
+    {
+      "name": "Tokyo, a UTC evening is the next morning",
+      "timeZone": "Asia/Tokyo",
+      "now": "2026-10-18T03:00:00Z",
+      "at": "2026-10-17T16:00:00Z",
+      "label": "Today"
+    }
+  ]
+}

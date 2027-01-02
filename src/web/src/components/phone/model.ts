@@ -10,7 +10,7 @@ import {
   countWords,
   type DueLabel,
   dayKeyIn,
-  daysBetweenKeys,
+  dayLabel,
   daysUntil,
   dueLabel,
   duePhrase,
@@ -278,7 +278,6 @@ export function groupDoneByDay(
         new Date(b.completedAt ?? b.updatedAt).getTime() -
         new Date(a.completedAt ?? a.updatedAt).getTime(),
     );
-  const today = dayKeyIn(now, timeZone);
   const groups: DoneGroup[] = [];
   const byKey = new Map<string, DoneGroup>();
   for (const todo of done) {
@@ -286,19 +285,7 @@ export function groupDoneByDay(
     const key = dayKeyIn(at, timeZone);
     let group = byKey.get(key);
     if (!group) {
-      const diff = daysBetweenKeys(key, today);
-      const label =
-        diff === 0
-          ? "Today"
-          : diff === 1
-            ? "Yesterday"
-            : at.toLocaleDateString("en-US", {
-                weekday: "long",
-                month: "long",
-                day: "numeric",
-                timeZone,
-              });
-      group = { label, items: [] };
+      group = { label: dayLabel(at, now, timeZone), items: [] };
       byKey.set(key, group);
       groups.push(group);
     }

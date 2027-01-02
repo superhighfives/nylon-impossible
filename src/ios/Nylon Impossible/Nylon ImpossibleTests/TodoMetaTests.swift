@@ -269,3 +269,53 @@ struct RepeatLabelTests {
         #expect(RepeatLabel.text(frequency) == fixture.label)
     }
 }
+
+/// Runs `DayLabel.text` against src/shared/src/day-label-fixtures.json, the
+/// file the web's dayLabel test reads, so Done's day headers and the detail
+/// footer use the same words on the iPhone and the web.
+@Suite("DayLabel")
+struct DayLabelTests {
+    struct Fixture: Decodable, CustomTestStringConvertible {
+        let name: String
+        let timeZone: String
+        let now: String
+        let at: String
+        let label: String
+
+        var testDescription: String { name }
+    }
+
+    private struct FixtureFile: Decodable {
+        let cases: [Fixture]
+    }
+
+    private final class BundleToken {}
+
+    static let fixtures: [Fixture] = {
+        guard let url = Bundle(for: BundleToken.self)
+            .url(forResource: "day-label-fixtures", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let file = try? JSONDecoder().decode(FixtureFile.self, from: data) else {
+            return []
+        }
+        return file.cases
+    }()
+
+    @Test("Loads the shared fixtures")
+    func loadsFixtures() {
+        #expect(!Self.fixtures.isEmpty, "day-label-fixtures.json didn't load from the test bundle")
+    }
+
+    @Test("Matches the shared fixtures", arguments: fixtures)
+    func matchesFixture(_ fixture: Fixture) throws {
+        let zone = try #require(TimeZone(identifier: fixture.timeZone))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let parse = ISO8601DateFormatter()
+        let now = try #require(parse.date(from: fixture.now))
+        let at = try #require(parse.date(from: fixture.at))
+        #expect(
+            DayLabel.text(at, now: now, calendar: calendar, locale: Locale(identifier: "en_US")) == fixture.label
+        )
+    }
+}
