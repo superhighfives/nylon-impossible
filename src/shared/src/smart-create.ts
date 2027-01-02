@@ -33,22 +33,58 @@ export function normalizeHttpUrl(raw: string): string | null {
 }
 
 /**
+ * A link's domain: its hostname without `www.`, ignoring trailing punctuation.
+ * Null if the URL is malformed or isn't `http:`/`https:`.
+ */
+export function extractDomain(urlString: string): string | null {
+  if (!urlString || typeof urlString !== "string") return null;
+  try {
+    const url = new URL(urlString.replace(URL_TRAILING_PUNCTUATION, ""));
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    return url.hostname.replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The todo for a bare link: titled "Check {domain}" (without `www.`), with the
  * normalized URL. Null if the URL is invalid or has no host.
  */
 export function createFallbackFromUrl(
   urlString: string,
 ): { title: string; url: string } | null {
+  const domain = extractDomain(urlString);
+  if (!domain) return null;
   const cleaned = urlString.replace(URL_TRAILING_PUNCTUATION, "");
-  try {
-    const url = new URL(cleaned);
-    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-    const domain = url.hostname.replace(/^www\./, "");
-    if (!domain) return null;
-    return { title: `Check ${domain}`, url: url.href };
-  } catch {
-    return null;
+  return { title: `Check ${domain}`, url: new URL(cleaned).href };
+}
+
+/** `https://example.com/` and `https://example.com` are the same link here. */
+function withoutTrailingSlash(url: string): string {
+  return url.endsWith("/") ? url.slice(0, -1) : url;
+}
+
+/**
+ * Whether `title` is one of the placeholders generated for a captured link:
+ * empty, the raw URL (give or take a trailing slash or trailing punctuation),
+ * or `createFallbackFromUrl`'s "Check {domain}".
+ *
+ * The API uses it to decide whether a fetched title may replace the stored
+ * one (a placeholder is ours to replace, anything the user typed is not), and
+ * the web to decide whether a row shows the page's title instead.
+ */
+export function isPlaceholderTitle(title: string, url: string): boolean {
+  const trimmed = title.trim();
+  if (!trimmed) return true;
+  if (
+    withoutTrailingSlash(trimmed) ===
+    withoutTrailingSlash(url.replace(URL_TRAILING_PUNCTUATION, "").trim())
+  ) {
+    return true;
   }
+  const domain = extractDomain(url);
+  return domain !== null && trimmed === `Check ${domain}`;
 }
 
 /**

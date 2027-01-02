@@ -14,7 +14,9 @@ import {
   daysUntil,
   dueLabel,
   duePhrase,
+  extractDomain,
   formatDueDay as formatDay,
+  isPlaceholderTitle,
   parseTodoDate,
   repeatLabel,
 } from "@nylon-impossible/shared";
@@ -26,7 +28,6 @@ import {
 import { byPosition } from "@/lib/dragOrder";
 import {
   getFetchedPreviewTitle,
-  isPlaceholderTitle,
   placeholderTitleForUrl,
   stripLinkedUrlsFromTitle,
 } from "@/lib/url-display";
@@ -81,11 +82,7 @@ export function displayTitle(todo: TodoWithUrls): string {
 
 /** "visitlisboa.com" from "https://www.visitlisboa.com/tram-28". */
 export function linkDomain(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return url;
-  }
+  return extractDomain(url) ?? url;
 }
 
 export type MetaPart =

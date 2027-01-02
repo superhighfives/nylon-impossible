@@ -6,17 +6,14 @@
  * when a fetch didn't land the first time.
  */
 
+import { isPlaceholderTitle } from "@nylon-impossible/shared";
 import { chunkForD1 } from "@nylon-impossible/shared/d1";
 import * as Sentry from "@sentry/cloudflare";
 import { getTableColumns } from "drizzle-orm";
 import { generateNKeysBetween } from "fractional-indexing";
 import { and, type Db, eq, inArray, sql, todos, todoUrls } from "./db";
 import { notifySync } from "./notify-sync";
-import {
-  extractUrlsFromText,
-  isPlaceholderTitle,
-  titleFromUrlMetadata,
-} from "./url-helpers";
+import { extractUrlsFromText, titleFromUrlMetadata } from "./url-helpers";
 import { fetchUrlMetadataResult } from "./url-metadata";
 
 /**

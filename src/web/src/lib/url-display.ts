@@ -1,25 +1,16 @@
+import { createFallbackFromUrl } from "@nylon-impossible/shared";
 import { getSocialUrlInfo, parseSocialAuthor } from "@/lib/social-urls";
 import type { SerializedTodoUrl } from "@/types/database";
 
 export interface UrlDisplay {
-  /** Parsed hostname, or null if the URL is malformed. */
-  hostname: string | null;
-  /** Best favicon URL we know about — stored or Google fallback. */
-  favicon: string | null;
-  /** Google's favicon service URL, used as the error-cascade fallback. */
-  googleFaviconUrl: string | null;
   /** Display-ready title: fetched title for successful URLs, hostname otherwise. */
   displayTitle: string;
-  /** Whether the URL failed to fetch or is still pending. */
+  /** Whether the URL is still being fetched, or failed to. */
   isPending: boolean;
   isFailed: boolean;
 }
 
-/**
- * Derive all the display-ready fields we need to render a URL chip/card.
- * Centralizes hostname parsing, favicon fallback, and pending/failed checks
- * that were previously duplicated across UrlCard, SourceCard, and UrlCardCompact.
- */
+/** The title and fetch state a link card shows. */
 export function getUrlDisplay(url: SerializedTodoUrl): UrlDisplay {
   const isPending = url.fetchStatus === "pending";
   const isFailed = url.fetchStatus === "failed";
@@ -32,56 +23,21 @@ export function getUrlDisplay(url: SerializedTodoUrl): UrlDisplay {
     // Malformed URL — hostname stays null.
   }
 
-  const googleFaviconUrl = hostname
-    ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(hostname)}&sz=32`
-    : null;
-
   const displayTitle =
     isPending || isFailed
       ? (hostname ?? url.url)
       : (url.title ?? url.siteName ?? hostname ?? url.url);
 
-  return {
-    hostname,
-    favicon: url.favicon ?? googleFaviconUrl,
-    googleFaviconUrl,
-    displayTitle,
-    isPending,
-    isFailed,
-  };
-}
-
-/** Hostname with the `www.` prefix stripped, or null for a malformed URL. */
-function extractDomain(url: string): string | null {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return null;
-  }
+  return { displayTitle, isPending, isFailed };
 }
 
 /**
- * Whether `title` is one of the placeholders generated for a captured link —
- * the raw URL itself, or the shared `createFallbackFromUrl` "Check {domain}" —
- * rather than something the user actually typed. Mirrors the API's own
- * `isPlaceholderTitle` (src/api/src/lib/url-helpers.ts), which gates whether
- * fetched metadata is allowed to overwrite the title.
- */
-export function isPlaceholderTitle(title: string, url: string): boolean {
-  const trimmed = title.trim();
-  if (trimmed === url.trim()) return true;
-  const domain = extractDomain(url);
-  return domain !== null && trimmed === `Check ${domain}`;
-}
-
-/**
- * A short placeholder title for a bare captured link — "Check {domain}",
- * matching the shared `createFallbackFromUrl`, or the raw URL if it's
+ * A short placeholder title for a bare captured link: the shared
+ * `createFallbackFromUrl`'s "Check {domain}", or the raw URL if it's
  * malformed and has no domain to name.
  */
 export function placeholderTitleForUrl(url: string): string {
-  const domain = extractDomain(url);
-  return domain ? `Check ${domain}` : url;
+  return createFallbackFromUrl(url)?.title ?? url;
 }
 
 const EMBEDDED_URL_REGEX = /(\s*)([([]?)(https?:\/\/[^\s]+)/g;

@@ -8,6 +8,7 @@ import {
   dueChoices,
   dueLabel,
   groupDoneByDay,
+  linkDomain,
   mastheadSubline,
   metaSummary,
   openRows,
@@ -221,6 +222,27 @@ describe("displayTitle", () => {
     );
   });
 
+  it.each([
+    ["a trailing slash", "https://example.com", "https://example.com/"],
+    ["trailing punctuation", "https://example.com/a", "https://example.com/a."],
+  ])(
+    "treats a title that differs from its link by %s as a placeholder",
+    (_, title, link) => {
+      const fetched = makeUrl({ url: link });
+      expect(displayTitle(makeTodo({ title, urls: [fetched] }))).toBe(
+        "Tram 28 — the complete guide",
+      );
+      const pending = makeUrl({
+        url: link,
+        fetchStatus: "pending",
+        title: null,
+      });
+      expect(displayTitle(makeTodo({ title, urls: [pending] }))).toBe(
+        "Check example.com",
+      );
+    },
+  );
+
   it("strips an attached URL out of a real title", () => {
     const url = makeUrl({ url: "https://example.com/a" });
     expect(
@@ -228,6 +250,19 @@ describe("displayTitle", () => {
         makeTodo({ title: "Read this https://example.com/a", urls: [url] }),
       ),
     ).toBe("Read this");
+  });
+});
+
+describe("linkDomain", () => {
+  it("is the hostname without www.", () => {
+    expect(linkDomain("https://www.visitlisboa.com/tram-28")).toBe(
+      "visitlisboa.com",
+    );
+    expect(linkDomain("https://api.example.com/a")).toBe("api.example.com");
+  });
+
+  it("falls back to the raw link when it's malformed", () => {
+    expect(linkDomain("not a url")).toBe("not a url");
   });
 });
 
