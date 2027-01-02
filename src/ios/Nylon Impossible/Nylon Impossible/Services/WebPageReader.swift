@@ -25,7 +25,12 @@ final class WebPageReader: PageReading {
         let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: configuration)
         let load = PageLoad()
         webView.navigationDelegate = load
+        let timeout = Task { @MainActor in
+            guard (try? await Task.sleep(for: Self.loadTimeout)) != nil else { return }
+            load.finish(false)
+        }
         defer {
+            timeout.cancel()
             webView.stopLoading()
             webView.navigationDelegate = nil
         }
@@ -33,10 +38,6 @@ final class WebPageReader: PageReading {
         let loaded = await withCheckedContinuation { continuation in
             load.continuation = continuation
             webView.load(URLRequest(url: url, timeoutInterval: 15))
-            Task { @MainActor in
-                try? await Task.sleep(for: Self.loadTimeout)
-                load.finish(false)
-            }
         }
         guard loaded else { return nil }
         try? await Task.sleep(for: Self.settle)
