@@ -110,6 +110,7 @@ extension TodoDetailSheet {
             ForEach(urls) { url in
                 LinkCard(
                     url: url,
+                    toasts: actions.toasts,
                     onToggleShowPreview: { Task { await setShowPreview(url, !url.showsPreview) } },
                     onRetry: { Task { await retryLinks() } },
                     onRemove: { Task { await remove(url) } }

@@ -3,8 +3,9 @@
 //  Nylon Impossible
 //
 //  A link in the detail sheet: favicon tile, title and domain, and a menu
-//  with Copy URL, Show as URL, Retry and Remove. Titles fetch on their own; Retry
-//  re-runs the same processing for a fetch that didn't land.
+//  with Copy URL, Show as URL or Show preview, Retry and Remove, in the web's
+//  order and words (principle 5). Titles fetch on their own; Retry, offered
+//  only when the fetch failed, re-runs the same processing.
 //
 
 import SwiftUI
@@ -16,6 +17,8 @@ import UIKit
 
 struct LinkCard: View {
     let url: APITodoUrl
+    /// Copy URL's "Copied" toast.
+    let toasts: ToastCenter
     let onToggleShowPreview: () -> Void
     let onRetry: () -> Void
     let onRemove: () -> Void
@@ -25,9 +28,30 @@ struct LinkCard: View {
     /// A pending fetch untouched this long has almost certainly been lost.
     static let stalePending: TimeInterval = 30
 
-    private var isFailed: Bool {
+    private var isFailed: Bool { Self.isFailed(url) }
+
+    /// Failed, or pending so long the fetch has been lost: the card reads
+    /// "Couldn’t fetch" and the menu offers Retry.
+    static func isFailed(_ url: APITodoUrl, now: Date = Date()) -> Bool {
         url.fetchStatus == .failed
-            || (url.fetchStatus == .pending && Date().timeIntervalSince(url.updatedAt) > Self.stalePending)
+            || (url.fetchStatus == .pending && now.timeIntervalSince(url.updatedAt) > stalePending)
+    }
+
+    /// The menu's items, in order. The web's `LinkCard` has the same ones.
+    enum MenuItem: Hashable {
+        case copyURL, togglePreview, retry, remove
+    }
+
+    static func menuItems(for url: APITodoUrl, now: Date = Date()) -> [MenuItem] {
+        isFailed(url, now: now)
+            ? [.copyURL, .togglePreview, .retry, .remove]
+            : [.copyURL, .togglePreview, .remove]
+    }
+
+    /// "Link options for visitlisboa.com": a todo can have several links,
+    /// and VoiceOver has to tell their menus apart.
+    static func menuLabel(for url: APITodoUrl) -> String {
+        "Link options for \(LinkLabel.domain(url.url) ?? url.url)"
     }
 
     private var isPending: Bool { url.fetchStatus == .pending && !isFailed }
@@ -126,31 +150,51 @@ struct LinkCard: View {
         .accessibilityHidden(true)
     }
 
-    private func copyURL() {
+    /// Copy URL: the link's full address onto the pasteboard, and "Copied",
+    /// as the web says. The pasteboard takes the string without failing, so
+    /// there's no "Couldn’t copy" here.
+    static func copy(
+        _ address: String,
+        toasts: ToastCenter,
+        pasteboard: (String) -> Void = writeToPasteboard
+    ) {
+        pasteboard(address)
+        toasts.show("Copied", action: nil)
+    }
+
+    static func writeToPasteboard(_ string: String) {
         #if os(macOS)
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(url.url, forType: .string)
+        NSPasteboard.general.setString(string, forType: .string)
         #else
-        UIPasteboard.general.string = url.url
+        UIPasteboard.general.string = string
         #endif
     }
 
     private var menu: some View {
         Menu {
-            Button(action: copyURL) {
-                Label("Copy URL", systemImage: "doc.on.doc")
-            }
-            Button(action: onToggleShowPreview) {
-                Label(
-                    url.showsPreview ? "Show as URL" : "Show preview",
-                    systemImage: url.showsPreview ? Theme.Icon.link : "text.below.photo"
-                )
-            }
-            Button(action: onRetry) {
-                Label("Retry", systemImage: Theme.Icon.retry)
-            }
-            Button(role: .destructive, action: onRemove) {
-                Label("Remove", systemImage: Theme.Icon.delete)
+            ForEach(Self.menuItems(for: url), id: \.self) { item in
+                switch item {
+                case .copyURL:
+                    Button { Self.copy(url.url, toasts: toasts) } label: {
+                        Label("Copy URL", systemImage: "doc.on.doc")
+                    }
+                case .togglePreview:
+                    Button(action: onToggleShowPreview) {
+                        Label(
+                            url.showsPreview ? "Show as URL" : "Show preview",
+                            systemImage: url.showsPreview ? Theme.Icon.link : "text.below.photo"
+                        )
+                    }
+                case .retry:
+                    Button(action: onRetry) {
+                        Label("Retry", systemImage: Theme.Icon.retry)
+                    }
+                case .remove:
+                    Button(role: .destructive, action: onRemove) {
+                        Label("Remove", systemImage: Theme.Icon.delete)
+                    }
+                }
             }
         } label: {
             Image(systemName: Theme.Icon.more)
@@ -159,6 +203,6 @@ struct LinkCard: View {
                 .frame(width: Theme.Space.rowMinHeight, height: Theme.Space.rowMinHeight)
                 .contentShape(Rectangle())
         }
-        .accessibilityLabel("Link options")
+        .accessibilityLabel(Self.menuLabel(for: url))
     }
 }

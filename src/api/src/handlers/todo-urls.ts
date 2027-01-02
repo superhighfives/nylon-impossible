@@ -10,8 +10,10 @@ import { finishTodoLinks } from "../lib/process-todo";
 import type { Env } from "../types";
 
 // Adding a link from the detail's "Paste a link" field (web and iOS), and a
-// link's menu on the iOS detail sheet: Show as URL and Remove. (Web does
-// those two through its own server functions.)
+// link's menu on the iOS detail sheet: Copy URL, Show as URL or Show preview,
+// Retry (only when the fetch failed) and Remove. Copy URL never reaches the
+// server, Retry is POST /todos/:id/process, and this file serves the other
+// two. (Web does those through its own server functions.)
 
 const createTodoUrlSchema = z.object({ url: z.string().max(2048) });
 const updateTodoUrlSchema = z.object({ showPreview: z.boolean() });
