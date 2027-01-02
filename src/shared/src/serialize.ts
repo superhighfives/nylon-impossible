@@ -31,6 +31,10 @@ export function serializeTodo(todo: Todo) {
     // When it entered its list: the sweep and This week's fade read it.
     listEnteredAt: todo.listEnteredAt.toISOString(),
     title: todo.title,
+    // Whether link processing wrote the title (a post's text, a page's
+    // title) and nobody has renamed it since. The Apple apps shorten a long
+    // one on the device (#1065); a title the user chose is never touched.
+    titleFromLink: todo.titleSource === "link",
     notes: todo.notes,
     completed: todo.completed,
     completedAt: todo.completedAt?.toISOString() ?? null,

@@ -60,6 +60,14 @@ final class TodoItem {
     // aging sweep) — mirrors the server's `listEnteredAt` column.
     var listEnteredAt: Date?
     var title: String
+    // The server's `titleFromLink`: link processing wrote the title, and
+    // nobody has renamed it since. Only such a title is the device's to
+    // shorten (`LinkTitleService`). Any rename here clears it (`rename(to:)`).
+    var titleFromLink: Bool = false
+    // Local only, never synced: this device has had its one go at the title
+    // (`LinkTitleService`), whether or not it found a better one, so it
+    // doesn't load the page again on every sync.
+    var linkTitleTried: Bool = false
     var itemNotes: String?  // Optional notes
     var isCompleted: Bool
     // When a repeating todo is "completed" its dueDate rolls forward instead of
@@ -121,6 +129,14 @@ final class TodoItem {
         self.pendingUrls = []
     }
     
+    /// Give the todo a new title and queue it for sync. A title chosen here
+    /// isn't the link's any more, so nothing rewrites it.
+    func rename(to newTitle: String) {
+        title = newTitle
+        titleFromLink = false
+        markModified()
+    }
+
     /// Mark as modified (for sync tracking)
     func markModified() {
         updatedAt = Date()

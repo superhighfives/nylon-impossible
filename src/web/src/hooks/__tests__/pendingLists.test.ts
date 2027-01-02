@@ -71,6 +71,7 @@ function makeTodo(overrides?: Partial<TodoWithUrls>): TodoWithUrls {
     listId: "list-today",
     listEnteredAt: "2026-01-01T00:00:00.000Z",
     title: "Buy milk",
+    titleFromLink: false,
     notes: null,
     completed: false,
     completedAt: null,

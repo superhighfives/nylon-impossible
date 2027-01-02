@@ -1712,6 +1712,37 @@ describe("Sync — edits made while a link is processed", () => {
       expect(body.todos[0].title).toBe(PAGE_TITLE);
     });
 
+    // #1065: the Apple apps shorten a long fetched title on the device, and
+    // need to tell it from one the user chose to do it.
+    it("tells clients it came from the link, until a device shortens it for good", async () => {
+      const longPost =
+        "A post long enough that its whole text makes a title nobody would write, well past eighty characters";
+      const todo = await seedSharedLink();
+      await processLinks(todo, { title: longPost });
+
+      const pulled = await syncRequest({ changes: [] });
+      const [fetched] = (await pulled.json<any>()).todos;
+      expect(fetched.title).toBe(longPost);
+      expect(fetched.titleFromLink).toBe(true);
+
+      const shortTitle = "A post that runs long";
+      const res = await syncRequest({
+        changes: [deviceChange(todo.id, new Date(), { title: shortTitle })],
+      });
+      const body = await res.json<any>();
+      expect(body.todos[0].title).toBe(shortTitle);
+      expect(body.todos[0].titleFromLink).toBe(false);
+      expect(body.conflicts).toEqual([]);
+
+      // A later pass over the link (a retry, another sync of it) doesn't put
+      // the post's text back.
+      expect(await applyLinkTitle(getDb(env.DB), todo.id)).toBeNull();
+      await processLinks(todo, { title: longPost });
+      const stored = await getTodo(todo.id);
+      expect(stored.title).toBe(shortTitle);
+      expect(stored.titleSource).toBeNull();
+    });
+
     it("stays when the device sends it back with another edit", async () => {
       const todo = await seedSharedLink();
       await processLinks(todo, { title: PAGE_TITLE });

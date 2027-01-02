@@ -55,8 +55,7 @@ extension QuickAddView {
         guard let edit = editing else { return }
         editing = nil
         if save, let title = edit.titleToSave, let todo = todos.first(where: { $0.id == edit.id }) {
-            todo.title = title
-            todo.markModified()
+            todo.rename(to: title)
             actions.edited()
         }
         if keepKeyboard { listFocused = true }

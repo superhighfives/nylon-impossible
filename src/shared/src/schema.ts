@@ -120,8 +120,8 @@ export const todos = sqliteTable(
     // user chose it. A device's rename beats a fetched title whatever the
     // timestamps, and a placeholder never undoes one (`/todos/sync`). Every
     // write of a title the user chose sets it back to null: a new title writer
-    // should spread `userTitle()` rather than set `title` alone. Not sent to
-    // clients.
+    // should spread `userTitle()` rather than set `title` alone. Clients see
+    // it as `titleFromLink` (`serializeTodo`).
     titleSource: text("title_source", { enum: ["link"] }),
     // The row's `updatedAt` from before link processing last wrote it (the
     // retitle, the bump that carries a link card, the notes clean-up). Non-null

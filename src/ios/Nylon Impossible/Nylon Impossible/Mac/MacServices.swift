@@ -53,6 +53,7 @@ final class MacServices {
         settings = MacSettings()
         loginItem = MacLoginItem()
         feedbackService = FeedbackService(apiService: apiService)
+        syncService.linkTitles = .onDevice()
     }
 
     /// Everything the app is: the session, the menu bar icon, the hotkey, and

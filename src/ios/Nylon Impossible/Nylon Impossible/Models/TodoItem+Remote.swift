@@ -17,6 +17,7 @@ extension TodoItem {
         parentId = remote.parentId.flatMap { UUID(uuidString: $0) }
         listKey = remote.listId?.lowercased()
         listEnteredAt = remote.listEnteredAt ?? Date()
+        titleFromLink = remote.titleFromLink ?? false
         itemNotes = remote.notes
         isCompleted = remote.completed
         completedAt = remote.completedAt
@@ -34,6 +35,7 @@ extension TodoItem {
     /// those keeps the save from rewriting the whole list.
     func matches(remote: APITodo) -> Bool {
         title == remote.title
+            && titleFromLink == (remote.titleFromLink ?? false)
             && parentId == remote.parentId.flatMap { UUID(uuidString: $0) }
             && (remote.listId == nil || remote.listId?.lowercased() == listKey?.lowercased())
             && (remote.listEnteredAt == nil || remote.listEnteredAt == listEnteredAt)
@@ -51,6 +53,7 @@ extension TodoItem {
     /// the copying.
     func apply(remote: APITodo) {
         title = remote.title
+        titleFromLink = remote.titleFromLink ?? false
         parentId = remote.parentId.flatMap { UUID(uuidString: $0) }
         if let remoteListId = remote.listId, remoteListId.lowercased() != listKey?.lowercased() {
             listKey = remoteListId.lowercased()
