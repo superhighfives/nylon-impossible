@@ -205,6 +205,18 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+      # A cancelled or timed-out xcodebuild can outlive its job and hang
+      # the next one (2026-12-29). It has this job's DerivedData path on
+      # its command line.
+      - name: Stop this job's leftover processes
+        if: always()
+        run: |
+          DERIVED="$(neon-derived use ui-test || true)"
+          [ -n "$DERIVED" ] || exit 0
+          pkill -f -- "$DERIVED" || true
+          sleep 5
+          pkill -9 -f -- "$DERIVED" || true
+
       - name: Prune DerivedData
         if: always()
         run: 'neon-derived prune'

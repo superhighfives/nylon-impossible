@@ -176,6 +176,9 @@ jobs:
       - name: Run tests
         id: ios_tests
         if: matrix.family != 'macOS'
+        # A passing run takes minutes. Without a limit, a hung test holds the
+        # Mac's lock until the job's 6 hours run out, and queued jobs expire.
+        timeout-minutes: 20
         run: |
           xcodebuild test \
             -project "Nylon Impossible.xcodeproj" \
@@ -193,6 +196,7 @@ jobs:
       - name: Run macOS tests
         id: mac_tests
         if: matrix.family == 'macOS'
+        timeout-minutes: 20
         run: |
           sw_vers
           xcodebuild test \
@@ -298,6 +302,17 @@ jobs:
           path: src/ios/Nylon Impossible/TestResults.xcresult
           retention-days: 7
           if-no-files-found: ignore
+
+      # A cancelled or timed-out xcodebuild can outlive its job, with the
+      # Mac test host it started, and hang the next job (2026-12-29). Both
+      # have this job's DerivedData path on their command line.
+      - name: Stop this job's leftover processes
+        if: always()
+        run: |
+          [ -n "$DERIVED" ] || exit 0
+          pkill -f -- "$DERIVED" || true
+          sleep 5
+          pkill -9 -f -- "$DERIVED" || true
 
       - name: Prune DerivedData
         if: always()
