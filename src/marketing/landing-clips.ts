@@ -32,6 +32,7 @@ import {
   LANDING_STILLS,
   type LandingClip,
   type LandingClipKey,
+  type LandingCrop,
   type LandingMode,
   type LandingStill,
 } from "@nylon-impossible/shared/landing-media";
@@ -804,13 +805,84 @@ export function encodeClip(
   framesDir: string,
   outDir: string,
 ): void {
+  encodeLoop(key, mode, {
+    input: ["-framerate", String(CLIP_FPS), "-i", "f%05d.jpg"],
+    cwd: framesDir,
+    outDir,
+  });
+  execFileSync(
+    "ffmpeg",
+    [
+      "-y",
+      "-loglevel",
+      "error",
+      "-i",
+      "f00000.jpg",
+      join(outDir, `${LANDING_CLIPS[key].name}-${mode}-first.png`),
+    ],
+    { cwd: framesDir, stdio: "inherit" },
+  );
+}
+
+/**
+ * Encode an iPhone clip from its simulator recording (ios-clips.ts), the
+ * way encodeClip does a board's frames: the first `duration` seconds, at
+ * CLIP_FPS (recordVideo's frames come as the screen changes, not evenly),
+ * cut to its still's crop and sized to it, with the same loop, and its
+ * first frame, cut the same, beside it.
+ */
+export function encodeRecordedClip(
+  key: LandingClipKey,
+  mode: LandingMode,
+  recording: string,
+  outDir: string,
+): void {
+  const crop: LandingCrop | undefined = (
+    LANDING_STILLS[LANDING_CLIPS[key].still] as LandingStill
+  ).crop;
+  const cut = crop
+    ? `crop=${crop.width}:${crop.height}:${crop.left}:${crop.top}`
+    : "null";
+  encodeLoop(key, mode, {
+    input: ["-i", recording],
+    filter: `${cut},fps=${CLIP_FPS}`,
+    outDir,
+  });
+  execFileSync(
+    "ffmpeg",
+    [
+      "-y",
+      "-loglevel",
+      "error",
+      "-i",
+      recording,
+      "-vf",
+      cut,
+      "-frames:v",
+      "1",
+      join(outDir, `${LANDING_CLIPS[key].name}-${mode}-first.png`),
+    ],
+    { stdio: "inherit" },
+  );
+}
+
+/** The MP4s, at 1× and 2×, from ffmpeg's `input`, with the clip's loop. */
+function encodeLoop(
+  key: LandingClipKey,
+  mode: LandingMode,
+  {
+    input,
+    filter,
+    cwd,
+    outDir,
+  }: { input: string[]; filter?: string; cwd?: string; outDir: string },
+): void {
   const clip: LandingClip = LANDING_CLIPS[key];
   const still = LANDING_STILLS[clip.still];
-  const input = ["-framerate", String(CLIP_FPS), "-i", "f%05d.jpg"];
   const fade = LANDING_CLIP_CROSSFADE;
   const from = clip.duration - fade;
   const graph = (size: string) => {
-    const base = `[0:v]scale=${size}:flags=lanczos,format=yuv420p,trim=duration=${clip.duration},setpts=PTS-STARTPTS`;
+    const base = `[0:v]${filter ? `${filter},` : ""}scale=${size}:flags=lanczos,format=yuv420p,trim=duration=${clip.duration},setpts=PTS-STARTPTS`;
     if (clip.loop === "cut") return `${base}[out]`;
     // The first frame, held for the fade and laid over the end. It's fully
     // in by the last frame, so the loop lands on what it starts with.
@@ -852,19 +924,7 @@ export function encodeClip(
         "-an",
         out,
       ],
-      { cwd: framesDir, stdio: "inherit" },
+      { cwd, stdio: "inherit" },
     );
   }
-  execFileSync(
-    "ffmpeg",
-    [
-      "-y",
-      "-loglevel",
-      "error",
-      "-i",
-      "f00000.jpg",
-      join(outDir, `${clip.name}-${mode}-first.png`),
-    ],
-    { cwd: framesDir, stdio: "inherit" },
-  );
 }

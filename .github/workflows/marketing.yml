@@ -158,7 +158,12 @@ jobs:
 
       # Neon's newest all-fresh iOS set: source/ios-*.png and
       # source/parity/ios-*.png. ios-captures.yml only pushes a set where
-      # every shot was captured, so this is never a mix of revisions.
+      # every shot was captured, so the stills are never a mix of revisions.
+      # The set also has the iPhone clips it recorded, in source/clips/
+      # (#1081), which the landing step writes out. Those are best-effort:
+      # one that failed (dark, say) is missing from the set, and the page
+      # keeps its committed copy, video and poster alike, beside the fresh
+      # ones.
       - name: Fetch Neon's iOS screenshots
         run: |
           if ! git fetch -q --depth=1 origin marketing-ios; then

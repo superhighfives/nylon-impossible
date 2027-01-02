@@ -42,7 +42,8 @@ jobs:
       || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: nylon-mac
     # Up to 300 minutes for the lock (a London build takes up to 240), then
-    # 45 for each set, and a little for the rest.
+    # 60 for the iPhone set with its clips, 45 for the Mac's, and a little
+    # for the rest.
     timeout-minutes: 420
     env:
       # The VM, and the patched Tart at the path the foreman's setup gives it
@@ -89,9 +90,12 @@ jobs:
       # The iPhone set and the iOS half of the parity sheet (its web half
       # needs Clerk, so marketing.yml takes it). Best-effort per shot:
       # capture-status.json says which were taken, and the next step checks.
+      # Then the landing page's iPhone clips (ios-clips.ts, #1081), into
+      # source/clips/: each only warns when it fails, and none is in
+      # capture-status.json, so a clip never holds the set back.
       - name: Capture the iPhone set
         continue-on-error: true
-        timeout-minutes: 45
+        timeout-minutes: 60
         working-directory: src/marketing
         run: |
           MARKETING_DERIVED_DATA=$(neon-derived use captures-ios)
@@ -172,6 +176,7 @@ jobs:
             src/marketing/source/ios-*.png
             src/marketing/source/parity/ios-*.png
             src/marketing/source/mac/*.png
+            src/marketing/source/clips/clip-*-phone-*
           if-no-files-found: error
           retention-days: 7
 
@@ -217,7 +222,8 @@ jobs:
           path: ${{ runner.temp }}/set/source
 
       # One parentless commit, force-pushed: capture-status.json,
-      # revision.json and source/, the layout marketing.yml reads. The
+      # revision.json and source/, the layout marketing.yml reads (its
+      # clips/ too, which marketing.yml's landing step writes out). The
       # revision is the git ids of the capture paths, as marketing.yml
       # computes them.
       - name: Push marketing-ios

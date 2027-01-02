@@ -117,6 +117,18 @@ same weekday and date.
   `writeLandingClips` copies the MP4s to `output/landing/` and makes the
   WebP posters. No ffmpeg, or a failed scene, only warns. `marketing.yml`
   installs ffmpeg with Homebrew, best-effort.
+- **The iPhone clips** (#1081) play in the phone layout for Add in one
+  motion and The open todo, over iPhone stills cut to 330×716 (H.264 needs
+  even sides). `LANDING_CLIPS` entries with an `iphoneTest` are UI tests in
+  `LandingClipsUITests.swift`, not scenes. `--capture-ios` records each,
+  after the stills, with `sim-recorder.ts` (the recorder fix-shots.ts uses),
+  in light and dark, on the `-NylonScreen` sample data with `-NylonTouches
+  YES` (a DEBUG touch mark, `TouchMarks.swift`). `ios-clips.ts` encodes them
+  into `source/clips/`, which rides to `marketing.yml` on `marketing-ios`.
+  A clip that fails only warns and stays out of `capture-status.json`, so it
+  never holds the iPhone set back. The tests find their targets in a
+  rehearsal and tap coordinates while recording, because an element lookup
+  takes seconds on the Mac and would stall the clip.
 - `--parity` (never part of `--all`) captures `manifest.parity`'s screens on
   iOS and web at the same logical size and writes
   `output/parity/parity-{light,dark}.png`, each screen an "iOS | Web" pair.

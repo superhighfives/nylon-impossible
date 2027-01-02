@@ -25,6 +25,7 @@ import {
   LANDING_KEY_HOLD,
   LANDING_STILLS,
   litKeyAt,
+  WIDE_CLIP_KEYS,
 } from "@nylon-impossible/shared/landing-media";
 import { chromium } from "playwright";
 import sharp from "sharp";
@@ -44,10 +45,11 @@ import {
   recordClip,
 } from "./landing-clips";
 
-test("every clip has a scene, and every scene a clip", () => {
+test("every wide clip has a scene, and every scene a clip", () => {
+  // The iPhone clips are UI tests instead (ios-clips.test.ts).
   assert.deepEqual(
     CLIP_SCENES.map((s) => s.clip).sort(),
-    Object.keys(LANDING_CLIPS).sort(),
+    [...WIDE_CLIP_KEYS].sort(),
   );
   for (const scene of CLIP_SCENES) {
     const { duration } = LANDING_CLIPS[scene.clip];

@@ -61,8 +61,11 @@ export const FEATURES: {
   body: string;
   /** The looping clip, recorded over the still's region. */
   clip: LandingClipKey;
-  /** The phone layout's still, where the wide crop is too small to read. */
-  phoneStill?: LandingStillKey;
+  /**
+   * The phone layout's iPhone clip, where the wide crop is too small to
+   * read (#1081). Its still is the picture under it.
+   */
+  phoneClip?: LandingClipKey;
   alt: string;
 }[] = [
   {
@@ -70,7 +73,7 @@ export const FEATURES: {
     clip: "add",
     title: "Add in one motion",
     body: "Type “Call the dentist friday” and it's due Friday. Paste a link and it titles itself.",
-    phoneStill: "addPhone",
+    phoneClip: "addPhone",
     alt: "“Call the dentist friday” typed into this week's Add.",
   },
   {
@@ -85,7 +88,7 @@ export const FEATURES: {
     clip: "detail",
     title: "The open todo",
     body: "Open a todo for its subtasks, links, notes and Repeat. Every edit saves as you make it.",
-    phoneStill: "detailPhone",
+    phoneClip: "detailPhone",
     alt: "Plan Lisbon trip, open beside this week, with its subtasks, a link and notes.",
   },
   {
@@ -328,35 +331,53 @@ function ClipVideo({
   );
 }
 
+const THEME_CLASS: Record<LandingMode, string> = {
+  light: "dark:hidden",
+  dark: "not-dark:hidden",
+};
+
 /**
  * A clip in each theme over its still (#968). The still is the picture
- * until the clip is near, under reduced motion, and on a phone where the
- * feature has an iPhone still instead (`phone`).
+ * until the clip is near and under reduced motion. Below `sm`, a feature
+ * with an iPhone clip (`phone`, #1081) shows that and its still instead.
+ * Each layout's clips are hidden in the other, so they never load there.
  */
 function Clip({
   clip: key,
-  phone,
+  phone: phoneKey,
   alt,
   onTime,
 }: {
   clip: LandingClipKey;
-  phone?: LandingStillKey;
+  phone?: LandingClipKey;
   alt: string;
   onTime?: (time: number | undefined) => void;
 }) {
   const clip: LandingClip = LANDING_CLIPS[key];
+  const phone: LandingClip | undefined = phoneKey
+    ? LANDING_CLIPS[phoneKey]
+    : undefined;
   return (
     <div className="relative">
-      <Still still={clip.still} phone={phone} alt={alt} />
+      <Still still={clip.still} phone={phone?.still} alt={alt} />
       {LANDING_MODES.map((mode) => (
         <ClipVideo
           key={mode}
           clip={clip}
           mode={mode}
           onTime={onTime}
-          className={`${mode === "light" ? "dark:hidden" : "not-dark:hidden"} ${phone ? "max-sm:hidden" : ""}`}
+          className={`${THEME_CLASS[mode]} ${phone ? "max-sm:hidden" : ""}`}
         />
       ))}
+      {phone &&
+        LANDING_MODES.map((mode) => (
+          <ClipVideo
+            key={`phone-${mode}`}
+            clip={phone}
+            mode={mode}
+            className={`${THEME_CLASS[mode]} sm:hidden`}
+          />
+        ))}
     </div>
   );
 }
@@ -550,14 +571,14 @@ export function LandingPage() {
                     className={`w-full max-w-(--n-still-max) lg:col-span-7 ${
                       index % 2 === 1 ? "lg:order-first" : ""
                     } ${
-                      feature.phoneStill
+                      feature.phoneClip
                         ? `max-sm:mx-auto max-sm:max-w-72 max-sm:rounded-[14%/6.5%] ${WIDE_FRAME}`
                         : WIDE_FRAME
                     }`}
                   >
                     <Clip
                       clip={feature.clip}
-                      phone={feature.phoneStill}
+                      phone={feature.phoneClip}
                       alt={feature.alt}
                       onTime={
                         feature.id === "keyboard" ? keyboard.onTime : undefined

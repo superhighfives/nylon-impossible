@@ -2,6 +2,7 @@ import {
   LANDING_CLIPS,
   LANDING_KEY_HOLD,
   LANDING_STILLS,
+  type LandingClip,
 } from "@nylon-impossible/shared/landing-media";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -114,25 +115,31 @@ describe("landing clips", () => {
     const sections = [
       {
         root: container.querySelector("figure") as HTMLElement,
-        clip: LANDING_CLIPS.hero,
+        clips: [LANDING_CLIPS.hero],
       },
       ...FEATURES.map((feature) => ({
         root: container.querySelector(
           `[data-feature="${feature.id}"]`,
         ) as HTMLElement,
-        clip: LANDING_CLIPS[feature.clip],
+        clips: [
+          LANDING_CLIPS[feature.clip],
+          ...(feature.phoneClip ? [LANDING_CLIPS[feature.phoneClip]] : []),
+        ],
       })),
     ];
     expect(sections).toHaveLength(6);
-    for (const { root, clip } of sections) {
-      const clips = [...root.querySelectorAll("video")];
-      expect(clips.map((v) => v.dataset.mode)).toEqual(["light", "dark"]);
+    for (const { root, clips } of sections) {
+      const all = [...root.querySelectorAll("video")];
+      expect(all.map((v) => `${v.dataset.clip}-${v.dataset.mode}`)).toEqual(
+        clips.flatMap((clip) => [`${clip.name}-light`, `${clip.name}-dark`]),
+      );
       await act(async () => {
-        for (const video of clips) FakeObserver.move(video, "near");
+        for (const video of all) FakeObserver.move(video, "near");
       });
-      const still = LANDING_STILLS[clip.still];
-      for (const video of clips) {
-        expect(video.dataset.clip).toBe(clip.name);
+      for (const video of all) {
+        const clip = clips.find((c) => c.name === video.dataset.clip);
+        if (!clip) throw new Error(`No clip ${video.dataset.clip}`);
+        const still = LANDING_STILLS[clip.still];
         expect(video.muted).toBe(true);
         expect(video.loop).toBe(true);
         expect(video).toHaveAttribute("playsinline");
@@ -249,17 +256,64 @@ describe("landing clips", () => {
     expect(lit()).toEqual([]);
   });
 
-  it("keeps the phone layout's iPhone stills for adding and the open todo", () => {
+  // #1081: below 640px (Tailwind's `sm`), adding and the open todo play an
+  // iPhone clip over the iPhone still. A video that's display: none never
+  // intersects, so it never loads: each layout hides the other's.
+  it("plays an iPhone clip for adding and the open todo below 640px, and the wide clip only above", () => {
     const { container } = render(<LandingPage />);
+    expect(
+      FEATURES.filter((feature) => feature.phoneClip).map((f) => f.id),
+    ).toEqual(["add", "detail"]);
     for (const feature of FEATURES) {
       const row = container.querySelector(
         `[data-feature="${feature.id}"]`,
       ) as HTMLElement;
-      for (const video of videos(row)) {
-        if (feature.phoneStill)
-          expect(video.className).toContain("max-sm:hidden");
-        else expect(video.className).not.toContain("max-sm:hidden");
+      const wide = videos(row).filter(
+        (v) => v.dataset.clip === LANDING_CLIPS[feature.clip].name,
+      );
+      expect(wide).toHaveLength(2);
+      if (!feature.phoneClip) {
+        expect(videos(row)).toHaveLength(2);
+        for (const video of wide)
+          expect(video.className).not.toMatch(/sm:hidden/);
+        continue;
+      }
+      const clip: LandingClip = LANDING_CLIPS[feature.phoneClip];
+      expect(clip.iphoneTest).toBeTruthy();
+      expect(clip.still).toBe(
+        feature.id === "add" ? "addPhone" : "detailPhone",
+      );
+      const phone = videos(row).filter((v) => v.dataset.clip === clip.name);
+      expect(phone.map((v) => v.dataset.mode)).toEqual(["light", "dark"]);
+      // A phone never shows (so never loads) the wide clip…
+      for (const video of wide)
+        expect(video.className).toContain("max-sm:hidden");
+      // …and a wide screen never the iPhone's.
+      for (const video of phone) {
+        expect(video.className.split(" ")).toContain("sm:hidden");
+        expect(video.className).not.toContain("max-sm:hidden");
       }
     }
+  });
+
+  it("loads the iPhone clip it comes near on a phone, and not the wide one", async () => {
+    const { container } = render(<LandingPage />);
+    const row = container.querySelector('[data-feature="add"]') as HTMLElement;
+    const phone = videos(row).filter(
+      (v) => v.dataset.clip === LANDING_CLIPS.addPhone.name,
+    );
+    const wide = videos(row).filter(
+      (v) => v.dataset.clip === LANDING_CLIPS.add.name,
+    );
+    // On a phone only the iPhone clip is displayed, so only it intersects.
+    await act(async () => {
+      for (const video of phone) FakeObserver.move(video, "on");
+    });
+    for (const video of phone)
+      expect(video.getAttribute("src")).toMatch(
+        /clip-add-phone-(light|dark)\.mp4$/,
+      );
+    for (const video of wide) expect(video).not.toHaveAttribute("src");
+    expect(play).toHaveBeenCalledTimes(2);
   });
 });
