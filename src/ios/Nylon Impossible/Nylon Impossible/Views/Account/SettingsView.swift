@@ -200,7 +200,7 @@ struct SettingsView: View {
             try await AccountDeletion.run(
                 deleteAccount: { try await api.deleteMe() },
                 clearLocalData: {
-                    clearLocalData()
+                    AccountDeletion.clearLocalData(in: modelContext)
                     syncService.reset()
                 },
                 closeSheet: close,
@@ -209,38 +209,6 @@ struct SettingsView: View {
         } catch {
             deleteMessage = "Couldn’t delete your account. Try again."
         }
-    }
-
-    private func clearLocalData() {
-        do {
-            try modelContext.delete(model: TodoItem.self)
-            try modelContext.delete(model: TodoUrl.self)
-            try modelContext.delete(model: TodoListModel.self)
-            try modelContext.save()
-        } catch {
-            print("[Settings] Failed to clear local data: \(error)")
-        }
-    }
-}
-
-/// The steps after "Delete" is confirmed, in order. The server removes the
-/// Clerk user too, so all that's left is local state and the session. The
-/// local data goes while the full-height sheet still covers the board; then
-/// the Settings sheet closes before signing out, as Sign out does. It never
-/// goes back through the account page: that slid Settings away and dropped
-/// the sheet to half height on the way to sign-in (#884).
-@MainActor
-enum AccountDeletion {
-    static func run(
-        deleteAccount: () async throws -> Void,
-        clearLocalData: () -> Void,
-        closeSheet: () -> Void,
-        signOut: () async -> Void
-    ) async throws {
-        try await deleteAccount()
-        clearLocalData()
-        closeSheet()
-        await signOut()
     }
 }
 
