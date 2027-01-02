@@ -3,6 +3,7 @@ import {
   env,
   waitOnExecutionContext,
 } from "cloudflare:test";
+import { SYSTEM_LISTS } from "@nylon-impossible/shared/demo-seed";
 import { expect } from "vitest";
 import worker from "../src";
 import {
@@ -72,11 +73,6 @@ export async function createApiToken() {
  */
 export async function seedSystemLists(userId = "user_test_123") {
   const db = getDb(env.DB);
-  const SYSTEM_LISTS = [
-    { name: "Today", systemKind: "today" as const },
-    { name: "This week", systemKind: "thisWeek" as const },
-    { name: "Someday", systemKind: "someday" as const },
-  ];
   const [existing] = await db
     .select({ id: lists.id })
     .from(lists)

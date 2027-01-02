@@ -1,7 +1,8 @@
 import { chunkForD1 } from "@nylon-impossible/shared/d1";
 import {
   DEMO_SEED_EMAILS,
-  DEMO_SEED_TODOS,
+  demoSeedRows,
+  SYSTEM_LISTS,
 } from "@nylon-impossible/shared/demo-seed";
 import { getTableColumns } from "drizzle-orm";
 import { generateNKeysBetween } from "fractional-indexing";
@@ -12,14 +13,6 @@ import { type Db, eq, lists, sql, todos, todoUrls, users } from "./db";
 // Every column a row can bind, so a batch of them fits D1's cap.
 const TODO_PARAMS = Object.keys(getTableColumns(todos)).length;
 const TODO_URL_PARAMS = Object.keys(getTableColumns(todoUrls)).length;
-
-// The system lists provisioned for every new user, in fixed order. Kept here
-// because this is the single place a user row is ever created.
-const SYSTEM_LISTS = [
-  { name: "Today", systemKind: "today" as const },
-  { name: "This week", systemKind: "thisWeek" as const },
-  { name: "Someday", systemKind: "someday" as const },
-];
 
 /**
  * Ensure a `users` row exists for a verified Clerk identity, creating it — and
@@ -143,75 +136,18 @@ function insertSystemLists(db: Db, userId: string) {
 }
 
 // Insert the demo todos (and any attached link previews) for a
-// just-provisioned non-production account, distributing DEMO_SEED_TODOS
-// across the user's system lists with fractional positions in declared
-// order. Due dates are relative to now so the seed never goes stale.
+// just-provisioned non-production account. The rows come from the shared
+// `demoSeedRows`, the same ones the web worker's `seedDemoTodos` inserts.
 async function seedDemoTodos(
   db: Db,
   userId: string,
   systemLists: { id: string; systemKind: string | null }[],
 ): Promise<void> {
-  const now = new Date();
-  const seeded = systemLists.flatMap((list) => {
-    const seeds = DEMO_SEED_TODOS.filter((t) => t.list === list.systemKind);
-    const positions = generateNKeysBetween(null, null, seeds.length);
-    return seeds.map((t, i) => ({
-      seed: t,
-      row: {
-        id: crypto.randomUUID(),
-        userId,
-        listId: list.id,
-        title: t.title,
-        notes: t.notes ?? null,
-        completed: t.completed ?? false,
-        position: positions[i],
-        dueDate:
-          t.dueInDays === undefined
-            ? null
-            : // Due dates are calendar days at UTC midnight.
-              new Date(
-                Date.UTC(
-                  now.getUTCFullYear(),
-                  now.getUTCMonth(),
-                  now.getUTCDate() + t.dueInDays,
-                ),
-              ),
-        createdAt: now,
-        updatedAt: now,
-      },
-    }));
-  });
-
-  const todoRows = seeded.map(({ row }) => row);
-  for (const batch of chunkForD1(todoRows, TODO_PARAMS)) {
+  const rows = demoSeedRows(userId, systemLists, new Date());
+  for (const batch of chunkForD1(rows.todos, TODO_PARAMS)) {
     await db.insert(todos).values(batch);
   }
-
-  const urlRows = seeded.flatMap(({ seed, row }) => {
-    const urls = seed.urls ?? [];
-    const positions = generateNKeysBetween(null, null, urls.length);
-    return urls.map((u, j) => {
-      const fetchStatus = u.fetchStatus ?? (u.title ? "fetched" : "pending");
-      return {
-        id: crypto.randomUUID(),
-        todoId: row.id,
-        url: u.url,
-        title: u.title ?? null,
-        description: u.description ?? null,
-        siteName: u.siteName ?? null,
-        favicon: u.favicon ?? null,
-        image: u.image ?? null,
-        showPreview: u.showPreview ?? true,
-        position: positions[j],
-        fetchStatus,
-        fetchedAt: fetchStatus === "fetched" ? now : null,
-        createdAt: now,
-        updatedAt: now,
-      };
-    });
-  });
-
-  for (const batch of chunkForD1(urlRows, TODO_URL_PARAMS)) {
+  for (const batch of chunkForD1(rows.todoUrls, TODO_URL_PARAMS)) {
     await db.insert(todoUrls).values(batch);
   }
 }
