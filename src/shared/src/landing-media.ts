@@ -301,15 +301,17 @@ export const LANDING_CLIPS = {
 
 export type LandingClipKey = keyof typeof LANDING_CLIPS;
 
+/** Every clip, widened to LandingClip so `iphoneTest` reads on each. */
+const clips: Record<LandingClipKey, LandingClip> = LANDING_CLIPS;
+const clipKeys = Object.keys(LANDING_CLIPS) as LandingClipKey[];
+
 /** The clips recorded on the wide board, each with a scene in landing-clips.ts. */
-export const WIDE_CLIP_KEYS = (
-  Object.keys(LANDING_CLIPS) as LandingClipKey[]
-).filter((key) => !(LANDING_CLIPS[key] as LandingClip).iphoneTest);
+export const WIDE_CLIP_KEYS = clipKeys.filter((key) => !clips[key].iphoneTest);
 
 /** The iPhone clips, each recorded from its UI test. */
-export const IPHONE_CLIP_KEYS = (
-  Object.keys(LANDING_CLIPS) as LandingClipKey[]
-).filter((key) => !!(LANDING_CLIPS[key] as LandingClip).iphoneTest);
+export const IPHONE_CLIP_KEYS = clipKeys.filter(
+  (key) => !!clips[key].iphoneTest,
+);
 
 /** `/images/landing/<clip>-<mode>[@2x].mp4`, or its poster, `.webp`. */
 export function landingClipPath(
