@@ -45,9 +45,11 @@ struct TodoRow: View {
         // A sync can delete this todo a beat before the list drops it.
         if !todo.isGone {
             // Redrawn at each step of "Moves …", so it changes with the app
-            // left open.
+            // left open. Before the first step, an explicit schedule draws at
+            // that step's future date, not now: without the `min`, a todo
+            // just added to Today read "Moves in under 12 hours" (#1064).
             TimelineView(.explicit(moveSteps)) { context in
-                row(now: context.date)
+                row(now: min(context.date, Date()))
             }
         }
     }
