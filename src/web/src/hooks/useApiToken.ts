@@ -1,6 +1,6 @@
 import { useAuth } from "@clerk/tanstack-react-start";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { API_URL } from "@/lib/config";
+import { apiFetch, type GetToken } from "@/lib/api-fetch";
 
 /** `GET /users/me/api-token`: when it was made and last used, never the token. */
 export interface ApiTokenInfo {
@@ -16,19 +16,12 @@ export interface CreatedApiToken {
 
 const API_TOKEN_QUERY_KEY = ["user", "me", "api-token"] as const;
 
-async function request(
+function request(
   method: "GET" | "POST" | "DELETE",
-  getToken: () => Promise<string | null>,
+  getToken: GetToken,
   failure: string,
 ): Promise<Response> {
-  const session = await getToken();
-  if (!session) throw new Error("Not authenticated");
-  const response = await fetch(`${API_URL}/users/me/api-token`, {
-    method,
-    headers: { Authorization: `Bearer ${session}` },
-  });
-  if (!response.ok) throw new Error(failure);
-  return response;
+  return apiFetch(getToken, "/users/me/api-token", { method, failure });
 }
 
 export function useApiToken(enabled: boolean) {

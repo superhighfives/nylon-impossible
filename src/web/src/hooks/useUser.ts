@@ -1,6 +1,6 @@
 import { useAuth } from "@clerk/tanstack-react-start";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { API_URL } from "@/lib/config";
+import { apiFetch, type GetToken } from "@/lib/api-fetch";
 
 export type Theme = "light" | "dark" | "system";
 
@@ -35,43 +35,19 @@ type UserUpdate = {
 
 const USER_QUERY_KEY = ["user", "me"] as const;
 
-async function fetchUser(
-  getToken: () => Promise<string | null>,
-): Promise<User> {
-  const token = await getToken();
-  if (!token) {
-    throw new Error("Not authenticated");
-  }
-  const response = await fetch(`${API_URL}/users/me`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
+async function fetchUser(getToken: GetToken): Promise<User> {
+  const response = await apiFetch(getToken, "/users/me", {
+    failure: "Failed to fetch user",
   });
-  if (!response.ok) {
-    throw new Error("Failed to fetch user");
-  }
   return response.json();
 }
 
-async function updateUser(
-  data: UserUpdate,
-  getToken: () => Promise<string | null>,
-): Promise<User> {
-  const token = await getToken();
-  if (!token) {
-    throw new Error("Not authenticated");
-  }
-  const response = await fetch(`${API_URL}/users/me`, {
+async function updateUser(data: UserUpdate, getToken: GetToken): Promise<User> {
+  const response = await apiFetch(getToken, "/users/me", {
     method: "PATCH",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify(data),
+    body: data,
+    failure: "Failed to update user",
   });
-  if (!response.ok) {
-    throw new Error("Failed to update user");
-  }
   return response.json();
 }
 
@@ -88,20 +64,11 @@ export function useUser() {
   });
 }
 
-async function deleteCurrentUser(
-  getToken: () => Promise<string | null>,
-): Promise<void> {
-  const token = await getToken();
-  if (!token) {
-    throw new Error("Not authenticated");
-  }
-  const response = await fetch(`${API_URL}/users/me`, {
+async function deleteCurrentUser(getToken: GetToken): Promise<void> {
+  await apiFetch(getToken, "/users/me", {
     method: "DELETE",
-    headers: { Authorization: `Bearer ${token}` },
+    failure: "Failed to delete account",
   });
-  if (!response.ok) {
-    throw new Error("Failed to delete account");
-  }
 }
 
 export function useDeleteCurrentUser() {
