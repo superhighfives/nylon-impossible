@@ -10,8 +10,8 @@ import {
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import { useEffect } from "react";
 import { useWebSocketSync } from "@/hooks/useWebSocket";
+import { apiFetch } from "@/lib/api-fetch";
 import { updateAppBadge } from "@/lib/badge";
-import { API_URL } from "@/lib/config";
 import {
   ListNotSavedError,
   resolveListId,
@@ -26,7 +26,7 @@ import {
   todoCreateStarted,
 } from "@/lib/pending-todos";
 import { Sentry } from "@/lib/sentry";
-import { apiErrorFrom, messageFromError, toast } from "@/lib/toast";
+import { messageFromError, toast } from "@/lib/toast";
 import {
   createTodo,
   deleteTodo,
@@ -539,6 +539,34 @@ export interface SmartCreateInput {
 }
 
 /**
+ * A link the API hasn't fetched yet, as the cache shows it until the save
+ * (and then the fetch) lands: a spinner and "Fetching title…".
+ */
+function pendingUrl(
+  todoId: string,
+  url: string,
+  position: string,
+  now: string,
+): SerializedTodoUrl {
+  return {
+    id: `temp-${crypto.randomUUID()}`,
+    todoId,
+    url,
+    title: null,
+    description: null,
+    siteName: null,
+    favicon: null,
+    image: null,
+    showPreview: true,
+    position,
+    fetchStatus: "pending",
+    fetchedAt: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+/**
  * Hook to create todos via the smart create API endpoint.
  * Extracts URLs and titles from pasted text, splitting multiple lines into
  * separate todos.
@@ -557,25 +585,15 @@ export function useSmartCreate() {
     }: SmartCreateInput): Promise<SmartCreateResponse> => {
       // A list that's still saving: wait for its real id.
       listId = await resolveListId(listId);
-      const token = await getToken();
-      const response = await fetch(`${API_URL}/todos/smart`, {
+      const response = await apiFetch(getToken, "/todos/smart", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
+        body: {
           text,
           ...(listId && { listId }),
           ...(parseDate !== undefined && { parseDate }),
           ...(dueDate && { dueDate: dueDate.toISOString() }),
-        }),
+        },
       });
-
-      if (!response.ok) {
-        throw await apiErrorFrom(response);
-      }
-
       const body: SmartCreateBody = await response.json();
       return {
         todos: body.todos.map((todo) => ({ ...todo, urls: todo.urls ?? [] })),
@@ -631,22 +649,9 @@ export function useSmartCreate() {
         sticky: false,
         createdAt: now,
         updatedAt: now,
-        urls: preview.urls.map((url, i) => ({
-          id: `temp-${crypto.randomUUID()}`,
-          todoId: id,
-          url,
-          title: null,
-          description: null,
-          siteName: null,
-          favicon: null,
-          image: null,
-          showPreview: true,
-          position: urlPositions[i],
-          fetchStatus: "pending",
-          fetchedAt: null,
-          createdAt: now,
-          updatedAt: now,
-        })),
+        urls: preview.urls.map((url, i) =>
+          pendingUrl(id, url, urlPositions[i], now),
+        ),
       };
 
       // A change aimed at the new todo before it's saved waits on this.
@@ -721,18 +726,9 @@ export function useProcessTodo() {
   return useMutation({
     mutationFn: async (given: string) => {
       const todoId = await resolveTodoId(given);
-      const token = await getToken();
-      const response = await fetch(`${API_URL}/todos/${todoId}/process`, {
+      const response = await apiFetch(getToken, `/todos/${todoId}/process`, {
         method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
       });
-
-      if (!response.ok) {
-        throw await apiErrorFrom(response);
-      }
-
       return response.json() as Promise<{ status: string; links: number }>;
     },
     // No toast when there were no links to fetch: that only happens when
@@ -807,16 +803,10 @@ export function useAddTodoUrl() {
     }): Promise<SerializedTodoUrl> => {
       // A todo that's still saving: wait for its real id.
       const id = await resolveTodoId(todoId);
-      const token = await getToken();
-      const response = await fetch(`${API_URL}/todos/${id}/urls`, {
+      const response = await apiFetch(getToken, `/todos/${id}/urls`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ url }),
+        body: { url },
       });
-      if (!response.ok) throw await apiErrorFrom(response);
       return response.json();
     },
     onMutate: async ({ todoId: given, url }) => {
@@ -834,22 +824,12 @@ export function useAddTodoUrl() {
               (hi, u) => (hi === null || u.position > hi ? u.position : hi),
               null,
             );
-            const pending: SerializedTodoUrl = {
-              id: `temp-${crypto.randomUUID()}`,
+            const pending = pendingUrl(
               todoId,
               url,
-              title: null,
-              description: null,
-              siteName: null,
-              favicon: null,
-              image: null,
-              showPreview: true,
-              position: generateKeyBetween(last, null),
-              fetchStatus: "pending",
-              fetchedAt: null,
-              createdAt: now,
-              updatedAt: now,
-            };
+              generateKeyBetween(last, null),
+              now,
+            );
             return { ...todo, urls: [...todo.urls, pending] };
           }),
         );
