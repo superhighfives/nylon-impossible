@@ -154,6 +154,37 @@ describe("useUpdateList", () => {
       data: { id: "list-vinyl", input: { columnHidden: true } },
     });
   });
+
+  // The phone's list page and the board's column head both rename here.
+  it("renames at once, and a failed rename puts the old name back", async () => {
+    const list = makeList({ id: "list-groceries", name: "Groceries" });
+    const { queryClient, Wrapper } = createWrapper();
+    queryClient.setQueryData<SerializedList[]>(["lists"], [list]);
+    let fail: (err: Error) => void = () => {};
+    mockUpdateList.mockReturnValue(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    mockGetLists.mockReturnValue(new Promise(() => {}));
+    const error = vi.spyOn(toast, "error");
+
+    const { result } = renderHook(() => useUpdateList(), { wrapper: Wrapper });
+    act(() => {
+      result.current.mutate({
+        id: "list-groceries",
+        input: { name: "Weekly shop" },
+      });
+    });
+    const name = () =>
+      queryClient.getQueryData<SerializedList[]>(["lists"])?.[0].name;
+    await waitFor(() => expect(name()).toBe("Weekly shop"));
+
+    await act(async () => fail(new Error("Request failed (500)")));
+    await waitFor(() => expect(name()).toBe("Groceries"));
+    expect(error).toHaveBeenCalledWith("Couldn’t rename the list");
+    error.mockRestore();
+  });
 });
 
 describe("failure toasts", () => {

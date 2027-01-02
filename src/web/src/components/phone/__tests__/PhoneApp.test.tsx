@@ -59,6 +59,7 @@ let listsFetching = false;
 let boardLoading = false;
 const refetchLists = vi.fn(async () => {});
 const place = vi.fn();
+const destroyList = vi.fn();
 /** The client's Reduce motion hint; the drag tests turn it off. */
 let reducedMotion = "reduce";
 
@@ -81,6 +82,7 @@ vi.mock("../useBoardData", () => ({
       complete: vi.fn(),
       restore: vi.fn(),
       place,
+      destroyList,
     },
     subtasksOf: () => [],
     rowsFor: (id: string | undefined) =>
@@ -108,9 +110,11 @@ vi.mock("@/hooks/useHints", () => ({
   useHints: () => ({ reducedMotion, timeZone: "UTC" }),
 }));
 const reorderLists = vi.fn();
+const updateList = vi.fn();
 vi.mock("@/hooks/useLists", () => ({
   useCreateList: () => ({ mutate: vi.fn() }),
   useReorderLists: () => reorderLists,
+  useUpdateList: () => ({ mutate: updateList }),
 }));
 vi.mock("@clerk/tanstack-react-start", () => ({
   useUser: () => ({ user: null }),
@@ -1003,5 +1007,135 @@ describe("PhoneApp, when the sweep moves a todo", () => {
     expect(description("thisWeek", "Six days in")).toBe("Moves tomorrow");
     expect(description("thisWeek", "Four days in")).toBeNull();
     expect(description("someday", "Old someday")).toBeNull();
+  });
+});
+
+describe("PhoneApp: a list page's ⋯ menu", () => {
+  const options = () => screen.getByRole("button", { name: "List options" });
+  const openList = () =>
+    render(<PhoneApp view={{ kind: "list", id: "list-groceries" }} />);
+  const rename = async () => {
+    await userEvent.click(options());
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Rename" }),
+    );
+    return screen.getByRole("textbox", { name: "List name" });
+  };
+
+  beforeEach(() => {
+    updateList.mockReset();
+    destroyList.mockReset();
+  });
+
+  it("offers Rename, then Delete list in red, as the iPhone does", async () => {
+    openList();
+    await userEvent.click(options());
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map((i) => i.textContent)).toEqual(["Rename", "Delete list"]);
+    expect(items[1]).toHaveClass("text-n-destructive");
+  });
+
+  it("puts the ⋯ on the title's row, 44px square", () => {
+    openList();
+    expect(options()).toHaveClass("size-11");
+    const heading = within(page("lists")).getByRole("heading", { level: 1 });
+    expect(heading.parentElement).toContainElement(options());
+    expect(heading).toHaveClass("min-w-0", "flex-1", "wrap-break-word");
+  });
+
+  it("Rename turns the title into a field with its text selected, in the title's place", async () => {
+    openList();
+    const field = await rename();
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue("Groceries");
+    expect((field as HTMLTextAreaElement).selectionStart).toBe(0);
+    expect((field as HTMLTextAreaElement).selectionEnd).toBe(9);
+    // Wraps as the title does, with the text where the title's was.
+    expect(field).toHaveClass(
+      "field-sizing-content",
+      "text-n-phone-display",
+      "-mx-2",
+      "px-2",
+    );
+    expect(
+      within(page("lists")).getByRole("heading", { level: 1 }),
+    ).toContainElement(field);
+  });
+
+  it("Return saves the new name, with extra spaces dropped", async () => {
+    openList();
+    const field = await rename();
+    await userEvent.clear(field);
+    await userEvent.type(field, "  Weekly   shop {Enter}");
+    expect(updateList).toHaveBeenCalledTimes(1);
+    expect(updateList).toHaveBeenCalledWith({
+      id: "list-groceries",
+      input: { name: "Weekly shop" },
+    });
+    expect(
+      screen.queryByRole("textbox", { name: "List name" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("leaving the field saves", async () => {
+    openList();
+    const field = await rename();
+    await userEvent.clear(field);
+    await userEvent.type(field, "Errands");
+    act(() => field.blur());
+    expect(updateList).toHaveBeenCalledTimes(1);
+    expect(updateList).toHaveBeenCalledWith({
+      id: "list-groceries",
+      input: { name: "Errands" },
+    });
+  });
+
+  it("Esc cancels, and an empty or unchanged name saves nothing", async () => {
+    openList();
+    let field = await rename();
+    await userEvent.type(field, "Errands{Escape}");
+    expect(
+      screen.queryByRole("textbox", { name: "List name" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(page("lists")).getByRole("heading", { level: 1 }),
+    ).toHaveTextContent("Groceries");
+
+    field = await rename();
+    await userEvent.clear(field);
+    await userEvent.type(field, "   {Enter}");
+
+    field = await rename();
+    await userEvent.type(field, "{Enter}");
+    expect(updateList).not.toHaveBeenCalled();
+  });
+
+  it("Delete list goes straight back to Lists, with destroyList's Undo", async () => {
+    openList();
+    await userEvent.click(options());
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete list" }),
+    );
+    expect(destroyList).toHaveBeenCalledTimes(1);
+    expect(destroyList).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "list-groceries", name: "Groceries" }),
+    );
+    // No confirmation: Lists is back at once.
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(
+      within(page("lists")).getByRole("heading", { level: 1 }),
+    ).toHaveTextContent("Lists");
+    expect(
+      within(page("lists")).getByRole("textbox", { name: "New list name" }),
+    ).toBeInTheDocument();
+  });
+
+  it("isn't on Today, This week, Someday, Lists or Done", () => {
+    render(<PhoneApp />);
+    for (const key of ["today", "thisWeek", "someday", "lists", "done"]) {
+      expect(
+        within(page(key)).queryByRole("button", { name: "List options" }),
+      ).toBeNull();
+    }
   });
 });

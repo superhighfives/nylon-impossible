@@ -29,7 +29,11 @@ import {
   useListSettle,
 } from "@/components/wide/useListDrag";
 import { useHints } from "@/hooks/useHints";
-import { useCreateList, useReorderLists } from "@/hooks/useLists";
+import {
+  useCreateList,
+  useReorderLists,
+  useUpdateList,
+} from "@/hooks/useLists";
 import { useNow } from "@/hooks/useNow";
 import { savedTodoId } from "@/lib/pending-todos";
 import type { SerializedList, TodoWithUrls } from "@/types/database";
@@ -40,6 +44,7 @@ import { ContextMenu } from "./ContextMenu";
 import { DetailSheet } from "./DetailSheet";
 import { DonePage } from "./DonePage";
 import { EmptyLine } from "./EmptyLine";
+import { ListMasthead } from "./ListMasthead";
 import { BackButton, Masthead } from "./Masthead";
 import {
   boardViewKey,
@@ -192,6 +197,7 @@ export function PhoneApp({
   const hydrated = useHydrated();
   const createList = useCreateList();
   const reorderLists = useReorderLists();
+  const updateList = useUpdateList();
   const listDrag = useListDrag({
     lists: savedCollections,
     onMove: reorderLists,
@@ -594,10 +600,19 @@ export function PhoneApp({
         return (
           <>
             <BackButton label="Lists" onClick={() => setCollectionId(null)} />
-            <Masthead
-              pushed
-              title={collection.name}
+            <ListMasthead
+              // A new field for each list, so a rename never carries over.
+              key={collection.id}
+              name={collection.name}
               subline={plural(count, "todo")}
+              onRename={(name) =>
+                updateList.mutate({ id: collection.id, input: { name } })
+              }
+              onDelete={() => {
+                // Back to Lists at once; the list hides there with Undo.
+                setCollectionId(null);
+                actions.destroyList(collection);
+              }}
             />
             {renderRows(collection.id, null)}
           </>
