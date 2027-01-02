@@ -227,7 +227,7 @@ describe("PhoneApp", () => {
 
   it("keeps the banner's space on every top-level page, with the pill on Today", async () => {
     render(<PhoneApp />);
-    for (const key of ["today", "thisWeek", "someday", "done"]) {
+    for (const key of ["today", "thisWeek", "someday", "lists", "done"]) {
       expect(page(key).querySelector("[data-banner-slot]")).not.toBeNull();
     }
     const pill = within(page("today")).getByRole("status");

@@ -3,8 +3,9 @@ import { Plus } from "lucide-react";
 /**
  * What a column shows before its todos arrive: grey bars where rows will be,
  * so the board has its shape from the first paint instead of Done filling
- * it. Decorative; the column says "Getting your lists…" to screen readers, and none of
- * it can take focus. The bars pulse unless motion is reduced.
+ * it. Decorative; the column says "Getting your lists…" to screen
+ * readers, and none of it can take focus. The bars pulse unless motion is
+ * reduced.
  *
  * They fade across the board by column, full in the first and gone by the
  * fourth, so the skeleton doesn't promise how many columns will load.
