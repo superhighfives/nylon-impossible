@@ -3,7 +3,6 @@ import type { SerializedTodoUrl } from "@/types/database";
 import {
   getFetchedPreviewTitle,
   getUrlDisplay,
-  isPlaceholderTitle,
   placeholderTitleForUrl,
   stripLinkedUrlsFromTitle,
 } from "../url-display";
@@ -60,41 +59,12 @@ describe("getUrlDisplay", () => {
     expect(failed.isFailed).toBe(true);
   });
 
-  it("builds the Google favicon URL as a fallback when none is stored", () => {
-    const d = getUrlDisplay(makeUrl());
-    expect(d.favicon).toBe(d.googleFaviconUrl);
-    expect(d.googleFaviconUrl).toContain("example.com");
-  });
-
-  it("prefers the stored favicon over the Google fallback", () => {
-    const d = getUrlDisplay(
-      makeUrl({ favicon: "https://cdn.example.com/fav.ico" }),
-    );
-    expect(d.favicon).toBe("https://cdn.example.com/fav.ico");
-  });
-
-  it("returns null hostname for malformed URLs", () => {
-    const d = getUrlDisplay(makeUrl({ url: "not a url" }));
-    expect(d.hostname).toBeNull();
-    expect(d.googleFaviconUrl).toBeNull();
-  });
-});
-
-describe("isPlaceholderTitle", () => {
-  const url = "https://www.interfacecraft.dev/";
-
-  it("matches the raw URL", () => {
-    expect(isPlaceholderTitle("https://www.interfacecraft.dev/", url)).toBe(
-      true,
-    );
-  });
-
-  it("matches the auto-generated 'Check {domain}' placeholder", () => {
-    expect(isPlaceholderTitle("Check interfacecraft.dev", url)).toBe(true);
-  });
-
-  it("returns false for a real, user-written title", () => {
-    expect(isPlaceholderTitle("Read this design library", url)).toBe(false);
+  it("returns only the title and fetch state", () => {
+    expect(Object.keys(getUrlDisplay(makeUrl())).sort()).toEqual([
+      "displayTitle",
+      "isFailed",
+      "isPending",
+    ]);
   });
 });
 

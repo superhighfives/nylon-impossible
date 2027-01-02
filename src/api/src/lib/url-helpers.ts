@@ -3,6 +3,7 @@
  */
 
 import {
+  extractDomain,
   normalizeHttpUrl,
   URL_TRAILING_PUNCTUATION as TRAILING_PUNCT,
   TEXT_URL_REGEX as URL_REGEX,
@@ -25,37 +26,6 @@ export function extractUrlsFromText(text: string): string[] {
     }
   }
   return urls;
-}
-
-/**
- * Clean a URL string by stripping trailing punctuation.
- * Returns the cleaned URL or the original if cleaning fails.
- */
-export function cleanUrlString(urlString: string): string {
-  return urlString.replace(TRAILING_PUNCT, "");
-}
-
-/**
- * Extract the domain from a URL string.
- * Strips www. prefix and returns just the hostname.
- * Returns null if the URL is invalid.
- */
-export function extractDomain(urlString: string): string | null {
-  if (!urlString || typeof urlString !== "string") {
-    return null;
-  }
-
-  try {
-    const url = new URL(cleanUrlString(urlString));
-    // Only allow http/https
-    if (url.protocol !== "http:" && url.protocol !== "https:") {
-      return null;
-    }
-    // Strip www. prefix
-    return url.hostname.replace(/^www\./, "");
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -118,32 +88,6 @@ function shortenDerivedTitle(text: string): string {
   const lastSpace = cut.lastIndexOf(" ");
   const kept = lastSpace > cut.length * 0.6 ? cut.slice(0, lastSpace) : cut;
   return `${kept.replace(TRAILING_PUNCT, "")}…`;
-}
-
-/** `https://example.com/` and `https://example.com` are the same link here. */
-function withoutTrailingSlash(url: string): string {
-  return url.endsWith("/") ? url.slice(0, -1) : url;
-}
-
-/**
- * Whether `title` is one of the placeholders we generate for a captured link —
- * the raw URL, or `createFallbackFromUrl`'s "Check {domain}"
- * (`@nylon-impossible/shared`).
- *
- * This is the guard on rewriting a title from fetched metadata: a placeholder
- * is ours to replace, anything the user typed is not.
- */
-export function isPlaceholderTitle(title: string, url: string): boolean {
-  const trimmed = title.trim();
-  if (!trimmed) return true;
-  if (
-    withoutTrailingSlash(trimmed) ===
-    withoutTrailingSlash(cleanUrlString(url).trim())
-  ) {
-    return true;
-  }
-  const domain = extractDomain(url);
-  return domain !== null && trimmed === `Check ${domain}`;
 }
 
 /**

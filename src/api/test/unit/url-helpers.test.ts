@@ -1,14 +1,11 @@
 import {
   createFallbackFromUrl,
   createInitialTodo,
-} from "@nylon-impossible/shared";
-import { describe, expect, it } from "vitest";
-import {
   extractDomain,
   isPlaceholderTitle,
-  titleFromUrlMetadata,
-  truncateTitle,
-} from "../../src/lib/url-helpers";
+} from "@nylon-impossible/shared";
+import { describe, expect, it } from "vitest";
+import { titleFromUrlMetadata, truncateTitle } from "../../src/lib/url-helpers";
 
 describe("extractDomain", () => {
   it("extracts domain from https URL", () => {
@@ -248,6 +245,21 @@ describe("isPlaceholderTitle", () => {
     expect(isPlaceholderTitle("Check other.com", "https://example.com")).toBe(
       false,
     );
+  });
+
+  it("ignores trailing punctuation on the URL", () => {
+    expect(
+      isPlaceholderTitle("https://example.com", "https://example.com/."),
+    ).toBe(true);
+  });
+
+  it("matches 'Check {domain}' without the www.", () => {
+    expect(
+      isPlaceholderTitle(
+        "Check interfacecraft.dev",
+        "https://www.interfacecraft.dev/",
+      ),
+    ).toBe(true);
   });
 });
 

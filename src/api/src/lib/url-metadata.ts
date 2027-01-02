@@ -5,6 +5,8 @@
  * Used to enrich todo items with link previews.
  */
 
+import { extractDomain } from "@nylon-impossible/shared";
+
 export interface UrlMetadata {
   title: string | null;
   description: string | null;
@@ -129,17 +131,6 @@ function extractFavicon(html: string, baseUrl: string): string | null {
 function resolveUrl(href: string, baseUrl: string): string | null {
   try {
     return new URL(href, baseUrl).href;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Extract the hostname without www prefix for use as a fallback site name.
- */
-function extractHostname(url: string): string | null {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
   } catch {
     return null;
   }
@@ -420,7 +411,7 @@ export async function fetchUrlMetadataResult(
     extractMeta(html, "twitter:description") ??
     extractMeta(html, "description");
 
-  const siteName = extractMeta(html, "og:site_name") ?? extractHostname(url);
+  const siteName = extractMeta(html, "og:site_name") ?? extractDomain(url);
 
   const favicon = extractFavicon(html, url);
 

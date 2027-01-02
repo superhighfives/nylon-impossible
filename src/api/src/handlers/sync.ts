@@ -1,4 +1,5 @@
 import {
+  isPlaceholderTitle,
   SYNC_CHANGES_MAX,
   TEXT_URL_PATTERN,
   TODO_NOTES_MAX,
@@ -56,11 +57,7 @@ import {
   insertTodoUrls,
   linkWriteStamp,
 } from "../lib/process-todo";
-import {
-  extractUrlsFromText,
-  isPlaceholderTitle,
-  truncateTitle,
-} from "../lib/url-helpers";
+import { extractUrlsFromText, truncateTitle } from "../lib/url-helpers";
 import type { Env } from "../types";
 
 const recurrenceSchema = z.object({
