@@ -132,7 +132,7 @@ enum OvernightNote {
         dismissedAt: String?
     ) -> Line? {
         guard let sweep,
-              sweep.atString != dismissedAt,
+              OvernightDismissal.value(for: sweep) != dismissedAt,
               isToday(sweep.at, now: now, timeZone: timeZone) else { return nil }
         return line(movedToThisWeek: sweep.movedToThisWeek, movedToSomeday: sweep.movedToSomeday)
     }
@@ -148,6 +148,10 @@ enum OvernightNote {
 /// writes it through `@AppStorage(OvernightDismissal.key)`.
 struct OvernightDismissal {
     static let key = "overnightNote.dismissedAt"
+
+    /// What dismissing `sweep` stores under `key`, and what `visibleLine`
+    /// compares against.
+    static func value(for sweep: LastSweep) -> String { sweep.atString }
 
     let defaults: UserDefaults
 

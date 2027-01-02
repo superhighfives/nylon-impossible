@@ -161,9 +161,9 @@ struct OvernightDismissalTests {
         dismissal.defaults.string(forKey: OvernightDismissal.key)
     }
 
-    /// What ContentView's dismiss does through `@AppStorage`.
+    /// ContentView's dismiss, which writes this value through `@AppStorage`.
     private func dismiss(_ sweep: LastSweep, in dismissal: OvernightDismissal) {
-        dismissal.defaults.set(sweep.atString, forKey: OvernightDismissal.key)
+        dismissal.defaults.set(OvernightDismissal.value(for: sweep), forKey: OvernightDismissal.key)
     }
 
     private let now = ISO8601DateFormatter().date(from: "2026-10-20T15:00:00Z")!
