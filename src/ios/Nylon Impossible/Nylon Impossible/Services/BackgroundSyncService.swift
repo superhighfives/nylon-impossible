@@ -94,27 +94,7 @@ struct BackgroundSyncService {
                 predicate: #Predicate { $0.userId == userId && !$0.isSynced }
             )
             let unsyncedItems = try context.fetch(descriptor)
-            let changeList = unsyncedItems.map { todo in
-                let pendingUrlChanges = todo.isSoftDeleted || todo.pendingUrls.isEmpty
-                    ? nil
-                    : todo.pendingUrls.map { TodoUrlChange(url: $0) }
-                return TodoChange(
-                    id: todo.id.uuidString.lowercased(),
-                    parentId: todo.isSoftDeleted ? nil : todo.parentId?.uuidString.lowercased(),
-                    listId: todo.isSoftDeleted ? nil : todo.listKey?.lowercased(),
-                    title: todo.isSoftDeleted ? nil : todo.title,
-                    notes: todo.isSoftDeleted ? nil : todo.itemNotes,
-                    completed: todo.isSoftDeleted ? nil : todo.isCompleted,
-                    position: todo.isSoftDeleted ? nil : todo.position,
-                    dueDate: todo.isSoftDeleted ? nil : todo.dueDate,
-                    recurrence: todo.isSoftDeleted ? nil : todo.recurrence,
-                    completedAt: todo.isSoftDeleted ? nil : todo.completedAt,
-                    updatedAt: todo.updatedAt,
-                    deleted: todo.isSoftDeleted ? true : nil,
-                    pinned: todo.isSoftDeleted ? nil : todo.pinned,
-                    urls: pendingUrlChanges
-                )
-            }
+            let changeList = unsyncedItems.map(TodoChange.init)
             let ids = unsyncedItems.reduce(into: [String: PersistentIdentifier]()) { dict, todo in
                 dict[todo.id.uuidString.lowercased()] = todo.persistentModelID
             }

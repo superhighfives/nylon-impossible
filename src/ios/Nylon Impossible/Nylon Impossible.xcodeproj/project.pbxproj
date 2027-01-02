@@ -165,6 +165,7 @@
 				Utils/SyncMerge.swift,
 				Utils/TodoDateParser.swift,
 				Utils/TodoMeta.swift,
+				Utils/TodoText.swift,
 				Utils/WidgetRefresh.swift,
 				Views/Widget/TodayWidgetView.swift,
 				Views/Widget/WidgetTodo.swift,
