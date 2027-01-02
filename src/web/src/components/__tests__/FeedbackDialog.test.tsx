@@ -61,7 +61,10 @@ describe("FeedbackDialog", () => {
     renderDialog();
     const send = await screen.findByRole("button", { name: "Send" });
     expect(send).toBeDisabled();
-    await userEvent.type(screen.getByPlaceholderText("What’s wrong?"), "Hi");
+    await userEvent.type(
+      screen.getByPlaceholderText("What’s wrong, or what could be better?"),
+      "Hi",
+    );
     expect(send).toBeEnabled();
   });
 
@@ -74,7 +77,9 @@ describe("FeedbackDialog", () => {
     );
     renderDialog();
     await userEvent.type(
-      await screen.findByPlaceholderText("What’s wrong?"),
+      await screen.findByPlaceholderText(
+        "What’s wrong, or what could be better?",
+      ),
       "  Tick jumps  ",
     );
     const file = new File(["png"], "shot.png", { type: "image/png" });

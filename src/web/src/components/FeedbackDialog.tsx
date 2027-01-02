@@ -1,4 +1,5 @@
 import { Dialog } from "@base-ui/react/dialog";
+import { APP_COPY } from "@nylon-impossible/shared";
 import { ImagePlus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Keys } from "@/components/ui/Keys";
@@ -196,7 +197,7 @@ export function FeedbackDialog({
             included.
           </Dialog.Description>
           <label className="block">
-            <span className="sr-only">What’s wrong?</span>
+            <span className="sr-only">{APP_COPY.feedbackPrompt}</span>
             <textarea
               ref={textarea}
               value={description}
@@ -208,7 +209,7 @@ export function FeedbackDialog({
                   submit();
                 }
               }}
-              placeholder="What’s wrong?"
+              placeholder={APP_COPY.feedbackPrompt}
               rows={4}
               className="field-sizing-content block max-h-60 min-h-24 w-full resize-none rounded-n-field bg-n-surface px-3.5 py-3 text-n-wide-input text-n-ink n-focus placeholder:text-n-ink-muted dark:bg-n-canvas"
             />

@@ -78,8 +78,11 @@ struct MacGeneralSettings: View {
                         .foregroundStyle(Theme.Colors.overdue)
                 }
             } footer: {
-                Text("Synced across your devices")
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: Theme.Space.s1) {
+                    Text(AppCopy.appearanceHint)
+                    Text("Synced across your devices")
+                }
+                .foregroundStyle(.secondary)
             }
 
             Section {

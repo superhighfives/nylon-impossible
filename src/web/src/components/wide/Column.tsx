@@ -1,5 +1,6 @@
 import { Menu } from "@base-ui/react/menu";
 import { useDraggable, useDroppable } from "@dnd-kit/core";
+import { APP_COPY } from "@nylon-impossible/shared";
 import type { SweepList } from "@nylon-impossible/shared/sweep-move";
 import { ArrowRight, Ellipsis } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
@@ -587,7 +588,7 @@ export function Column({
         {loading ? (
           <>
             <p className="sr-only" aria-live="polite">
-              Loading…
+              {APP_COPY.loading}
             </p>
             <SkeletonRows column={position} />
           </>

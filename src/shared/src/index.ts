@@ -1,5 +1,6 @@
 // Re-export the shared library surface (schema types + recurrence helpers).
 export * from "./api-v1";
+export * from "./app-copy";
 export * from "./board-path";
 export * from "./due-date";
 export * from "./empty-copy";
@@ -10,7 +11,7 @@ export * from "./schema";
 export * from "./smart-create";
 export * from "./sync";
 export * from "./timezone";
-export * from "./todo-date";
 export * from "./toast-copy";
+export * from "./todo-date";
 export * from "./todo-text";
 export * from "./word-count";

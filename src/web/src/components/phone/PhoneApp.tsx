@@ -1,5 +1,6 @@
 import { DndContext } from "@dnd-kit/core";
 import {
+  APP_COPY,
   BOARD_TIME_KINDS,
   type BoardView,
   EMPTY_COPY,
@@ -491,7 +492,7 @@ export function PhoneApp({
           className="mx-5 mt-7 text-n-phone-secondary text-n-ink-muted"
           aria-live="polite"
         >
-          Loading…
+          {APP_COPY.loading}
         </p>
       );
     }

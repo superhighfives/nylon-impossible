@@ -119,6 +119,18 @@ async function createButton() {
   return button;
 }
 
+describe("SettingsScreen: Appearance", () => {
+  it("says what System means, worded as the apps do", () => {
+    renderSettings();
+    const appearance = screen.getByRole("group", { name: "Appearance" });
+    expect(
+      within(appearance).getByText(
+        "System follows your device’s light or dark setting.",
+      ),
+    ).toBeInTheDocument();
+  });
+});
+
 describe("SettingsScreen: API token", () => {
   it("with no token, offers Create token and says what it's for", async () => {
     renderSettings();

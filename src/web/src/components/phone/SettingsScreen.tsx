@@ -1,4 +1,5 @@
 import { useClerk } from "@clerk/tanstack-react-start";
+import { APP_COPY } from "@nylon-impossible/shared";
 import {
   ArrowUpRight,
   ChevronDown,
@@ -140,9 +141,7 @@ export function SettingsScreen({
             );
           })}
         </div>
-        <p className={HINT}>
-          System follows your device’s light or dark setting.
-        </p>
+        <p className={HINT}>{APP_COPY.appearanceHint}</p>
       </fieldset>
 
       <section className={SECTION}>

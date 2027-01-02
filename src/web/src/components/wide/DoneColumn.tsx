@@ -1,3 +1,4 @@
+import { APP_COPY } from "@nylon-impossible/shared";
 import { Check } from "lucide-react";
 import { EmptyLine } from "@/components/phone/EmptyLine";
 import { displayTitle, groupDoneByDay } from "@/components/phone/model";
@@ -83,7 +84,7 @@ export function DoneColumn({
       <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-2.5 pb-10 [scrollbar-gutter:stable] [scrollbar-width:thin]">
         {loading ? (
           <p className="sr-only" aria-live="polite">
-            Loading…
+            {APP_COPY.loading}
           </p>
         ) : groups.length === 0 ? (
           <div className="text-n-ink-subtle">
