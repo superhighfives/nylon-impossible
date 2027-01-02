@@ -37,7 +37,7 @@
  */
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
@@ -50,6 +50,7 @@ import {
   sleep,
   withSimRetries,
 } from "./simulator";
+import { recordUITest, runStreaming, UI_TEST_SCHEME, warmUpRecorder } from "./sim-recorder";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const WORKSPACE_ROOT = resolve(SCRIPT_DIR, "../..");
@@ -329,81 +330,6 @@ async function captureSimulator(
 // Capture — video of a UI test
 // ---------------------------------------------------------------------------
 
-const UI_TEST_SCHEME = "Nylon Impossible UI Tests";
-const UI_TEST_TARGET = "Nylon ImpossibleUITests";
-// Printed by the test a few seconds before the gesture: recording starts
-// when it appears, so the test waits for the recorder before it moves.
-const GESTURE_MARKER = "FIX-SHOTS-GESTURE";
-
-/** Run a command, echoing its output, and resolve with its exit code. */
-function runStreaming(
-  cmd: string,
-  args: string[],
-  { onLine, timeout }: { onLine?: (line: string) => void; timeout?: number } = {},
-): Promise<number | null> {
-  const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "inherit"] });
-  let pending = "";
-  child.stdout.on("data", (chunk: Buffer) => {
-    process.stdout.write(chunk);
-    pending += chunk.toString();
-    for (let i = pending.indexOf("\n"); i >= 0; i = pending.indexOf("\n")) {
-      onLine?.(pending.slice(0, i));
-      pending = pending.slice(i + 1);
-    }
-  });
-  const timer = timeout ? setTimeout(() => child.kill("SIGTERM"), timeout) : undefined;
-  return new Promise((resolve, reject) => {
-    child.on("error", reject);
-    child.on("exit", (code) => {
-      clearTimeout(timer);
-      resolve(code);
-    });
-  });
-}
-
-interface Recording {
-  process: ReturnType<typeof spawn>;
-  /** Resolves true once recordVideo reports it has started, false after 3 minutes. */
-  started: Promise<boolean>;
-}
-
-function startRecording(udid: string, path: string): Recording {
-  const recorder = spawn("xcrun", ["simctl", "io", udid, "recordVideo", "--codec=h264", "--force", path], {
-    stdio: ["ignore", "ignore", "pipe"],
-  });
-  recorder.stderr?.on("data", (chunk: Buffer) => process.stdout.write(`  [recordVideo] ${chunk}`));
-  const started = new Promise<boolean>((resolve) => {
-    const fallback = setTimeout(() => resolve(false), 180_000);
-    recorder.stderr?.on("data", (chunk: Buffer) => {
-      if (chunk.toString().includes("Recording started")) {
-        clearTimeout(fallback);
-        resolve(true);
-      }
-    });
-    recorder.on("exit", () => {
-      clearTimeout(fallback);
-      resolve(false);
-    });
-  });
-  return { process: recorder, started };
-}
-
-/** SIGINT makes recordVideo finish the file; until it exits, ffmpeg can't open it. */
-async function stopRecording({ process: recorder }: Recording): Promise<string> {
-  if (recorder.exitCode !== null || recorder.signalCode !== null) {
-    return `had already exited with ${recorder.signalCode ?? recorder.exitCode}`;
-  }
-  const exited = new Promise<string>((resolve) => {
-    const fallback = setTimeout(() => resolve("was still running after 60s"), 60_000);
-    recorder.on("exit", (code, signal) => {
-      clearTimeout(fallback);
-      resolve(`exited with ${signal ?? code}`);
-    });
-  });
-  recorder.kill("SIGINT");
-  return exited;
-}
-
 function hasFfmpeg(): boolean {
   return !spawnSync("ffmpeg", ["-version"], { stdio: "ignore" }).error;
 }
@@ -428,39 +354,12 @@ async function captureVideo(video: Video, dest: string, as: string, run: { testE
 
   // The recordings sit in the derived data, which nothing else clears, so
   // only the GIF outlives this function.
-  const warmupPath = join(DERIVED_DATA.ios, "warmup.mp4");
   const raw = join(DERIVED_DATA.ios, `${basename(dest, ".gif")}.mp4`);
-  let warmup: Recording | undefined;
-  let recording: Recording | undefined;
   try {
-    // Warm the recorder up with a throwaway recording. The first recordVideo
-    // on a fresh simulator took ~2 minutes to start; later ones start at once.
-    warmup = startRecording(udid, warmupPath);
-    console.log(`  Warming up the recorder: ${(await warmup.started) ? "started" : "didn't start in 3 minutes"}.`);
-    await stopRecording(warmup);
-
-    // Record only around the gesture: start when the test prints its marker
-    // (it then waits a few seconds before moving), stop when it ends.
-    // Cutting a gesture out of a whole-test recording didn't work: the file's
-    // timeline doesn't follow the clock, so cuts landed before the gesture or
-    // after the app had quit.
-    console.log(`  Running ${video.test}…`);
-    run.testExit = await runStreaming(
-      "xcodebuild",
-      ["test-without-building", ...common, `-only-testing:${UI_TEST_TARGET}/${video.test}`],
-      {
-        onLine: (line) => {
-          if (recording === undefined && line.includes(GESTURE_MARKER)) recording = startRecording(udid, raw);
-        },
-        timeout: 15 * 60_000,
-      },
-    );
+    await warmUpRecorder(udid, join(DERIVED_DATA.ios, "warmup.mp4"));
+    run.testExit = await recordUITest({ udid, xcodebuildArgs: common, test: video.test, raw });
     // Before the fix the test is expected to fail; the recording is the point.
     console.log(`  The test ${run.testExit === 0 ? "passed" : `exited with ${run.testExit}`} (${as}).`);
-    if (!recording) throw new Error("the test never printed its gesture marker");
-    const exit = await stopRecording(recording);
-    if (!existsSync(raw)) throw new Error(`recordVideo wrote no file (${exit})`);
-    console.log(`  recordVideo ${exit}; ${Math.round(statSync(raw).size / 1024)} KB.`);
 
     execFileSync(
       "ffmpeg",
@@ -473,12 +372,6 @@ async function captureVideo(video: Video, dest: string, as: string, run: { testE
     );
     console.log(`  → ${dest}`);
   } finally {
-    // A throw (the test run failing to spawn, a recorder that ignored SIGINT)
-    // can leave a recorder running, holding the simulator past this capture.
-    for (const r of [warmup, recording]) {
-      if (r && r.process.exitCode === null && r.process.signalCode === null) r.process.kill("SIGKILL");
-    }
-    rmSync(warmupPath, { force: true });
     rmSync(raw, { force: true });
   }
 }

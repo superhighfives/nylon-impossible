@@ -48,6 +48,9 @@ final class QuickActionSceneDelegate: UIResponder, UIWindowSceneDelegate {
             _ = post(shortcutItem)
         }
         post(connectionOptions.urlContexts)
+        #if DEBUG
+        if let windowScene = scene as? UIWindowScene { TouchMarks.install(in: windowScene) }
+        #endif
     }
 
     /// A `nylon://` URL opened while the app was running.

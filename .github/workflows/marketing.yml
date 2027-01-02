@@ -156,8 +156,9 @@ jobs:
           key: marketing-web-v2-${{ runner.os }}-${{ github.run_id }}
           restore-keys: marketing-web-v2-${{ runner.os }}-
 
-      # Neon's newest all-fresh iOS set: source/ios-*.png and
-      # source/parity/ios-*.png. ios-captures.yml only pushes a set where
+      # Neon's newest all-fresh iOS set: source/ios-*.png,
+      # source/parity/ios-*.png, and the iPhone clips it recorded in
+      # source/clips/, which the landing step writes out (#1081). ios-captures.yml only pushes a set where
       # every shot was captured, so this is never a mix of revisions.
       - name: Fetch Neon's iOS screenshots
         run: |

@@ -181,11 +181,11 @@ describe("LandingPage", () => {
         );
       }
       // Adding and the open todo are too small to read as a wide crop on a
-      // phone, so the phone layout gets the iPhone's.
+      // phone, so the phone layout gets the iPhone clip's still.
       const sources = row.querySelectorAll("source");
-      if (feature.phoneStill) {
+      if (feature.phoneClip) {
         expect(sources).toHaveLength(2);
-        const phone = LANDING_STILLS[feature.phoneStill];
+        const phone = LANDING_STILLS[LANDING_CLIPS[feature.phoneClip].still];
         for (const source of sources) {
           expect(source).toHaveAttribute("media", "(max-width: 639px)");
           expect(source.getAttribute("srcset")).toContain(phone.name);

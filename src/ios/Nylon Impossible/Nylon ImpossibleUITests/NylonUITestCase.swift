@@ -36,10 +36,12 @@ class NylonUITestCase: XCTestCase {
         _ route: String,
         dark: Bool = false,
         contentSize: String? = nil,
-        extra: [String] = []
+        extra: [String] = [],
+        environment: [String: String] = [:]
     ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-NylonScreen", route, "-NylonDark", dark ? "YES" : "NO"] + extra
+        app.launchEnvironment.merge(environment) { _, new in new }
         if let contentSize {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", contentSize]
         }

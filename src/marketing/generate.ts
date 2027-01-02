@@ -83,6 +83,7 @@ import {
 } from "@nylon-impossible/shared/seed-account";
 import dotenv from "dotenv";
 import sharp from "sharp";
+import { captureIOSClips } from "./ios-clips";
 import { writeLandingClips, writeLandingImages } from "./landing";
 import {
   assertClipFont,
@@ -1026,6 +1027,14 @@ const SIM_LAUNCH_ENV = { ...process.env, SIMCTL_CHILD_TZ: manifest.timeZone };
 
 let builtAppPath: string | undefined;
 
+/** The iOS build's DerivedData: the app, and the iPhone clips' UI tests. */
+function iosDerivedData(): string {
+  return (
+    process.env.MARKETING_DERIVED_DATA ??
+    join("/tmp", "nylon-impossible-marketing-build")
+  );
+}
+
 /** Build the Debug app once; both device classes install the same bundle. */
 function buildIOSApp(udid: string): string {
   if (builtAppPath) return builtAppPath;
@@ -1037,9 +1046,7 @@ function buildIOSApp(udid: string): string {
     return prebuilt;
   }
   const { project, scheme, app: appName } = manifest.ios;
-  const derivedDataPath =
-    process.env.MARKETING_DERIVED_DATA ??
-    join("/tmp", "nylon-impossible-marketing-build");
+  const derivedDataPath = iosDerivedData();
   console.log(`  Building iOS app (${scheme}) for simulator…`);
   execSync(
     [
@@ -1459,6 +1466,34 @@ async function captureIOSPhases(): Promise<void> {
   for (const device of DEVICES) {
     await capturePhase(`ios ${device}`, iosAssets(device), () =>
       captureIOSDevice(device),
+    );
+  }
+  await captureIOSClipsPhase();
+}
+
+/**
+ * The landing page's iPhone clips (ios-clips.ts), after the stills, into
+ * source/clips/ beside the board's. Best-effort, and outside
+ * capture-status.json: a clip that fails only warns.
+ */
+async function captureIOSClipsPhase(): Promise<void> {
+  console.log("\n── iPhone clips ──");
+  try {
+    const udid = ensureMarketingSimulator("iphone");
+    await captureIOSClips({
+      udid,
+      project: join(WORKSPACE_ROOT, manifest.ios.project),
+      derivedData: iosDerivedData(),
+      outDir: CLIPS_DIR,
+      timeZone: manifest.timeZone,
+    });
+    spawnSync("xcrun", ["simctl", "shutdown", udid], {
+      stdio: "pipe",
+      timeout: 60_000,
+    });
+  } catch (err) {
+    console.log(
+      `::warning title=No iPhone clips::${describeError(err)}; the landing page keeps its committed clips`,
     );
   }
 }

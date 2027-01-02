@@ -57,6 +57,13 @@ const web = (left: number, top: number, width: number, height: number) => ({
   height: height * WEB_SCALE,
 });
 
+/**
+ * The iPhone captures (1320×2868) less 4 pixels off the bottom, under the
+ * home indicator, for a still an iPhone clip plays over: H.264 needs even
+ * sides, and 2868 / 4 is 717. 1320×2864 scales to 330×716 exactly.
+ */
+const IPHONE_CLIP_CROP = { left: 0, top: 0, width: 1320, height: 2864 };
+
 export const LANDING_STILLS = {
   /** The hero and Everywhere you are: the whole wide board. */
   board: { name: "board", source: "web-desktop", width: 1152, height: 720 },
@@ -91,8 +98,9 @@ export const LANDING_STILLS = {
   addPhone: {
     name: "add-phone",
     source: "ios-iphone-composer",
+    crop: IPHONE_CLIP_CROP,
     width: 330,
-    height: 717,
+    height: 716,
   },
   /**
    * Done means gone: the todo has left, and the Undo toast shows. A shorter
@@ -118,8 +126,9 @@ export const LANDING_STILLS = {
   detailPhone: {
     name: "detail-phone",
     source: "ios-iphone-detail",
+    crop: IPHONE_CLIP_CROP,
     width: 330,
-    height: 717,
+    height: 716,
   },
   /**
    * Lists that stay put: Groceries' column, beside someday. The whole
@@ -196,7 +205,7 @@ export const LANDING_KEY_HOLD = 0.6;
 /**
  * A looping clip (#968, slice 2): recorded from the wide board by
  * src/marketing/landing-clips.ts, cut to the same region as its still, and
- * shown at the still's size. Every clip is `<name>-<mode>.mp4` (1×) and
+ * shown at the still's size, or from the iPhone app (`iphoneTest`). Every clip is `<name>-<mode>.mp4` (1×) and
  * `<name>-<mode>@2x.mp4` (2×), with a first-frame poster beside each,
  * `<name>-<mode>[@2x].webp`, in light and dark. The still stays the
  * picture under reduced motion and before the clip loads.
@@ -226,6 +235,13 @@ export interface LandingClip {
   phoneDone?: number;
   /** Keyboard first's keys, in the order the clip presses them. */
   keys?: LandingKeyPress[];
+  /**
+   * An iPhone clip (#1081), for the phone layout: recorded from the DEBUG
+   * app by this UI test (`Class/testMethod` in the UI-test target, see
+   * src/marketing/ios-clips.ts) rather than from the wide board, at its
+   * still's size. The page plays it below 640px in place of the wide clip.
+   */
+  iphoneTest?: string;
 }
 
 /** How long a "crossfade" loop blends its end into its first frame, in seconds. */
@@ -242,8 +258,29 @@ export const LANDING_CLIPS = {
   },
   add: { name: "clip-add", still: "add", duration: 7, loop: "crossfade" },
   done: { name: "clip-done", still: "done", duration: 7, loop: "cut" },
-  detail: { name: "clip-detail", still: "detail", duration: 9, loop: "crossfade" },
+  detail: {
+    name: "clip-detail",
+    still: "detail",
+    duration: 9,
+    loop: "crossfade",
+  },
   lists: { name: "clip-lists", still: "lists", duration: 8, loop: "cut" },
+  /** Add in one motion on a phone: "Call the dentist friday" typed and sent. */
+  addPhone: {
+    name: "clip-add-phone",
+    still: "addPhone",
+    duration: 16,
+    loop: "crossfade",
+    iphoneTest: "LandingClipsUITests/testAddingATodo",
+  },
+  /** The open todo on a phone: Plan Lisbon trip's sheet, a subtask ticked. */
+  detailPhone: {
+    name: "clip-detail-phone",
+    still: "detailPhone",
+    duration: 18,
+    loop: "crossfade",
+    iphoneTest: "LandingClipsUITests/testOpeningATodo",
+  },
   keyboard: {
     name: "clip-keyboard",
     still: "keyboard",
@@ -263,6 +300,16 @@ export const LANDING_CLIPS = {
 } satisfies Record<string, LandingClip>;
 
 export type LandingClipKey = keyof typeof LANDING_CLIPS;
+
+/** The clips recorded on the wide board, each with a scene in landing-clips.ts. */
+export const WIDE_CLIP_KEYS = (
+  Object.keys(LANDING_CLIPS) as LandingClipKey[]
+).filter((key) => !(LANDING_CLIPS[key] as LandingClip).iphoneTest);
+
+/** The iPhone clips, each recorded from its UI test. */
+export const IPHONE_CLIP_KEYS = (
+  Object.keys(LANDING_CLIPS) as LandingClipKey[]
+).filter((key) => !!(LANDING_CLIPS[key] as LandingClip).iphoneTest);
 
 /** `/images/landing/<clip>-<mode>[@2x].mp4`, or its poster, `.webp`. */
 export function landingClipPath(
