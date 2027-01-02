@@ -126,33 +126,7 @@ final class AuthService: AuthProviding {
         }
     }
 
-    /// One-time migration: copy JWT from UserDefaults to Keychain, then remove the
-    /// UserDefaults entries. No-op if the token is already in the Keychain or missing
-    /// from UserDefaults.
-    func migrateAuthTokenFromUserDefaultsToKeychain() {
-        let sharedDefaults = AppGroup.defaults
-
-        // Skip if Keychain already has a token
-        guard KeychainHelper.loadString(forKey: BackgroundSyncService.authTokenKey) == nil else { return }
-
-        guard
-            let token = sharedDefaults?.string(forKey: BackgroundSyncService.authTokenKey),
-            let expiry = sharedDefaults?.object(forKey: BackgroundSyncService.authTokenExpiryKey) as? Date
-        else { return }
-
-        do {
-            try KeychainHelper.saveString(token, forKey: BackgroundSyncService.authTokenKey)
-            try KeychainHelper.saveDate(expiry, forKey: BackgroundSyncService.authTokenExpiryKey)
-            // Clean up old UserDefaults entries after successful migration
-            sharedDefaults?.removeObject(forKey: BackgroundSyncService.authTokenKey)
-            sharedDefaults?.removeObject(forKey: BackgroundSyncService.authTokenExpiryKey)
-        } catch {
-            print("[AuthService] Keychain migration failed: \(error)")
-        }
-    }
-
     /// Clear userId from shared UserDefaults and auth token from Keychain.
-    /// Also removes legacy UserDefaults token entries for users who haven't migrated yet.
     ///
     /// Called on sign out, and again whenever Clerk finishes loading without a
     /// session — a stored session that expired or was revoked never runs
@@ -161,9 +135,6 @@ final class AuthService: AuthProviding {
     func clearSharedSessionState() {
         let sharedDefaults = AppGroup.defaults
         sharedDefaults?.removeObject(forKey: BackgroundSyncService.userIdKey)
-        // Clear legacy UserDefaults token entries (pre-Keychain migration)
-        sharedDefaults?.removeObject(forKey: BackgroundSyncService.authTokenKey)
-        sharedDefaults?.removeObject(forKey: BackgroundSyncService.authTokenExpiryKey)
         // Clear Keychain entries
         KeychainHelper.delete(key: BackgroundSyncService.authTokenKey)
         KeychainHelper.delete(key: BackgroundSyncService.authTokenExpiryKey)
