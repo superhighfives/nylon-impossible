@@ -56,5 +56,7 @@ final class SettingsSheetUITests: NylonUITestCase {
         launch("settings")
         waitFor(settingsDone, timeout: 10)
         XCTAssertFalse(app.buttons["Sign out"].exists)
+        // Appearance says what System means, as the web and the Mac do (#1071).
+        XCTAssertTrue(app.staticTexts["System follows your device’s light or dark setting."].exists)
     }
 }

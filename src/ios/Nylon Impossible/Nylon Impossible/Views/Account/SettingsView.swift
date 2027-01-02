@@ -34,7 +34,7 @@ struct SettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Masthead(title: "Settings", subline: "Synced across your devices")
-                section("Appearance") { appearance }
+                section("Appearance", footer: AppCopy.appearanceHint) { appearance }
                 section("Timezone", footer: "Today moves to this week, and this week to someday, at your local midnight. A todo gets at least a full day in today.") {
                     timezone
                 }

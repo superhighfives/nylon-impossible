@@ -300,7 +300,7 @@ export function Sidebar({
             <ul className="flex flex-col gap-0.5">
               {/* Before the lists arrive the time lists are already known by
                 name, so they hold their place (not focusable; the columns
-                say "Loading…"). */}
+                say "Getting your lists…"). */}
               {loading &&
                 timeLists.length === 0 &&
                 TIME_PLACEHOLDERS.map((name) => (

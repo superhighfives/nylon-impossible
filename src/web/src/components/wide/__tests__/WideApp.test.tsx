@@ -489,8 +489,10 @@ describe("WideApp", () => {
         ),
       ).toEqual(["1.00", "0.67", "0.33"]);
       expect(within(board).queryByText("Nothing done yet.")).toBeNull();
-      // Screen readers hear "Loading…"; nothing in a placeholder takes focus.
-      expect(within(board).getAllByText("Loading…").length).toBeGreaterThan(0);
+      // Screen readers hear "Getting your lists…"; nothing in a placeholder takes focus.
+      expect(
+        within(board).getAllByText("Getting your lists…").length,
+      ).toBeGreaterThan(0);
       for (const column of board.querySelectorAll(
         '[data-column^="skeleton-"]',
       )) {
@@ -654,9 +656,9 @@ describe("WideApp", () => {
       ]);
       // Every column still says it's loading, and Done claims nothing.
       for (const c of board.querySelectorAll("[data-column]")) {
-        expect(within(c as HTMLElement).getByText("Loading…")).toHaveClass(
-          "sr-only",
-        );
+        expect(
+          within(c as HTMLElement).getByText("Getting your lists…"),
+        ).toHaveClass("sr-only");
       }
       expect(within(board).queryByText("Nothing done yet.")).toBeNull();
     } finally {

@@ -55,6 +55,8 @@ const { byKind, collections } = splitLists(lists);
 /** The lists' load failed: none arrived, with an error instead. */
 let listsFailed = false;
 let listsFetching = false;
+/** Nothing has arrived yet: every page, Done included, says it's loading. */
+let boardLoading = false;
 const refetchLists = vi.fn(async () => {});
 const place = vi.fn();
 /** The client's Reduce motion hint; the drag tests turn it off. */
@@ -84,8 +86,8 @@ vi.mock("../useBoardData", () => ({
     rowsFor: (id: string | undefined) =>
       todos.filter((t) => t.listId === id && !t.completed),
     targets: [],
-    loading: false,
-    todosLoading: false,
+    loading: boardLoading,
+    todosLoading: boardLoading,
     error: null,
     refetch,
     isFetching: false,
@@ -387,6 +389,22 @@ describe("PhoneApp empty states", () => {
         name: "2 waiting in someday",
       }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("PhoneApp, before the lists arrive", () => {
+  afterEach(() => {
+    boardLoading = false;
+  });
+
+  it("says Getting your lists… on the time lists and Done", () => {
+    boardLoading = true;
+    render(<PhoneApp />);
+    for (const key of ["today", "thisWeek", "someday", "done"]) {
+      expect(
+        within(page(key)).getByText("Getting your lists…"),
+      ).toHaveAttribute("aria-live", "polite");
+    }
   });
 });
 

@@ -127,7 +127,7 @@ struct FeedbackSheet: View {
         TextField(
             "Description",
             text: $feedback.text,
-            prompt: Text("What’s wrong, or what could be better?").foregroundStyle(Theme.Colors.inkMuted),
+            prompt: Text(AppCopy.feedbackPrompt).foregroundStyle(Theme.Colors.inkMuted),
             axis: .vertical
         )
         .textStyle(Theme.Fonts.Role.body)

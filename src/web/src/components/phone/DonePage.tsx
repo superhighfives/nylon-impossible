@@ -1,3 +1,4 @@
+import { APP_COPY } from "@nylon-impossible/shared";
 import { Check } from "lucide-react";
 import { useNow } from "@/hooks/useNow";
 import type { TodoWithUrls } from "@/types/database";
@@ -39,7 +40,7 @@ export function DonePage({
           className="mx-5 mt-7 text-n-phone-secondary text-n-ink-muted"
           aria-live="polite"
         >
-          Loading…
+          {APP_COPY.loading}
         </p>
       ) : groups.length === 0 ? (
         <div className="px-5 pt-2 text-n-ink-subtle">
