@@ -27,7 +27,9 @@ export function BackButton({
  * control. Top-level pages keep the banner's space (two lines, 20px below
  * the tabs and 20px clear of the title) whether or not it's showing, so
  * titles sit at the same height on every page and don't move when the
- * overnight pill comes or goes.
+ * overnight pill comes or goes. An `accessory` (a list page's ⋯) sits at
+ * the end of the title's first line, no taller than it, so it never moves
+ * the title or the subline.
  */
 export function Masthead({
   title,
@@ -35,6 +37,7 @@ export function Masthead({
   pushed = false,
   banner,
   id,
+  accessory,
   children,
 }: {
   title: ReactNode;
@@ -43,6 +46,8 @@ export function Masthead({
   /** Today's overnight pill, in the space top-level pages keep for it. */
   banner?: ReactNode;
   id?: string;
+  /** A control at the end of the title's row. */
+  accessory?: ReactNode;
   children?: ReactNode;
 }) {
   return (
@@ -55,14 +60,15 @@ export function Masthead({
           {banner}
         </div>
       )}
-      <h1
-        id={id}
-        className={`mx-5 font-n-display text-n-phone-display text-n-ink ${
-          pushed ? "mt-2" : ""
-        }`}
-      >
-        {title}
-      </h1>
+      <div className={`mx-5 flex items-start gap-2 ${pushed ? "mt-2" : ""}`}>
+        <h1
+          id={id}
+          className="min-w-0 flex-1 font-n-display text-n-phone-display text-n-ink wrap-break-word"
+        >
+          {title}
+        </h1>
+        {accessory && <div className="-mr-2.5 shrink-0">{accessory}</div>}
+      </div>
       <p className="mx-5 mt-2.5 mb-5 text-n-phone-subline text-n-ink-muted">
         {subline}
       </p>
