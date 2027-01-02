@@ -120,22 +120,25 @@ type SyncChange = (typeof syncRequestSchema)["_output"]["changes"][number];
 
 interface SyncConflict {
   id: string;
-  resolution: "local" | "remote";
+  resolution: "remote";
   localUpdatedAt: Date;
   remoteUpdatedAt: Date;
 }
 
-/** A change older than the stored todo loses to it (last write wins). */
-function remoteWins(
+/**
+ * The conflict for a change the server didn't apply: what it holds (or the
+ * delete, or the sync time) wins. The caller says why the change lost.
+ */
+function remoteConflict(
   id: string,
-  change: SyncChange,
-  existing: Todo,
+  change: Pick<SyncChange, "updatedAt">,
+  remoteUpdatedAt: Date,
 ): SyncConflict {
   return {
     id,
     resolution: "remote",
     localUpdatedAt: change.updatedAt,
-    remoteUpdatedAt: existing.updatedAt,
+    remoteUpdatedAt,
   };
 }
 
@@ -180,26 +183,6 @@ async function fetchedTitleRule(
 }
 
 /**
- * A change, or the move in it, that names a list or parent the server no
- * longer has: deleted on another device, its todos gone with it (#889). It's
- * dropped and reported rather than failing the request, so one stale change
- * can't stop a device syncing. With no row to take a time from, the caller
- * passes the sync time.
- */
-function droppedChange(
-  id: string,
-  change: SyncChange,
-  remoteUpdatedAt: Date,
-): SyncConflict {
-  return {
-    id,
-    resolution: "remote",
-    localUpdatedAt: change.updatedAt,
-    remoteUpdatedAt,
-  };
-}
-
-/**
  * Whether a list id exists in any account. Tells a deleted list (a stale
  * change, dropped) from another account's (refused with list_not_found).
  */
@@ -222,17 +205,11 @@ async function lostWrite(
   id: string,
   change: Pick<SyncChange, "updatedAt">,
 ): Promise<SyncConflict> {
-  const conflict = (remoteUpdatedAt: Date): SyncConflict => ({
-    id,
-    resolution: "remote",
-    localUpdatedAt: change.updatedAt,
-    remoteUpdatedAt,
-  });
   const [row] = await db
     .select({ updatedAt: todos.updatedAt })
     .from(todos)
     .where(and(eq(todos.id, id), eq(todos.userId, userId)));
-  if (row) return conflict(row.updatedAt);
+  if (row) return remoteConflict(id, change, row.updatedAt);
   // Deleted since the read: the delete is what won.
   const [tombstone] = await db
     .select({ deletedAt: todoTombstones.deletedAt })
@@ -240,7 +217,7 @@ async function lostWrite(
     .where(
       and(eq(todoTombstones.todoId, id), eq(todoTombstones.userId, userId)),
     );
-  return conflict(tombstone?.deletedAt ?? change.updatedAt);
+  return remoteConflict(id, change, tombstone?.deletedAt ?? change.updatedAt);
 }
 
 /**
@@ -391,7 +368,10 @@ export async function syncTodos(c: Context<Env>) {
           const lost = await writeTodoDelete(db, userId, normalizedId, change);
           if (lost) conflicts.push(lost);
         } else {
-          conflicts.push(remoteWins(normalizedId, change, existing));
+          // An older delete loses to the stored todo (last write wins).
+          conflicts.push(
+            remoteConflict(normalizedId, change, existing.updatedAt),
+          );
         }
       }
       // If doesn't exist, nothing to delete
@@ -510,7 +490,10 @@ export async function syncTodos(c: Context<Env>) {
           continue;
         }
         if (moveDropped) {
-          conflicts.push(droppedChange(normalizedId, change, stamp));
+          // The move named a list deleted on another device (#889). It's
+          // reported rather than failing the request, so one stale change
+          // can't stop a device syncing.
+          conflicts.push(remoteConflict(normalizedId, change, stamp));
         }
         if (
           !existing.parentId &&
@@ -538,7 +521,10 @@ export async function syncTodos(c: Context<Env>) {
           })
           .where(eq(todos.id, normalizedId));
       } else {
-        conflicts.push(remoteWins(normalizedId, change, existing));
+        // An older change loses to the stored todo (last write wins).
+        conflicts.push(
+          remoteConflict(normalizedId, change, existing.updatedAt),
+        );
       }
     } else {
       // Create new
@@ -557,16 +543,11 @@ export async function syncTodos(c: Context<Env>) {
               eq(todoTombstones.userId, userId),
             ),
           );
-        const refused: SyncConflict | null = tombstone
-          ? {
-              id: normalizedId,
-              resolution: "remote",
-              localUpdatedAt: change.updatedAt,
-              remoteUpdatedAt: tombstone.deletedAt,
-            }
+        const refused = tombstone
+          ? remoteConflict(normalizedId, change, tombstone.deletedAt)
           : null;
-        // Tombstones hold whole seconds, so compare the change's at that
-        // resolution: a change in the same second as the delete loses.
+        // Tombstones hold whole seconds, so compare the change in whole
+        // seconds too: a change in the same second as the delete loses.
         if (
           refused &&
           refused.remoteUpdatedAt.getTime() >=
@@ -588,10 +569,12 @@ export async function syncTodos(c: Context<Env>) {
             .limit(1);
           // A parent deleted elsewhere (or another account's, which this
           // per-user query can't see either) takes the subtask with it. A
-          // tombstoned subtask reports its own delete.
+          // tombstoned subtask reports its own delete. Dropped and reported
+          // rather than failing the request (#889), at the sync time, since
+          // there's no row to take a time from.
           if (!parentTodo) {
             conflicts.push(
-              refused ?? droppedChange(normalizedId, change, startedAt),
+              refused ?? remoteConflict(normalizedId, change, startedAt),
             );
             continue;
           }
@@ -628,8 +611,10 @@ export async function syncTodos(c: Context<Env>) {
           if (await listExists(db, change.listId)) {
             return apiError(c, "list_not_found");
           }
-          // Added offline to a list deleted elsewhere: it goes with the list.
-          conflicts.push(droppedChange(normalizedId, change, startedAt));
+          // Added offline to a list deleted elsewhere: it goes with the list,
+          // dropped and reported at the sync time rather than failing the
+          // request (#889).
+          conflicts.push(remoteConflict(normalizedId, change, startedAt));
           continue;
         }
         const listId =
