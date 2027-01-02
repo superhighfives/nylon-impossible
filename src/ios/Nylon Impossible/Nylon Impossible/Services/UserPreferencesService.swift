@@ -23,7 +23,6 @@ final class UserPreferencesService {
     /// Whether the account has the admin role, which shows the feedback
     /// button. Only `GET /users/me` carries it.
     var isAdmin = false
-    var isLoading: Bool = false
 
     /// Set once the account's preferences have loaded, so a device-zone report
     /// never runs against defaults and overwrites a manual choice.
@@ -75,8 +74,6 @@ final class UserPreferencesService {
     }
 
     func fetchPreferences() async {
-        isLoading = true
-
         do {
             let user = try await apiService.getMe()
             apply(user)
@@ -87,8 +84,6 @@ final class UserPreferencesService {
         } catch {
             print("Failed to fetch user preferences: \(error)")
         }
-
-        isLoading = false
 
         // Launch is one of the moments the device zone is reported.
         await reportDeviceTimezone()

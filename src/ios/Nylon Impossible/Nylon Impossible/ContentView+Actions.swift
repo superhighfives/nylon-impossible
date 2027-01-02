@@ -56,7 +56,7 @@ extension ContentView {
     /// Put the overnight note away for good.
     func dismissOvernight() {
         guard let sweep = preferences.lastSweep else { return }
-        overnightDismissedAt = sweep.atString
+        overnightDismissedAt = OvernightDismissal.value(for: sweep)
     }
 
     /// Adding anything to Today retires the overnight note.

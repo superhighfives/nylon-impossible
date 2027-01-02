@@ -76,7 +76,7 @@ struct CompleteTodoIntent: AppIntent {
             return .result()
         }
 
-        let userId = UserDefaults(suiteName: BackgroundSyncService.appGroupSuiteName)?
+        let userId = AppGroup.defaults?
             .string(forKey: BackgroundSyncService.userIdKey)
         let allTodos = TaskCreationService.fetchAllTodos(userId: userId, context: context)
         let lists = fetchLists(context: context)
@@ -102,7 +102,7 @@ struct CompleteTodoIntent: AppIntent {
         // no credentials, an expired token, no signal — and costs nothing: the
         // todo is already marked unsynced locally, so the next foreground sync
         // picks it up. A widget can't schedule a BGTask to retry sooner.
-        if let defaults = UserDefaults(suiteName: BackgroundSyncService.appGroupSuiteName),
+        if let defaults = AppGroup.defaults,
            let service = BackgroundSyncService(sharedDefaults: defaults) {
             try? await service.sync(modelContainer: container)
         }

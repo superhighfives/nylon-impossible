@@ -168,16 +168,6 @@ enum MastheadCopy {
         return "Through \(longDate(end, locale: locale)) · \(todos(count))"
     }
 
-    /// The wide columns' sublines, which leave the count to the sidebar.
-    static func columnSubline(_ kind: SystemListKind?, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current) -> String {
-        switch kind {
-        case .today: return longDate(now, locale: locale)
-        case .thisWeek: return "Through \(longDate(calendar.date(byAdding: .day, value: 6, to: now) ?? now, locale: locale))"
-        case .someday: return "Whenever you’re ready"
-        default: return "List · never ages"
-        }
-    }
-
     static func someday(count: Int) -> String {
         "Whenever you’re ready · \(todos(count))"
     }

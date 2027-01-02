@@ -156,6 +156,16 @@ struct OvernightDismissalTests {
         return OvernightDismissal(defaults: UserDefaults(suiteName: suite)!)
     }
 
+    /// What `@AppStorage(OvernightDismissal.key)` holds.
+    private func dismissedAt(_ dismissal: OvernightDismissal) -> String? {
+        dismissal.defaults.string(forKey: OvernightDismissal.key)
+    }
+
+    /// ContentView's dismiss, which writes this value through `@AppStorage`.
+    private func dismiss(_ sweep: LastSweep, in dismissal: OvernightDismissal) {
+        dismissal.defaults.set(OvernightDismissal.value(for: sweep), forKey: OvernightDismissal.key)
+    }
+
     private let now = ISO8601DateFormatter().date(from: "2026-10-20T15:00:00Z")!
     private let utc = TimeZone(identifier: "UTC")!
 
@@ -163,27 +173,27 @@ struct OvernightDismissalTests {
     func hides() {
         let dismissal = store()
         let sweep = LastSweep(at: now.addingTimeInterval(-3600), atString: "2026-10-20T14:00:00.000Z", movedToThisWeek: 2, movedToSomeday: 0)
-        #expect(OvernightNote.visibleLine(sweep, now: now, timeZone: utc, dismissedAt: dismissal.dismissedAt) != nil)
-        dismissal.dismiss(sweep)
-        #expect(dismissal.dismissedAt == "2026-10-20T14:00:00.000Z")
-        #expect(OvernightNote.visibleLine(sweep, now: now, timeZone: utc, dismissedAt: dismissal.dismissedAt) == nil)
+        #expect(OvernightNote.visibleLine(sweep, now: now, timeZone: utc, dismissedAt: dismissedAt(dismissal)) != nil)
+        dismiss(sweep, in: dismissal)
+        #expect(dismissedAt(dismissal) == "2026-10-20T14:00:00.000Z")
+        #expect(OvernightNote.visibleLine(sweep, now: now, timeZone: utc, dismissedAt: dismissedAt(dismissal)) == nil)
     }
 
     @Test("The next sweep shows again")
     func nextSweep() {
         let dismissal = store()
         let first = LastSweep(at: now.addingTimeInterval(-3600), atString: "2026-10-20T14:00:00.000Z", movedToThisWeek: 2, movedToSomeday: 0)
-        dismissal.dismiss(first)
+        dismiss(first, in: dismissal)
         let second = LastSweep(at: now.addingTimeInterval(-60), atString: "2026-10-20T14:59:00.000Z", movedToThisWeek: 0, movedToSomeday: 1)
-        #expect(OvernightNote.visibleLine(second, now: now, timeZone: utc, dismissedAt: dismissal.dismissedAt)?.text == "1 moved to someday overnight")
+        #expect(OvernightNote.visibleLine(second, now: now, timeZone: utc, dismissedAt: dismissedAt(dismissal))?.text == "1 moved to someday overnight")
     }
 
     @Test("Clear forgets the dismissal")
     func clears() {
         let dismissal = store()
-        dismissal.dismiss(LastSweep(at: now, movedToThisWeek: 1, movedToSomeday: 0))
+        dismiss(LastSweep(at: now, movedToThisWeek: 1, movedToSomeday: 0), in: dismissal)
         dismissal.clear()
-        #expect(dismissal.dismissedAt == nil)
+        #expect(dismissedAt(dismissal) == nil)
     }
 }
 
