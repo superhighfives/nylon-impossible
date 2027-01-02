@@ -19,8 +19,6 @@ enum SessionLifecycle {
         if let userId = auth.userId {
             SentrySDK.setUser(Sentry.User(userId: userId))
         }
-        // Migrate any existing UserDefaults token to Keychain (one-time)
-        auth.migrateAuthTokenFromUserDefaultsToKeychain()
         auth.persistUserIdToSharedDefaults()
         Task { await auth.persistAuthTokenToKeychain() }
         WidgetRefresh.reload()
