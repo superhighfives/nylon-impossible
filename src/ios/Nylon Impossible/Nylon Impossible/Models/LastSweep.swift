@@ -144,7 +144,8 @@ enum OvernightNote {
 }
 
 /// The dismissed sweep, remembered by its `at`. One value is enough: the next
-/// sweep has a different `at`, so it shows again on its own.
+/// sweep has a different `at`, so it shows again on its own. The app reads and
+/// writes it through `@AppStorage(OvernightDismissal.key)`.
 struct OvernightDismissal {
     static let key = "overnightNote.dismissedAt"
 
@@ -152,12 +153,6 @@ struct OvernightDismissal {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-    }
-
-    var dismissedAt: String? { defaults.string(forKey: Self.key) }
-
-    func dismiss(_ sweep: LastSweep) {
-        defaults.set(sweep.atString, forKey: Self.key)
     }
 
     func clear() {

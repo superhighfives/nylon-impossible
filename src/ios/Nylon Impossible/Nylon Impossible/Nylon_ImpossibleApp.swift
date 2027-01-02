@@ -189,8 +189,7 @@ struct Nylon_ImpossibleApp: App {
         let completion = BGTaskCompletionGuard(task: appRefreshTask)
 
         let workTask = Task { @MainActor in
-            let sharedDefaults = UserDefaults(suiteName: BackgroundSyncService.appGroupSuiteName)
-            if let defaults = sharedDefaults, let svc = BackgroundSyncService(sharedDefaults: defaults) {
+            if let defaults = AppGroup.defaults, let svc = BackgroundSyncService(sharedDefaults: defaults) {
                 do {
                     try await svc.sync(modelContainer: container)
                     completion.complete(success: true)

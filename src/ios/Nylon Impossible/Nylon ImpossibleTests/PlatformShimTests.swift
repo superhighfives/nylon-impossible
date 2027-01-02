@@ -28,8 +28,6 @@ struct PlatformShimTests {
         #else
         #expect(AppGroup.identifier == "group.com.superhighfives.Nylon-Impossible")
         #endif
-        // The background sync service reads the same suite as everything else.
-        #expect(BackgroundSyncService.appGroupSuiteName == AppGroup.identifier)
     }
 
     @Test("The device idiom is the Mac or the phone: there's no iPad app")

@@ -60,7 +60,7 @@ struct TodayProvider: TimelineProvider {
     }
 
     private static var signedInUserId: String? {
-        UserDefaults(suiteName: BackgroundSyncService.appGroupSuiteName)?
+        AppGroup.defaults?
             .string(forKey: BackgroundSyncService.userIdKey)
     }
 

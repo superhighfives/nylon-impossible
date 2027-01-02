@@ -76,7 +76,7 @@ cp .env.example .env
 
 Required for the worker:
 
-- `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` — Clerk auth
+- `CLERK_SECRET_KEY` — Clerk auth
 
 In production, set the same values as Workers secrets with `cf workers secrets update <NAME> --worker nylon-impossible-api --type secret_text`.
 
@@ -159,7 +159,7 @@ src/api/
 bun run deploy
 ```
 
-Deployed to `https://api.nylonimpossible.com`. Requires `CLERK_SECRET_KEY` and `CLERK_PUBLISHABLE_KEY` set as Workers secrets.
+Deployed to `https://api.nylonimpossible.com`. Requires `CLERK_SECRET_KEY` set as a Workers secret.
 
 ## License
 

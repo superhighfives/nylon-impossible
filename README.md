@@ -104,7 +104,6 @@ This section covers everything needed to get CI/CD working on a fresh fork or ne
 | `CLOUDFLARE_API_TOKEN` | `web-deploy.yml` | Cloudflare API token for deploying Workers |
 | `CLOUDFLARE_ACCOUNT_ID` | `web-deploy.yml` | Cloudflare account ID |
 | `CLERK_SECRET_KEY` | `web-deploy.yml` | Clerk secret key (API worker) |
-| `CLERK_PUBLISHABLE_KEY` | `web-deploy.yml` | Clerk publishable key (API worker) |
 | `VITE_CLERK_PUBLISHABLE_KEY` | `web-deploy.yml`, `marketing.yml` | Clerk publishable key (Vite web build) |
 | `CLERK_DEVELOPMENT_PUBLISHABLE_KEY` | `marketing.yml` | Clerk development publishable key (marketing screenshots) |
 | `CLERK_DEVELOPMENT_SECRET_KEY` | `marketing.yml` | Clerk development secret key (marketing screenshots) |
@@ -139,9 +138,8 @@ Set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` as repository secrets.
 2. From the dashboard, grab:
    - **Publishable key** (`pk_test_…` or `pk_live_…`)
    - **Secret key** (`sk_test_…` or `sk_live_…`)
-3. Set three secrets:
+3. Set two secrets:
    - `CLERK_SECRET_KEY` — the secret key
-   - `CLERK_PUBLISHABLE_KEY` — the publishable key (used by the API Worker)
    - `VITE_CLERK_PUBLISHABLE_KEY` — same publishable key (injected into the Vite web build)
 
 #### Webhook secret (account deletion sync)

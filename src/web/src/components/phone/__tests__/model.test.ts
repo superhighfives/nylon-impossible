@@ -1,4 +1,4 @@
-import { boardPath, boardUrl, parseBoardPath } from "@nylon-impossible/shared";
+import { boardPath, parseBoardPath } from "@nylon-impossible/shared";
 import { describe, expect, it } from "vitest";
 import {
   boardViewKey,
@@ -449,9 +449,6 @@ describe("board URLs", () => {
       const view = parseBoardPath(path);
       expect(view && boardPath(view)).toBe(path);
     }
-    expect(boardUrl("https://nylon.test/", { kind: "list", id: "x" })).toBe(
-      "https://nylon.test/list/x",
-    );
   });
 
   it("keys a time list's id as that time list, and / as Today", () => {

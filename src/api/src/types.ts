@@ -3,7 +3,6 @@ export type Env = {
     DB: D1Database;
     USER_SYNC: DurableObjectNamespace;
     CLERK_SECRET_KEY: string;
-    CLERK_PUBLISHABLE_KEY: string;
     CLERK_WEBHOOK_SECRET?: string;
     SENTRY_DSN?: string;
     ENVIRONMENT?: string;
@@ -25,7 +24,5 @@ export type Env = {
   Variables: {
     userId: string;
     role: "admin" | null;
-    // Set by tokenMiddleware on /v1/*: the personal API token's row id.
-    tokenId: string;
   };
 };

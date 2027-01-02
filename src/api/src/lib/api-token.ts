@@ -43,7 +43,7 @@ function unauthorized(c: Parameters<typeof apiError>[0]) {
  * token (it never calls Clerk, so a JWT finds no hash). Applies the
  * per-token rate limit, keyed on the token's hash, before the D1 lookup, so a
  * script stuck on a revoked token is held to 60 reads a minute too. Then sets
- * `userId` and `tokenId`.
+ * `userId`.
  */
 export const tokenMiddleware = createMiddleware<Env>(async (c, next) => {
   const header = c.req.header("Authorization");
@@ -70,7 +70,6 @@ export const tokenMiddleware = createMiddleware<Env>(async (c, next) => {
   if (!row) return unauthorized(c);
 
   c.set("userId", row.userId);
-  c.set("tokenId", row.id);
   Sentry.setUser({ id: row.userId });
 
   const now = Date.now();

@@ -40,7 +40,7 @@ struct AddTaskIntent: AppIntent {
         let container = SharedModelContainer.shared
         let context = ModelContext(container)
 
-        let sharedDefaults = UserDefaults(suiteName: BackgroundSyncService.appGroupSuiteName)
+        let sharedDefaults = AppGroup.defaults
 
         // Get current userId from Keychain/UserDefaults if available
         // For Siri, we may not have auth context, so userId can be nil

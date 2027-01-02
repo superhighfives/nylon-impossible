@@ -62,8 +62,3 @@ export function parseBoardPath(pathname: string): BoardView | null {
   }
   return null;
 }
-
-/** An absolute link into the web app for a view. */
-export function boardUrl(baseUrl: string, view: BoardView): string {
-  return `${baseUrl.replace(/\/+$/, "")}${boardPath(view)}`;
-}

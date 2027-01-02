@@ -53,7 +53,7 @@ struct TodoListQuery: EntityStringQuery {
     private func allEntities() -> [TodoListEntity] {
         let context = ModelContext(SharedModelContainer.shared)
         let lists = (try? context.fetch(FetchDescriptor<TodoListModel>())) ?? []
-        let userId = UserDefaults(suiteName: BackgroundSyncService.appGroupSuiteName)?
+        let userId = AppGroup.defaults?
             .string(forKey: BackgroundSyncService.userIdKey)
         return TodoListEntity.all(from: lists, userId: userId)
     }
